@@ -63,7 +63,9 @@ base = dict(scenario_id='rectangular', policy='PPO de prueba', horizon_s=180,
 long = {**base,'policy':'Heurística de prueba','horizon_s':600,'environment':dict(schema_version='nightjar-environment-0.1',weather_mode='constant_synthetic',time_origin_utc='2025-08-15T12:00:00Z',terrain=dict(source=''),forcing=[]),'metadata':dict(wind_to_m_s=[2,0],terrain=dict(label='Relieve plano',source='',display_only=False))}
 static = {**base,'scenario_id':'static','policy':'Cartografía · sin episodio','horizon_s':0,'affected_area_ha':None,'decisions':[],'drops':[],'aircraft_track':[],'environment':None}
 high = {**base,'scenario_id':'high','elevation_m':[[1300,1310,1320],[1320,1330,1340]]}
-third = {**base,'policy':'Tercera política','horizon_s':900,'affected_area_ha':9}
+third = {**base,'policy':'Tercera política','horizon_s':900,'affected_area_ha':9,'decisions':[
+    dict(time_s=0,completed_at_s=90,aircraft_water_l=6137,order=dict(type='RETURN_TO_REFILL')),
+    dict(time_s=100,completed_at_s=1000,aircraft_water_l=6137,order=dict(type='RETURN_TO_REFILL'))]}
 fleet = {**base,'scenario_id':'fleet','aircraft_metrics':dict(total_water_dropped_l=12274),
     'aircraft_initial_state':[dict(index=i,position_m=[50 if i == 0 else 250,50],water_l=6137,capacity_l=6137) for i in range(2)],
     'aircraft_track':[dict(time_s=0,position_m=[50,50],aircraft_index=0),dict(time_s=90,position_m=[200,100],aircraft_index=0),
@@ -126,7 +128,16 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     assert.match(await page.locator('#environment-elevation-use').textContent(), /used by the physics/);
     assert.equal(await page.locator('#environment-observation').textContent(), 'Not available at this time.');
     assert.match(await page.locator('#hud-clock').textContent(), /12:00:00 UTC/);
-    assert.match(await page.locator('#hud-conditions').textContent(), /Terrain exaggerated ×1\.5/);
+    assert.match(await page.locator('#relief-badge').textContent(), /Terrain exaggerated ×1\.5/);
+
+    // Three readouts by default; layers and the remaining panels open on request.
+    assert.equal(await page.locator('#legend').getAttribute('open'), null);
+    assert.equal(await page.locator('.readout').count(), 3);
+    assert.equal(await page.locator('#details').isVisible(), false);
+    await page.locator('#details-toggle').click();
+    assert.equal(await page.locator('#details-toggle').getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.locator('#chart-growth').isVisible(), true);
+    await page.locator('#legend summary').click();
     await page.selectOption('#policy-select', '1');
     assert.equal(await page.locator('#environment-mode').textContent(), 'Constant synthetic wind');
     assert.match(await page.locator('#environment-wind').textContent(), /2 m\/s · E/);
@@ -137,7 +148,7 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     // Live state derived from the arrival raster and recorded aircraft data.
     await slider.fill('90');
     assert.equal(await page.locator('#live-area').textContent(), '2');
-    assert.match(await page.locator('#live-drops').textContent(), /1 drops recorded/);
+    assert.match(await page.locator('#live-drops').textContent(), /^1 drop$/);
     assert.match(await page.locator('#live-phase').textContent(), /Standby/);
     await slider.fill('150');
     assert.equal(await page.locator('#live-water').textContent(), '6,137');
@@ -170,13 +181,29 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     assert.match(await page.locator('#fleet-body tr[data-aircraft-index="1"]').textContent(), /6,137/);
     await slider.fill('120');
     assert.equal((await page.locator('#live-water').textContent()).replace(/[., ]/g, ''), '12274');
+    assert.match(await page.locator('#inspector-action').textContent(), /^PN-01 · Drop/);
     await page.selectOption('#fleet-select', '1');
+    assert.match(await page.locator('#inspector-action').textContent(), /^PN-02 · Drop/);
+    assert.equal(await page.locator('.decision-item.current').count(), 1);
     assert.equal(await page.evaluate(() => {
       const r = PandionViewer.views[0].renderer; return r.aircraft === r.aircraftVisuals.get(1).aircraft;
     }), true);
-    assert.match(await page.locator('.decision-item').first().textContent(), /NJ-01/);
-    assert.match(await page.locator('.decision-item').nth(1).textContent(), /NJ-02/);
+    assert.match(await page.locator('.decision-item').first().textContent(), /PN-01/);
+    assert.match(await page.locator('.decision-item').nth(1).textContent(), /PN-02/);
     await page.selectOption('#scenario-select', 'rectangular');
+    // Refill markers: only trips that ended within the episode.
+    await page.selectOption('#policy-select', '2');
+    assert.deepEqual(await page.evaluate(() => PandionViewer.views[0].renderer.state.refills), [[200, 100]]);
+    await page.selectOption('#policy-select', '0');
+    // Replays without completion data take tank and phase from the delivered aircraft state.
+    assert.deepEqual(await page.evaluate(() => {
+      const seen = (water_l, phase) => ({aircraft: {position_m: [0, 0], water_l, capacity_l: 6137, phase}});
+      const [unit] = PandionFleet.derive({decisions: [
+        {time_s: 0, observation: seen(6137, 'idle'), order: {type: 'DROP'}}, {time_s: 60, observation: seen(0, 'idle'), order: {type: 'RETURN_TO_REFILL'}},
+        {time_s: 120, observation: seen(0, 'refilling'), order: {type: 'HOLD'}}, {time_s: 180, observation: seen(6137, 'idle'), order: {type: 'HOLD'}}],
+        drops: [{time_s: 20, water_l: 6137}]});
+      return [10, 30, 70, 130, 190].map(t => { const a = PandionFleet.at(unit, t); return [a.water, a.phase]; });
+    }), [[6137, 'Heading to drop'], [0, 'Available'], [0, 'Heading to refill / refilling'], [0, 'Heading to refill / refilling'], [6137, 'Standby']]);
     await slider.fill('150');
 
     // Terrain geometry is relative to the minimum height: an absolute datum shift changes nothing.
@@ -198,6 +225,8 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     await canvas.focus();
     await page.keyboard.press('ArrowRight');
     assert.notDeepEqual((await camera(page)).target, home.target);
+    assert.equal(await canvas.evaluate(el => ['s', '+', '0'].some(key => !el.dispatchEvent(new KeyboardEvent('keydown', {key, metaKey: true, bubbles: true, cancelable: true})))), false,
+      'Browser shortcuts must pass through the focused map');
     await page.keyboard.press('Home');
     await settle(page);
     assert.deepEqual(await camera(page), home);
@@ -243,7 +272,7 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     await page.selectOption('#state-select', 'simulator');
 
     // Strict two-policy comparison with pair-specific horizons and a shared camera.
-    await page.locator('#compare-toggle').click();
+    await page.locator('.nav-link[href="#comparacion"]').click();
     assert.equal(await page.locator('#map-panels canvas').count(), 2);
     assert.equal(await page.locator('.nav-link[href="#comparacion"]').getAttribute('aria-current'), 'page');
     assert.equal(await slider.getAttribute('max'), '600');
@@ -265,7 +294,8 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     assert.equal(await page.locator('.map-panel-scale').count(), 2);
     await page.selectOption('#policy-select', '0');
     await slider.fill('500');
-    await page.locator('#compare-toggle').click();
+    assert.equal(await page.locator('.compare-table tbody tr').first().locator('td').nth(1).textContent(), await page.locator('#live-area').textContent());
+    await page.locator('.nav-link[href="#mapa"]').click();
     assert.equal(await slider.getAttribute('max'), '180');
     assert.equal(await slider.inputValue(), '180');
     assert.equal(await page.locator('#map-panels canvas').count(), 1);
@@ -273,7 +303,7 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     // Historical cartography without an episode.
     await page.selectOption('#scenario-select', 'static');
     assert.equal(await page.locator('#map-panels canvas').count(), 1);
-    assert.equal(await page.locator('#compare-toggle').getAttribute('aria-pressed'), 'false');
+    assert.equal(await page.locator('#compare-card').isVisible(), false);
     assert.equal(await slider.getAttribute('max'), '0');
     assert.equal(await page.locator('#btn-play').isDisabled(), true);
     assert.equal(await page.locator('#m-area').textContent(), '—');
@@ -296,15 +326,18 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     await page.locator('#camera-reset').click();
     await page.locator('#btn-play').click();
     await page.waitForFunction(() => Number(document.querySelector('#time-slider').value) > 0);
+    assert.equal(await page.locator('#btn-play').getAttribute('aria-label'), 'Pause');
+    assert.deepEqual(await page.evaluate(() => ['.i-play', '.i-pause'].map(s => getComputedStyle(document.querySelector('#btn-play ' + s)).display)), ['none', 'inline']);
     await page.locator('#btn-play').click();
     await page.locator('#btn-reset').click();
     assert.equal(await slider.inputValue(), '0');
 
     // Narrow layout without horizontal overflow.
-    await page.locator('#compare-toggle').click();
+    await page.locator('.nav-link[href="#comparacion"]').click();
     await page.setViewportSize({width: 390, height: 844});
     const narrow = await page.evaluate(() => ({width: innerWidth, scroll: document.documentElement.scrollWidth}));
     assert.equal(narrow.scroll, narrow.width);
+    assert.equal(await page.locator('#relief-badge').isVisible(), true, 'The exaggeration label must stay visible at every width');
     assert.equal(await page.locator('#map-panels canvas').count(), 2);
     for (const view of ['condiciones', 'datos', 'mapa']) {
       await page.locator(`.nav-link[href="#${view}"]`).click();

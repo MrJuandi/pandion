@@ -1,6 +1,6 @@
 """Extract the landing-page episode from a built workspace viewer (index.html).
 
-Usage: python3 site/extract_episode.py runs/workspace-vine-d85-20261120/index.html
+Usage: python3 site/extract_episode.py runs/workspace-site/index.html
 
 Writes site/data/episode.js (replays of one scenario under three controllers plus a
 per-scenario summary of the whole workspace), site/data/basemap.png (the pre-fire
@@ -29,6 +29,9 @@ def main(viewer: Path) -> None:
     text = viewer.read_text(encoding="utf-8")
     match = re.search(r"const REPLAYS = (.*?); const IMAGERY = (.*?);</script>", text, re.S)
     replays, imagery = json.loads(match.group(1)), json.loads(match.group(2))
+    replays = [r for r in replays if r.get("outcomes")]  # static maps carry no episode
+    if not any(r["scenario_id"] == SCENARIO for r in replays):
+        raise SystemExit(f"{viewer} has no recorded episode of {SCENARIO}; see 'Rebuilding the project page' in docs/USAGE.md")
 
     summary: dict[str, dict] = {}
     for r in replays:
@@ -58,7 +61,8 @@ def main(viewer: Path) -> None:
             "final_ha": r["outcomes"]["final_burned_ha"], "initial_ha": r["outcomes"]["initial_burned_ha"],
             "metrics": r["aircraft_metrics"],
             "track": [[p["aircraft_index"], p["time_s"], *p["position_m"]] for p in r["aircraft_track"]],
-            "drops": [[d["aircraft_index"], d["time_s"], d["water_l"], d["newly_blocked_cells"]] for d in r["drops"]],
+            "drops": [[d["aircraft_index"], d["time_s"], d["water_l"], d["newly_blocked_cells"], d["position_m"]]
+                      for d in r["drops"]],
         }
     OUT.mkdir(exist_ok=True)
     episode = strip_local_paths(episode)

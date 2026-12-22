@@ -23,7 +23,7 @@
       tracks.get(k).push({ t, x, y });
     }
     for (const list of tracks.values()) list.sort((a, b) => a.t - b.t);
-    const drops = r.drops.map(([k, t, litres, cells]) => ({ k, t, litres, cells })).sort((a, b) => a.t - b.t);
+    const drops = r.drops.map(([k, t, litres, cells, [x, y]]) => ({ k, t, litres, cells, x, y })).sort((a, b) => a.t - b.t);
     runs[key] = { ...r, arrivals, tracks, drops };
   }
   const countUpTo = (sorted, t) => { let lo = 0, hi = sorted.length; while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m] <= t) lo = m + 1; else hi = m; } return lo; };
@@ -141,8 +141,8 @@
         }
         const age = t - d.t;
         if (age < 120) {
-          const f = age / 120, [i, j] = d.cells[0] || [0, 0];
-          ctx.beginPath(); ctx.arc((j + 0.5) * cw, (ROWS - i - 0.5) * ch, cw * (0.6 + f * 4), 0, Math.PI * 2);
+          const f = age / 120;
+          ctx.beginPath(); ctx.arc(px(d.x), py(d.y), cw * (0.6 + f * 4), 0, Math.PI * 2);
           ctx.strokeStyle = `rgba(76,195,224,${0.9 * (1 - f)})`; ctx.lineWidth = 2 * scale; ctx.stroke();
         }
       }
@@ -154,7 +154,7 @@
         ctx.restore();
       }
 
-      for (const list of run.tracks.values()) {
+      if (runKey !== "none") for (const list of run.tracks.values()) { // the no-aircraft run records parked aircraft
         ctx.beginPath();
         let started = false;
         for (let s = Math.max(0, t - 180); s <= t; s += 5) {

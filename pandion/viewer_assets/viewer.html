@@ -9,14 +9,13 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#mapa" aria-label="Pandion, 3D map" title="3D map"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 28"><path d="M3 15 Q9 5 15.5 9.5 L20 16 L24.5 9.5 Q31 5 37 15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 23 H17 M23 23 H36" stroke="var(--water)" stroke-width="2.4" stroke-linecap="round"/></svg></span><span class="brand-text"><span class="brand-name">pandion</span><span class="brand-context">Wildfire and aerial decisions</span></span></a>
+    <a class="brand" href="#mapa" aria-label="Pandion, 3D map" title="3D map"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 28"><path d="M3 15 Q9 5 15.5 9.5 L20 16 L24.5 9.5 Q31 5 37 15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 23 H17 M23 23 H36" stroke="var(--water)" stroke-width="2.4" stroke-linecap="round"/></svg></span><span class="brand-text"><span class="brand-name">pandion</span></span></a>
     <nav class="main-nav" aria-label="Sections">
       <a class="nav-link active" href="#mapa">3D map</a>
-      <a class="nav-link" href="#comparacion">Comparison</a>
+      <a class="nav-link" href="#comparacion" title="Side-by-side comparison of two policies">Comparison</a>
       <a class="nav-link" href="#condiciones">Conditions</a>
       <a class="nav-link" href="#datos">Data and models</a>
     </nav>
-    <div class="header-status" id="header-status"><i></i><span id="scenario-kicker">LOADING</span></div>
     <div class="header-controls">
       <div class="context-field scenario-field"><label for="scenario-select">Scenario</label><select id="scenario-select"></select></div>
       <div class="context-field policy-field"><label for="policy-select">Policy <span id="policy-count">0</span></label><select id="policy-select"></select></div>
@@ -29,43 +28,38 @@
       <section class="viewport" id="map-stage" aria-label="3D view of the episode">
         <div id="map-panels" class="map-panels"></div>
 
-        <div class="hud hud-terrain" id="hud-terrain">
+        <div class="map-heading" id="hud-terrain">
           <b id="map-title">Simulated fire</b>
-          <span id="map-subtitle">—</span>
           <span id="hud-conditions">—</span>
+          <span class="badges"><span class="badge" id="relief-badge">Terrain 1:1</span><span class="badge" id="hud-clock">--:--:--</span></span>
           <span class="terrain-note" id="terrain-note" hidden></span>
         </div>
 
         <div class="map-rail">
+          <div class="compass" id="compass" aria-hidden="true">
+            <svg viewBox="-50 -50 100 100"><g id="compass-rose"><circle r="44" class="rose-ring"/><text y="-30" class="rose-n">N</text><text x="31" y="4" class="rose-t">E</text><text y="38" class="rose-t">S</text><text x="-31" y="4" class="rose-t">W</text></g><g id="compass-wind"><line y1="22" y2="-22" class="wind-shaft"/><path d="M0 -30 L-7 -18 L7 -18 Z" class="wind-head"/></g></svg>
+            <span id="compass-wind-label">—</span>
+          </div>
+          <div class="view-tools" role="group" aria-label="Map tools">
+            <button id="zoom-in" aria-label="Zoom in map" title="Zoom in [+]"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
+            <button id="zoom-out" aria-label="Zoom out map" title="Zoom out [−]"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10"/></svg></button>
+            <button id="camera-reset" aria-label="Reset camera" title="Reset camera [Home]"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6V3h3M13 6V3h-3M3 10v3h3M13 10v3h-3"/></svg></button>
+            <button id="export-png" aria-label="Export PNG image" title="Export PNG image"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5M4.8 7 8 10.2 11.2 7M3 13.5h10"/></svg></button>
+            <button id="help-toggle" aria-label="Map controls" title="Map controls" aria-expanded="true" aria-controls="camera-hint"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 6a2 2 0 1 1 2.6 1.9c-.4.2-.6.5-.6 1v.4M8 11.9v.1"/></svg></button>
+          </div>
+        </div>
         <div class="cam-dock" role="group" aria-label="Camera">
-          <button id="view-3d" class="cam-btn selected" aria-pressed="true" title="Tactical 3D perspective">3D Tactical</button>
-          <button id="view-2d" class="cam-btn" aria-pressed="false" title="Orthographic top-down view">2D Ortho</button>
-          <button id="cam-chase" class="cam-btn" aria-pressed="false" title="Follow the aircraft">Chase</button>
+          <button id="view-3d" class="cam-btn selected" aria-pressed="true" title="Perspective view">3D</button>
+          <button id="view-2d" class="cam-btn" aria-pressed="false" title="Top-down view, north up">Top</button>
+          <button id="cam-chase" class="cam-btn" aria-pressed="false" title="Follow the selected aircraft">Aircraft</button>
           <button id="cam-front" class="cam-btn" aria-pressed="false" title="Center the active front">Front</button>
         </div>
-        <div class="view-tools" role="group" aria-label="Map zoom">
-          <button id="zoom-in" aria-label="Zoom in map" title="Zoom in [+]">+</button>
-          <button id="zoom-out" aria-label="Zoom out map" title="Zoom out [−]">−</button>
-          <button id="camera-reset" aria-label="Reset camera" title="Reset camera [Home]">⟲</button>
-          <button id="export-png" aria-label="Export PNG image" title="Export PNG image">⤓</button>
-        </div>
-        </div>
 
-        <div class="hud hud-clock">
-          <strong id="hud-clock">--:--:--</strong>
-          <span class="hud-step" id="hud-step">—</span>
-          <span class="hud-cam" id="hud-cam">—</span>
-        </div>
-        <div class="compass" id="compass" aria-hidden="true">
-          <svg viewBox="-50 -50 100 100"><g id="compass-rose"><circle r="44" class="rose-ring"/><text y="-30" class="rose-n">N</text><text x="31" y="4" class="rose-t">E</text><text y="38" class="rose-t">S</text><text x="-31" y="4" class="rose-t">W</text></g><g id="compass-wind"><line y1="22" y2="-22" class="wind-shaft"/><path d="M0 -30 L-7 -18 L7 -18 Z" class="wind-head"/></g></svg>
-          <span id="compass-wind-label">—</span>
-        </div>
-
-        <details class="hud legend" id="legend" open>
-          <summary>Legend and layers</summary>
+        <details class="hud legend" id="legend">
+          <summary>Layers</summary>
           <div class="legend-controls">
             <label>Color <select id="terrain-style"><option value="imagery">Sentinel-2 imagery</option><option value="fuel">Fuel</option><option value="elevation">Elevation</option><option value="slope">Slope</option></select></label>
-            <label>State <select id="state-select"><option value="combined">Combined</option><option value="simulator">Simulator</option><option value="observation">Delivered observation</option><option value="historical">Historical mapping</option></select></label>
+            <label>State <select id="state-select"><option value="combined">Combined</option><option value="simulator">Simulator</option><option value="observation">What the controller saw</option><option value="historical">Historical mapping</option></select></label>
             <label>Terrain <select id="relief-scale"><option value="1">1× true scale</option><option value="1.5" selected>1.5×</option><option value="2">2×</option><option value="3">3×</option></select></label>
           </div>
           <div class="legend-grid">
@@ -82,83 +76,89 @@
           <div id="terrain-color-key" class="color-key" hidden></div>
         </details>
 
-        <div class="hud-hint" id="camera-hint">Drag: orbit · Right-click or Shift: pan · Wheel: zoom · Double-click: focus · Space: play</div>
+        <div class="hud-hint" id="camera-hint"></div>
         <div class="map-attribution" id="map-attribution" hidden></div>
         <div class="map-scale" id="map-scale"><i></i><span>—</span></div>
         <div class="renderer-status" id="renderer-status" role="status" hidden></div>
+        <div class="off-map" id="off-map" hidden></div>
         <div class="map-tooltip" id="map-tooltip"></div>
 
         <div class="timeline" id="timeline">
           <div class="transport" role="group" aria-label="Playback">
-            <button id="btn-play" class="btn btn-primary btn-play" aria-label="Play" title="Play / pause [Space]">Play</button>
+            <button id="btn-play" class="btn btn-play" aria-label="Play" title="Play / pause [Space]"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4.5 2.5v11l9-5.5z"/><path class="i-pause" d="M4 3h3v10H4zM9 3h3v10H9z"/></svg></button>
             <button id="btn-reset" class="btn btn-icon" title="Return to episode start [R]" aria-label="Return to start"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v10M13 3.5 6 8l7 4.5z"/></svg></button>
             <select id="speed-select" aria-label="Playback speed" title="Playback speed"><option value="5">5×</option><option value="15">15×</option><option value="30" selected>30×</option><option value="60">60×</option><option value="120">120×</option></select>
           </div>
-          <div class="time-now"><span>T</span><strong id="time-display">00:00</strong><em>/ <b id="time-end">00:00</b></em></div>
+          <div class="time-now"><strong id="time-display">00:00</strong><em>/ <b id="time-end">00:00</b></em></div>
           <div class="slider-wrap"><canvas class="growth-strip" id="timeline-growth" aria-hidden="true"></canvas><div class="ticks" id="timeline-ticks"></div><input id="time-slider" aria-label="Episode time" type="range" min="0" max="0" value="0" step="1"></div>
           <div class="time-step" id="time-step">—</div>
         </div>
       </section>
 
-      <aside class="sidebar" aria-label="Analysis panel">
-        <section class="card compare-card" id="compare-card" hidden>
-          <div class="card-head"><h2>Episode comparison</h2><span class="pill">Shared clock</span></div>
-          <button id="compare-toggle" class="compare-button" aria-label="Side-by-side comparison of policies" aria-pressed="false"><span class="compare-label"><b>Compare two policies</b><small>Select a reference</small></span></button>
+      <aside class="sidebar" id="sidebar" aria-label="Analysis panel">
+        <section class="compare-card" id="compare-card" hidden>
           <div id="comparison-results" class="comparison-results" hidden></div>
         </section>
 
-        <section class="card">
-          <div class="card-head"><h2>Physical state</h2><span class="pill" id="live-time">t = 0 s</span></div>
-          <div class="metric-grid">
-            <div class="metric"><small>Affected area</small><b><span id="live-area">—</span> <i>ha</i></b><span id="live-area-delta">—</span></div>
-            <div class="metric hot"><small>Active front</small><b><span id="live-front">—</span> <i>ha</i></b><span id="live-front-cells">—</span></div>
-            <div class="metric water"><small>Water dropped</small><b><span id="live-water">—</span> <i>L</i></b><span id="live-drops">—</span></div>
-            <div class="metric"><small>Aircraft</small><b id="live-phase">—</b><span id="live-tank">—</span></div>
-          </div>
-          <div class="final-row" aria-label="Final episode result">
-            <span>Final</span>
-            <span><b id="m-area">—</b> ha</span>
-            <span><b id="m-water">—</b> L</span>
-            <span class="flight-metric"><b id="m-flight">—</b> <i id="m-flight-unit">km</i></span>
-            <span><b id="m-drops">—</b> drops · <b id="m-rejected">—</b> rejected</span>
-          </div>
+        <p class="readouts-policy" id="readouts-policy" hidden></p>
+        <section class="readouts" aria-label="State at the selected time">
+          <div class="readout lead"><small>Burned area</small><b><span id="live-area">—</span> <i>ha</i></b><span id="live-area-delta">—</span></div>
+          <div class="readout hot"><small>Active front</small><b><span id="live-front">—</span> <i>ha</i></b><span id="live-front-cells">—</span></div>
+          <div class="readout water"><small>Water dropped</small><b><span id="live-water">—</span> <i>L</i></b><span id="live-drops">—</span></div>
         </section>
 
-        <section class="card">
-          <div class="card-head"><h2>Growth dynamics A(t)</h2><span class="pill">Arrival raster</span></div>
-          <canvas class="chart" id="chart-growth" role="img" aria-label="Affected area over time"></canvas>
-          <div class="chart-legend" id="growth-legend"></div>
-        </section>
+        <button id="details-toggle" class="details-toggle" aria-expanded="false" aria-controls="details"><span>Details</span><small>Growth, decisions, fleet, terrain</small></button>
 
-        <section class="card">
-          <div class="card-head"><h2>Terrain profile</h2><span class="pill" id="profile-label">Section</span></div>
-          <canvas class="chart" id="chart-profile" role="img" aria-label="Elevation profile"></canvas>
-          <div class="chart-foot" id="profile-foot">—</div>
-        </section>
+        <div class="details" id="details" hidden>
+          <section class="card">
+            <h2>Burned area over time</h2>
+            <canvas class="chart" id="chart-growth" role="img" aria-label="Burned area over time for every policy"></canvas>
+            <div class="chart-legend" id="growth-legend"></div>
+          </section>
 
-        <section class="card inspector-card">
-          <div class="card-head"><h2>Current decision</h2><span class="pill accent" id="inspector-time">—</span></div>
-          <div class="inspector-row"><small>Action</small><b id="inspector-action">No decision at this time</b></div>
-          <div class="inspector-row"><small>Observation available to the controller</small><p id="inspector-observation">—</p></div>
-        </section>
+          <section class="card inspector-card">
+            <div class="card-head"><h2>Current decision</h2><span class="note" id="inspector-time">—</span></div>
+            <b id="inspector-action">No decision at this time</b>
+            <p id="inspector-observation">—</p>
+          </section>
 
-        <section class="card">
-          <div class="card-head"><h2>Fleet</h2><span class="pill" id="fleet-count">1 unit</span></div>
-          <label class="fleet-picker">Aircraft to track <select id="fleet-select" aria-label="Aircraft to track"></select></label>
-          <table class="fleet-table"><thead><tr><th>Callsign</th><th>Type</th><th>Phase</th><th>Tank</th></tr></thead><tbody id="fleet-body"></tbody></table>
-          <p class="card-note">Position recorded in the replay and interpolated between samples. Altitude and symbol size are display only.</p>
-        </section>
+          <section class="card">
+            <div class="card-head"><h2>Fleet</h2><span class="note" id="fleet-count">1 unit</span></div>
+            <label class="fleet-picker">Aircraft to track <select id="fleet-select" aria-label="Aircraft to track"></select></label>
+            <p class="fleet-state"><b id="live-phase">—</b><span id="live-tank">—</span></p>
+            <table class="fleet-table"><thead><tr><th>Callsign</th><th>Phase</th><th>Tank</th></tr></thead><tbody id="fleet-body"></tbody></table>
+            <p class="card-note">CL-415 reference aircraft. Positions are recorded and interpolated between samples; altitude and symbol size are display only.</p>
+          </section>
 
-        <section class="card decisions-card">
-          <div class="card-head"><h2>Decision sequence</h2><span class="pill" id="decision-count">—</span></div>
-          <div class="decision-list" id="decision-list"></div>
-        </section>
+          <section class="card decisions-card">
+            <div class="card-head"><h2>Decisions</h2><span class="note" id="decision-count">—</span></div>
+            <div class="decision-list" id="decision-list"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2>Terrain along the wind</h2><span class="note" id="profile-label">Section</span></div>
+            <canvas class="chart" id="chart-profile" role="img" aria-label="Elevation profile"></canvas>
+            <div class="chart-foot" id="profile-foot">—</div>
+            <p class="card-note" id="map-subtitle">—</p>
+          </section>
+
+          <section class="card">
+            <h2>Whole episode</h2>
+            <dl class="totals">
+              <div><dt>Final burned area</dt><dd><span id="m-area">—</span> ha</dd></div>
+              <div><dt>Water dropped</dt><dd><span id="m-water">—</span> L</dd></div>
+              <div><dt>Flight</dt><dd class="flight-metric"><span id="m-flight">—</span> <span id="m-flight-unit">km</span></dd></div>
+              <div><dt>Drops</dt><dd id="m-drops">—</dd></div>
+              <div><dt>Rejected orders</dt><dd id="m-rejected">—</dd></div>
+            </dl>
+          </section>
+        </div>
       </aside>
     </section>
 
     <section class="page environment-panel" id="condiciones" aria-labelledby="environment-title" hidden>
-      <div class="environment-heading"><div><p class="eyebrow">AT THE SELECTED TIME</p><h2 id="environment-title">Environmental conditions</h2><p class="environment-subtitle" id="environment-time">UTC time —</p></div><span class="environment-mode" id="environment-mode">No episode</span></div>
-      <div class="environment-values" aria-live="polite">
+      <div class="environment-heading"><div><h2 id="environment-title">Environmental conditions</h2><p class="environment-subtitle" id="environment-time">UTC time —</p></div><span class="environment-mode" id="environment-mode">No episode</span></div>
+      <div class="environment-values">
         <article class="environment-value wind"><small>Simulation wind</small><b id="environment-wind">—</b><span id="environment-wind-detail">Direction toward —</span></article>
         <article class="environment-value"><small>Air temperature</small><b id="environment-temperature">—</b><span>Weather station</span></article>
         <article class="environment-value"><small>Relative humidity</small><b id="environment-humidity">—</b><span>Weather station</span></article>
@@ -171,9 +171,9 @@
       <div class="timeline-slot" id="timeline-slot"></div>
     </section>
 
-    <section id="datos" class="page data-section" hidden><div class="data-heading"><div><p class="eyebrow">PROVENANCE</p><h2>Data and models</h2></div><span class="data-stamp">LOCAL ARTIFACT · OFFLINE</span></div><div id="provenance" class="provenance-grid"></div>
+    <section id="datos" class="page data-section" hidden><div class="data-heading"><div><h2>Data and models</h2></div><span class="data-stamp">Works offline</span></div><div id="provenance" class="provenance-grid"></div>
       <div class="display-notes"><h3>Display conventions</h3><ul>
-        <li>Terrain may be exaggerated vertically (the "Terrain" selector); the active exaggeration is always shown in the top panel. The physics uses unexaggerated elevation.</li>
+        <li>Terrain may be exaggerated vertically (the "Terrain" selector); the active exaggeration is always shown on the map. The physics uses unexaggerated elevation.</li>
         <li>The 3D surface interpolates cell-corner heights (Catmull-Rom); it adds no physical resolution.</li>
         <li>Active front: cells reached that have at least one fuel neighbor not yet reached, according to the simulator's arrival raster.</li>
         <li>The aircraft follows the recorded horizontal positions, linearly interpolated between samples. Its altitude and size are display only and do not come from the replay.</li>

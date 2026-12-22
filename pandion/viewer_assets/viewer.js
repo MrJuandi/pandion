@@ -28,10 +28,12 @@
   const policyLabel = (r) => ({heuristic: 'Heuristic · direct attack', containment_heuristic: 'Heuristic · containment', no_intervention: 'No intervention', random_valid: 'Random valid', ppo: 'PPO'}[r.policy] || canonicalLabel(r.policy) || '—');
   const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
   const compass = (deg) => COMPASS[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
-  const SERIES = ['#38bdf8', '#a78bfa', '#f472b6', '#94a3b8', '#facc15'];
+  // One fixed colour per controller in every chart and label, as on the project page; others take the spare ones in order.
+  const POLICY_COLORS = {'Geographic PPO': '#4cc3e0', ppo: '#4cc3e0', heuristic: '#e9ece6', containment_heuristic: '#93a3b8', no_intervention: '#ff6b2c'};
+  const SPARE_COLORS = ['#c4b5fd', '#f0c75e', '#7fd1a5', '#e59ac0'];
 
   const ui = {
-    scenario: $('scenario-select'), policy: $('policy-select'), comparePolicy: $('compare-policy-select'), compare: $('compare-toggle'),
+    scenario: $('scenario-select'), policy: $('policy-select'), comparePolicy: $('compare-policy-select'),
     slider: $('time-slider'), play: $('btn-play'), panels: $('map-panels'), stage: $('map-stage'), tooltip: $('map-tooltip'),
     timeline: $('timeline'), state: $('state-select'), style: $('terrain-style'), relief: $('relief-scale'), speed: $('speed-select'),
     environment: $('condiciones'), comparisonResults: $('comparison-results'), status: $('renderer-status'), decisions: $('decision-list')
@@ -75,7 +77,8 @@
     const drops = (r.drops || []).filter(d => finite(Number(d.time_s))).map(d => ({...d, time_s: Number(d.time_s), cells: d.newly_blocked_cells || d.treated_cells || []}));
     const refills = [], seen = new Set();
     for (const d of decisions) {
-      if (orderType(d) !== 'RETURN_TO_REFILL') continue;
+      // A trip still under way at the horizon has no recorded refill position.
+      if (orderType(d) !== 'RETURN_TO_REFILL' || Number(d.completed_at_s ?? d.time_s) > Number(r.horizon_s)) continue;
       const ownTrack = fleet.find(u => u.index === (d.aircraft_index ?? 0))?.track || [];
       const p = samplePosition(ownTrack, Number(d.completed_at_s ?? d.time_s));
       if (!p) continue;
@@ -137,13 +140,14 @@
     ui.scenario.addEventListener('change', () => { activeScenario = ui.scenario.value; activeReplay = 0; comparisonReference = 1; now = 0; compare = false; if (activeView === 'comparacion') activeView = 'mapa'; stop(); fillPolicies(); updateCompare(); refresh(); });
     ui.policy.addEventListener('change', () => { activeReplay = Number(ui.policy.value); updateCompare(); refresh(); });
     ui.comparePolicy.addEventListener('change', () => { comparisonReference = Number(ui.comparePolicy.value); refresh(); });
-    ui.compare.addEventListener('click', () => { if (ui.compare.disabled) return; setView(compare ? 'mapa' : 'comparacion'); });
     ui.slider.addEventListener('input', () => { now = Number(ui.slider.value); updateTime(); });
     ui.play.addEventListener('click', togglePlay);
     $('btn-reset').addEventListener('click', () => { stop(); now = 0; updateTime(); });
     ui.speed.addEventListener('change', () => { speed = Number(ui.speed.value) || 30; });
     for (const id of ['layer-front', 'layer-burn', 'layer-observations', 'layer-drops', 'layer-flight', 'layer-contours', 'layer-labels', 'layer-grid', 'layer-smoke', 'state-select', 'terrain-style']) $(id).addEventListener('change', updateTime);
     ui.relief.addEventListener('change', refresh);
+    $('details-toggle').addEventListener('click', () => setDetails($('details').hidden));
+    $('help-toggle').addEventListener('click', () => setHelp($('camera-hint').hidden));
     $('view-3d').addEventListener('click', () => setCamMode('3d'));
     $('view-2d').addEventListener('click', () => setCamMode('2d'));
     $('cam-chase').addEventListener('click', () => setCamMode('chase'));
@@ -165,7 +169,6 @@
     const toTop = () => { if (window.scrollY) window.scrollTo(0, 0); };
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     window.addEventListener('load', () => requestAnimationFrame(toTop), {once: true});
-    if (window.matchMedia('(max-width: 640px)').matches) $('legend').open = false;
     if ('ResizeObserver' in window) new ResizeObserver(() => drawTimelineGrowth()).observe($('timeline-growth'));
     fillPolicies(); updateCompare(); setView(activeView); toTop();
     requestAnimationFrame(loop);
@@ -184,10 +187,6 @@
     peers.forEach(({r, i}) => { const o = document.createElement('option'); o.value = String(i); o.textContent = policyLabel(r); ui.comparePolicy.append(o); });
     ui.comparePolicy.value = String(comparisonReference);
     $('compare-policy-field').hidden = !compare || activeView !== 'comparacion';
-    ui.compare.setAttribute('aria-pressed', String(compare));
-    ui.compare.disabled = episodeGroup().length < 2;
-    ui.compare.querySelector('b').textContent = compare ? 'Exit comparison' : 'Compare two policies';
-    ui.compare.querySelector('small').textContent = compare ? 'Two policies · shared clock and camera' : 'Select a reference';
   }
   function horizon() { return compare ? Math.max(0, ...comparisonGroup().map((r) => Number(r.horizon_s) || 0)) : Number(current()?.horizon_s) || 0; }
   function setView(view) {
@@ -208,6 +207,13 @@
     refresh();
   }
 
+  function setDetails(open) {
+    $('details').hidden = !open; $('details-toggle').setAttribute('aria-expanded', String(open));
+    document.querySelector('.workspace').classList.toggle('with-details', open);
+    if (open) updateTime();
+  }
+  function setHelp(open) { $('camera-hint').hidden = !open; $('help-toggle').setAttribute('aria-expanded', String(open)); }
+
   // ---------------------------------------------------------------------------
   // Panels and renderers
   // ---------------------------------------------------------------------------
@@ -227,11 +233,14 @@
       const renderer = createRenderer(host), canvas = renderer.canvas;
       canvas.dataset.index = String(index);
       if (index === 0) canvas.id = 'map-canvas';
-      canvas.setAttribute('aria-label', 'Interactive 3D map of the episode');
+      canvas.setAttribute('role', 'application');
+      canvas.setAttribute('aria-label', 'Interactive map of the episode');
+      canvas.setAttribute('aria-describedby', 'camera-hint');
       const view = {panel, host, renderer, index, title: null, scale: null};
       canvas.addEventListener('pointermove', (e) => { if (!e.buttons) hover(e, view); });
       canvas.addEventListener('pointerleave', () => { ui.tooltip.style.display = 'none'; });
-      canvas.addEventListener('pointerdown', () => { ui.tooltip.style.display = 'none'; canvas.focus({preventScroll: true}); });
+      canvas.addEventListener('pointerdown', () => { ui.tooltip.style.display = 'none'; setHelp(false); canvas.focus({preventScroll: true}); });
+      canvas.addEventListener('wheel', () => setHelp(false), {passive: true});
       canvas.addEventListener('dblclick', (e) => renderer.focusAt(e.clientX, e.clientY));
       canvas.addEventListener('keydown', (e) => canvasKey(e));
       renderer.onCameraChange = (source) => {
@@ -258,6 +267,7 @@
       if (view.title) {
         view.title.textContent = policyLabel(group[index]);
         view.title.title = `Inspect ${policyLabel(group[index])}`;
+        view.title.style.setProperty('--series', policyColor(group[index]));
         const selected = group[index] === current();
         view.panel.classList.toggle('selected-policy', selected); view.title.setAttribute('aria-pressed', String(selected));
       } else view.panel.classList.remove('selected-policy');
@@ -271,6 +281,7 @@
     if (fallback) ui.status.textContent = 'WebGL unavailable. Compatibility 2D view; the 3D perspective requires WebGL.';
     for (const v of views) if (fallback) v.renderer.canvas.dataset.renderer = camMode === '2d' ? '2d' : 'canvas-fallback';
     for (const id of ['cam-chase', 'cam-front']) $(id).disabled = fallback;
+    if (fallback) markCamMode(camMode);
   }
   function setCamMode(mode) {
     camMode = mode; markCamMode(mode);
@@ -282,8 +293,7 @@
     for (const [id, m] of [['view-3d', '3d'], ['view-2d', '2d'], ['cam-chase', 'chase'], ['cam-front', 'front']]) {
       $(id).classList.toggle('selected', m === mode); $(id).setAttribute('aria-pressed', String(m === mode));
     }
-    $('camera-hint').textContent = mode === '2d' ? 'Drag: pan · Wheel: zoom · Double-click: focus · Space: play'
-      : 'Drag: orbit · Right-click or Shift: pan · Wheel: zoom · Double-click: focus · Space: play';
+    $('camera-hint').textContent = `${mode === '2d' || rendererFailed ? 'Drag to pan' : 'Drag to orbit · Right-drag or Shift-drag to pan'} · Wheel to zoom · Double-click to center · Arrow keys to pan · Space to play`;
   }
   function resetCamera() {
     if (camMode === 'chase' || camMode === 'front') markCamMode('3d');
@@ -308,7 +318,8 @@
     if (stat) ui.state.value = 'historical'; else if (ui.state.value === 'historical') ui.state.value = 'combined';
     ui.state.querySelector('[value=historical]').hidden = !stat;
     ui.slider.disabled = stat; ui.play.disabled = stat; $('btn-reset').disabled = stat;
-    $('compare-card').hidden = episodeGroup().length < 2 && activeView !== 'comparacion';
+    $('compare-card').hidden = activeView !== 'comparacion';
+    document.querySelector('.workspace').classList.toggle('with-comparison', activeView === 'comparacion');
     if (!document.querySelector('.workspace').hidden) rebuildPanels(displayGroup());
     updateFleetSelector(r);
     updateImageryOption(r);
@@ -321,11 +332,12 @@
     const H = horizon(); now = clampNum(now, 0, H);
     ui.slider.value = String(now);
     ui.slider.style.setProperty('--progress', `${H ? now / H * 100 : 0}%`);
+    ui.slider.setAttribute('aria-valuetext', `${clock(now)} of ${clock(H)}`);
     $('time-display').textContent = clock(now); $('time-end').textContent = clock(H);
-    updateEnvironment(r); updateInspector(r); updateLive(r); updateClock(r);
-    const decision = latestDecision(r);
-    document.querySelectorAll('.decision-item').forEach((el) => {
-      const selected = decision && Number(el.dataset.time) === Number(decision.time_s);
+    updateEnvironment(r); updateInspector(r); updateLive(r); updateClock(r); updateComparisonNow();
+    const index = (r.decisions || []).indexOf(latestDecision(r, episodeTime(r), selectedAircraftIndex));
+    document.querySelectorAll('.decision-item').forEach((el, i) => {
+      const selected = i === index;
       el.classList.toggle('current', !!selected);
       if (selected) el.setAttribute('aria-current', 'step'); else el.removeAttribute('aria-current');
     });
@@ -357,8 +369,8 @@
   // ---------------------------------------------------------------------------
   // Playback loop
   // ---------------------------------------------------------------------------
-  function togglePlay() { if (playing) { stop(); return; } if (now >= horizon()) now = 0; playing = true; ui.play.textContent = 'Pause'; ui.play.setAttribute('aria-label', 'Pause'); lastFrame = performance.now(); }
-  function stop() { playing = false; ui.play.textContent = 'Play'; ui.play.setAttribute('aria-label', 'Play'); }
+  function togglePlay() { if (playing) { stop(); return; } if (now >= horizon()) now = 0; playing = true; ui.play.setAttribute('aria-label', 'Pause'); lastFrame = performance.now(); }
+  function stop() { playing = false; ui.play.setAttribute('aria-label', 'Play'); }
   function loop(t) {
     const dt = Math.min(0.1, Math.max(0, (t - lastFrame) / 1000)); lastFrame = t;
     if (playing) { now += dt * speed; if (now >= horizon()) { now = horizon(); stop(); } updateTime(); }
@@ -378,6 +390,7 @@
     else if ((e.key === 'r' || e.key === 'R') && !e.metaKey && !e.ctrlKey) { stop(); now = 0; updateTime(); }
   }
   function canvasKey(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;   // leave browser shortcuts alone
     const map = {ArrowLeft: [-0.06, 0], ArrowRight: [0.06, 0], ArrowUp: [0, 0.06], ArrowDown: [0, -0.06], a: [-0.06, 0], d: [0.06, 0], w: [0, 0.06], s: [0, -0.06]};
     if (map[e.key]) { e.preventDefault(); views.forEach((v) => v.renderer.panBy(...map[e.key])); }
     else if (e.key === '+' || e.key === '=') { e.preventDefault(); views.forEach((v) => v.renderer.zoomBy(1.2)); }
@@ -394,28 +407,26 @@
     const dem = terrain && typeof terrain === 'object' ? [terrain.provider, terrain.dataset].filter(Boolean).join(' · ') : (typeof terrain === 'string' ? terrain : '');
     $('map-title').textContent = isStatic(r) ? 'Initial historical mapping · no episode' : (canonicalLabel(r.metadata?.name) || r.scenario_id || 'Landscape');
     $('map-subtitle').textContent = `${grid.rows ?? '?'}×${grid.cols ?? '?'} cells · ${fmt(grid.cell_size_m, 0)} m · ${fmt(f.minElev, 0)}–${fmt(f.maxElev, 0)} m · ${r.crs || 'CRS not recorded'}${dem ? ` · ${dem}` : ''}`;
-    const km2 = grid.rows * grid.cols * f.cellHa / 100;
-    $('scenario-kicker').textContent = `DEM ${grid.rows}×${grid.cols} (${fmt(km2, 1)} km²) · ELEV ${fmt(f.minElev, 0)}–${fmt(f.maxElev, 0)} m · ${r.crs || '—'} · ${activeScenario.toUpperCase()}`;
     const t = r.metadata?.terrain, note = $('terrain-note');
     note.hidden = !t?.display_only; note.textContent = t?.display_only ? 'Reference terrain: the simulator used a flat grid.' : '';
   }
   function updateClock(r) {
     const env = r.environment || {}, origin = env.time_origin_utc || r.time_origin_utc || r.metadata?.acquired_at_utc;
     const date = origin ? new Date(Date.parse(origin) + episodeTime(r) * 1000) : null;
-    $('hud-clock').textContent = date && !Number.isNaN(date.valueOf()) ? `${date.toISOString().slice(11, 19)} UTC` : clock(now);
+    const utc = date && !Number.isNaN(date.valueOf());
+    $('hud-clock').hidden = !utc; $('hud-clock').textContent = utc ? `${date.toISOString().slice(11, 19)} UTC` : '';
     const decisions = r.decisions || [], k = decisions.filter((d) => Number(d.time_s) <= episodeTime(r)).length;
-    $('hud-step').textContent = isStatic(r) ? 'MAPPING · NO EPISODE' : `DECISION ${String(k).padStart(2, '0')} / ${String(decisions.length).padStart(2, '0')} · T + ${fmt(now / 60, 1)} MIN`;
     const drops = facts(r).drops.filter((d) => d.time_s <= episodeTime(r)).length;
-    $('time-step').textContent = isStatic(r) ? 'No episode' : `Decision ${k}/${decisions.length} · ${drops} drops · t = ${fmt(now, 0)} s`;
+    $('time-step').textContent = isStatic(r) ? 'No episode' : `Decision ${k} of ${decisions.length} · ${drops} ${drops === 1 ? 'drop' : 'drops'}`;
     const wind = windAt(r, episodeTime(r)), station = activeForcing(r, episodeTime(r))?.station_weather || {};
     const moisture = moisturePercent(activeForcing(r, episodeTime(r))?.moisture?.dead_1h);
     const bits = [];
     if (wind) bits.push(`Wind ${fmt(wind.speed, 1)} m/s toward ${compass(wind.degrees)}`);
-    if (moisture !== null) bits.push(`1 h dead fuel ${fmt(moisture, 1)} %`);
+    if (moisture !== null) bits.push(`dead fuel moisture ${fmt(moisture, 1)} %`);
     if (finite(station.air_temperature_c)) bits.push(`${fmt(station.air_temperature_c, 1)} °C`);
     if (finite(station.relative_humidity_pct)) bits.push(`RH ${fmt(station.relative_humidity_pct, 0)} %`);
     const ex = Number(ui.relief.value) || 1;
-    bits.push(ex === 1 ? 'Terrain 1:1' : `Terrain exaggerated ×${fmt(ex, 1)}`);
+    $('relief-badge').textContent = ex === 1 ? 'Terrain 1:1' : `Terrain exaggerated ×${fmt(ex, 1)}`;
     $('hud-conditions').textContent = bits.join(' · ');
     $('compass-wind').style.display = wind ? '' : 'none';
     $('compass-wind-label').textContent = wind ? `${fmt(wind.speed * 3.6, 0)} km/h` : 'no wind';
@@ -423,7 +434,6 @@
   function updateCameraHud() {
     const v = views[0]; if (!v) return;
     const info = v.renderer.cameraInfo(), wind = windAt(v.replay, episodeTime(v.replay));
-    $('hud-cam').textContent = `CAM · TILT ${fmt(info.pitch, 0)}° · AZ ${fmt(info.azimuth, 0)}°${finite(info.altitude) ? ` · ALT ${fmt(info.altitude, 0)} m` : ''}`;
     $('compass-rose').setAttribute('transform', `rotate(${-info.azimuth})`);
     if (wind) $('compass-wind').setAttribute('transform', `rotate(${wind.degrees - info.azimuth})`);
     const nice = (value) => { const p = 10 ** Math.floor(Math.log10(value)), n = value / p; return (n >= 5 ? 5 : n >= 2 ? 2 : 1) * p; };
@@ -431,14 +441,17 @@
       const i = renderer.cameraInfo(); if (!finite(i.metresPerPixel) || i.metresPerPixel <= 0) return;
       const metres = nice(i.metresPerPixel * 110), px = metres / i.metresPerPixel;
       el.replaceChildren(); const bar = document.createElement('i'); bar.style.width = `${px}px`;
-      const text = document.createElement('span'); text.textContent = `${metres >= 1000 ? `${fmt(metres / 1000, 1)} km` : `${fmt(metres, 0)} m`}${i.pitch < 89 ? ' · at center' : ''}`;
+      const text = document.createElement('span'); text.textContent = `${metres >= 1000 ? `${fmt(metres / 1000, 1)} km` : `${fmt(metres, 0)} m`}${i.pitch < 89 ? ' at center' : ''}`;
       el.append(bar, text);
     };
     label(v.renderer, $('map-scale'));
     $('map-scale').hidden = views.length > 1;
-    // Keep comparison panel titles clear of the terrain HUD, whose height follows its text.
-    const terrain = $('hud-terrain');
-    ui.panels.style.setProperty('--panel-title-top', `${Math.max(96, terrain.offsetParent ? terrain.offsetTop + terrain.offsetHeight + 8 : 0)}px`);
+    // Keep comparison panel titles clear of the heading, whose height follows its text.
+    const heading = $('hud-terrain');
+    ui.panels.style.setProperty('--panel-title-top', `${heading.offsetTop + heading.offsetHeight + 10}px`);
+    const away = camMode === 'chase' && v.renderer.chaseOutside === true, craft = away ? aircraftAt(v.replay, episodeTime(v.replay)) : null;
+    $('off-map').hidden = !craft;
+    if (craft) $('off-map').textContent = `${craft.callsign} is outside the mapped area · ${craft.phase.toLowerCase()}`;
     for (const view of views) if (view.scale) label(view.renderer, view.scale);
   }
   function updateTicks() {
@@ -480,7 +493,6 @@
   }
   function updateLive(r) {
     const t = episodeTime(r), f = facts(r);
-    $('live-time').textContent = `t = ${fmt(t, 0)} s`;
     if (isStatic(r)) {
       for (const id of ['live-area', 'live-front', 'live-water', 'live-phase']) $(id).textContent = '—';
       $('live-area').textContent = fmt(areaAt(r, 0), 0);
@@ -490,12 +502,12 @@
     }
     const fire = Fire.fireState(r, t), area = fire.count * f.cellHa, area0 = areaAt(r, 0);
     $('live-area').textContent = fmt(area, area < 100 ? 2 : 0);
-    $('live-area-delta').textContent = `+${fmt(area - area0, area - area0 < 100 ? 2 : 0)} ha since t = 0`;
+    $('live-area-delta').textContent = `+${fmt(area - area0, area - area0 < 100 ? 2 : 0)} ha since the start`;
     $('live-front').textContent = fmt(fire.front.length * f.cellHa, 1);
     $('live-front-cells').textContent = `${fire.front.length} perimeter cells`;
     const released = f.releases.filter((x) => x.t <= t);
     $('live-water').textContent = fmt(released.reduce((s, x) => s + x.litres, 0), 0);
-    $('live-drops').textContent = `${f.drops.filter((d) => d.time_s <= t).length} drops recorded`;
+    $('live-drops').textContent = ((n) => `${n} ${n === 1 ? 'drop' : 'drops'}`)(f.drops.filter((d) => d.time_s <= t).length);
     const a = aircraftAt(r, t);
     $('live-phase').textContent = a ? a.phase : '—';
     $('live-tank').textContent = a && finite(a.water) ? `${fmt(a.water, 0)}${a.capacity ? ` / ${fmt(a.capacity, 0)}` : ''} L` : '—';
@@ -504,7 +516,7 @@
     $('fleet-count').textContent = `${fleet.length} ${fleet.length === 1 ? 'unit' : 'units'}`;
     for (const craft of fleet) {
       const tr = document.createElement('tr'); tr.dataset.aircraftIndex = craft.index;
-      for (const text of [craft.callsign, 'CL-415 ref.', craft.phase, finite(craft.water) ? `${fmt(craft.water, 0)}${craft.capacity ? ` / ${fmt(craft.capacity, 0)}` : ''} L` : '—']) {
+      for (const text of [craft.callsign, craft.phase, finite(craft.water) ? `${fmt(craft.water, 0)}${craft.capacity ? ` / ${fmt(craft.capacity, 0)}` : ''} L` : '—']) {
         const td = document.createElement('td'); td.textContent = text; tr.append(td);
       }
       body.append(tr);
@@ -520,10 +532,12 @@
     if (!indices.includes(selectedAircraftIndex)) selectedAircraftIndex = indices[0] ?? 0;
     select.replaceChildren();
     for (const i of indices) {
-      const option = document.createElement('option'); option.value = i; option.textContent = `NJ-${String(i + 1).padStart(2, '0')}`; select.append(option);
+      const option = document.createElement('option'); option.value = i; option.textContent = PandionFleet.callsign(i); select.append(option);
     }
     select.value = selectedAircraftIndex; select.disabled = indices.length < 2;
   }
+
+  function selectAircraft(index) { selectedAircraftIndex = index; $('fleet-select').value = String(index); }
 
   function updateDecisionList(r) {
     const list = Array.isArray(r.decisions) ? r.decisions : [];
@@ -533,8 +547,8 @@
       const item = document.createElement('button'); item.type = 'button'; item.className = 'decision-item'; item.dataset.time = String(d.time_s ?? 0);
       const type = orderType(d); if (type === 'DROP') item.classList.add('drop'); if (type === 'RETURN_TO_REFILL') item.classList.add('refill');
       const time = document.createElement('div'); time.className = 'decision-time'; time.textContent = clock(Number(d.time_s) || 0);
-      const desc = document.createElement('div'); desc.className = 'decision-desc'; desc.textContent = `NJ-${String((d.aircraft_index ?? 0) + 1).padStart(2, '0')} · ${decisionLabel(d)}`;
-      item.append(time, desc); item.addEventListener('click', () => { now = clampNum(Number(d.time_s) || 0, 0, horizon()); updateTime(); });
+      const desc = document.createElement('div'); desc.className = 'decision-desc'; desc.textContent = `${PandionFleet.callsign(d.aircraft_index ?? 0)} · ${decisionLabel(d)}`;
+      item.append(time, desc); item.addEventListener('click', () => { selectAircraft(d.aircraft_index ?? 0); now = clampNum(Number(d.time_s) || 0, 0, horizon()); updateTime(); });
       ui.decisions.append(item);
     }
   }
@@ -544,16 +558,17 @@
     const target = order.target_m || order.position_m;
     return Array.isArray(target) ? `${kind} · (${fmt(target[0], 0)}, ${fmt(target[1], 0)}) m` : String(kind);
   }
-  function latestDecision(r, t = Math.min(now, r.horizon_s)) { let found = null; for (const d of (r.decisions || [])) { const time = Number(d.time_s); if (time <= t && (!found || time >= Number(found.time_s))) found = d; } return found; }
+  function latestDecision(r, t = Math.min(now, r.horizon_s), aircraft = null) { let found = null; for (const d of (r.decisions || [])) { if (aircraft !== null && (d.aircraft_index ?? 0) !== aircraft) continue; const time = Number(d.time_s); if (time <= t && (!found || time >= Number(found.time_s))) found = d; } return found; }
   function latestObservation(r, t) { return latestDecision(r, t)?.observation || null; }
   function updateInspector(r) {
-    const decision = latestDecision(r), observation = decision?.observation;
-    $('inspector-time').textContent = decision ? `Issued ${clock(Number(decision.time_s))} · ${fmt(Math.max(0, Math.min(now, r.horizon_s) - Number(decision.time_s)), 0)} s ago` : 'No decision available';
-    $('inspector-action').textContent = decision ? decisionLabel(decision) : r.horizon_s === 0 ? 'Historical mapping' : 'No decisions recorded yet';
+    const decision = latestDecision(r, episodeTime(r), selectedAircraftIndex), observation = decision?.observation;
+    const owner = facts(r).fleet.length > 1 ? `${PandionFleet.callsign(selectedAircraftIndex)} · ` : '';
+    $('inspector-time').textContent = decision ? `Issued ${clock(Number(decision.time_s))}` : '';
+    $('inspector-action').textContent = decision ? owner + decisionLabel(decision) : r.horizon_s === 0 ? 'Historical mapping' : 'No decisions recorded yet';
     const reports = observation?.fire_reports;
     $('inspector-observation').textContent = observation
-      ? `${Array.isArray(reports) ? reports.length : '—'} cells with a delivered detection. ${latestDeliveredWeather(r) ? 'Delivered weather available.' : 'No delivered weather.'}`
-      : 'This time has no recorded controller observation.';
+      ? `The controller had been told about ${Array.isArray(reports) ? reports.length : '—'} cells on fire${latestDeliveredWeather(r) ? ' and the current weather' : ''}.`
+      : 'No controller observation is recorded for this time.';
   }
   function updateComparisonResults() {
     const box = ui.comparisonResults; box.replaceChildren(); box.classList.remove('message');
@@ -566,17 +581,26 @@
     box.hidden = false;
     const table = document.createElement('table'); table.className = 'compare-table';
     const head = document.createElement('thead'), hr = document.createElement('tr');
-    ['Policy', 'Final (ha)', 'Water (L)', 'Flight', 'Drops'].forEach((s) => { const th = document.createElement('th'); th.textContent = s; hr.append(th); });
+    ['Policy', 'Now (ha)', 'Final (ha)', 'Water (L)', 'Drops'].forEach((s) => { const th = document.createElement('th'); th.textContent = s; hr.append(th); });
     head.append(hr); const body = document.createElement('tbody');
     group.forEach((r) => {
       const tr = document.createElement('tr'), m = r.aircraft_metrics || {};
       if (r === current()) tr.className = 'active';
-      [policyLabel(r), r.affected_area_ha == null ? '—' : fmt(r.affected_area_ha, 2), fmt(m.water_dropped_l ?? m.water_dropped_liters ?? m.total_water_dropped_l, 0),
-        m.total_flight_distance_km != null ? `${fmt(m.total_flight_distance_km, 1)} km` : `${fmt(m.flight_s, 1)} s`, isStatic(r) ? '—' : String(r.drops?.length ?? '—')]
+      tr.style.setProperty('--series', policyColor(r));
+      [policyLabel(r), '', r.affected_area_ha == null ? '—' : fmt(r.affected_area_ha, 2), fmt(m.water_dropped_l ?? m.water_dropped_liters ?? m.total_water_dropped_l, 0), isStatic(r) ? '—' : String(r.drops?.length ?? '—')]
         .forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
       body.append(tr);
     });
     table.append(head, body); box.append(table);
+    updateComparisonNow();
+  }
+
+  function updateComparisonNow() {
+    const rows = ui.comparisonResults.querySelectorAll('tbody tr'), show = rows.length > 1;
+    $('readouts-policy').hidden = !show;
+    if (!show) return;
+    $('readouts-policy').textContent = `${policyLabel(current())} at ${clock(episodeTime(current()))}`;
+    comparisonGroup().forEach((r, i) => { const a = areaAt(r, episodeTime(r)); rows[i].children[1].textContent = fmt(a, a < 100 ? 2 : 0); });
   }
 
   // ---- charts ---------------------------------------------------------------------
@@ -587,7 +611,12 @@
     const ctx = canvas.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, box.width, box.height);
     return {ctx, w: box.width, h: box.height};
   }
-  function seriesColor(r, index) { return r === current() ? '#b8d577' : compare && r === currentGroup()[comparisonReference] ? '#fb923c' : SERIES[index % SERIES.length]; }
+  function policyColor(r) {
+    const key = canonicalLabel(r.policy);
+    if (POLICY_COLORS[key]) return POLICY_COLORS[key];
+    const others = [...new Set(currentGroup().map((x) => canonicalLabel(x.policy)).filter((p) => !POLICY_COLORS[p]))];
+    return SPARE_COLORS[Math.max(0, others.indexOf(key)) % SPARE_COLORS.length];
+  }
   function drawGrowth() {
     const canvas = $('chart-growth'); if (!canvas.offsetParent) return;
     const {ctx, w, h} = prepareCanvas(canvas), group = episodeGroup().length ? episodeGroup() : [current()];
@@ -601,8 +630,8 @@
     ctx.textAlign = 'center';
     for (let i = 0; i <= 4; i++) { const t = H * i / 4; ctx.fillText(`${fmt(t / 60, 0)}′`, x(t), h - 7); }
     const legend = $('growth-legend'); legend.replaceChildren();
-    group.forEach((r, index) => {
-      const color = seriesColor(r, index), RH = Number(r.horizon_s) || 0, steps = 160;
+    group.forEach((r) => {
+      const color = policyColor(r), RH = Number(r.horizon_s) || 0, steps = 160;
       ctx.beginPath();
       for (let i = 0; i <= steps; i++) { const t = H * i / steps, a = areaAt(r, Math.min(t, RH)); i ? ctx.lineTo(x(t), y(a)) : ctx.moveTo(x(t), y(a)); }
       ctx.strokeStyle = color; ctx.lineWidth = r === current() ? 2.4 : 1.4; ctx.globalAlpha = r === current() || (compare && r === currentGroup()[comparisonReference]) ? 1 : 0.7; ctx.stroke(); ctx.globalAlpha = 1;
@@ -611,8 +640,7 @@
       const item = document.createElement('span'), sw = document.createElement('i'); sw.style.background = color;
       item.append(sw, document.createTextNode(`${policyLabel(r)} · ${fmt(a, a < 100 ? 2 : 0)} ha`)); legend.append(item);
     });
-    ctx.setLineDash([4, 3]); ctx.strokeStyle = '#f87171'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x(Math.min(now, H)), T); ctx.lineTo(x(Math.min(now, H)), h - B); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = '#38bdf8'; ctx.textAlign = 'right'; ctx.fillText(`t = +${fmt(now / 60, 1)} min`, w - R, T + 8);
+    ctx.strokeStyle = 'rgba(233,236,230,.45)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x(Math.min(now, H)), T); ctx.lineTo(x(Math.min(now, H)), h - B); ctx.stroke();
     ctx.textAlign = 'left'; ctx.fillStyle = '#7a8aa0'; ctx.fillText('ha', 4, T + 8);
   }
   function drawProfile(r) {
@@ -644,21 +672,21 @@
     const L = 44, R = 10, T = 10, B = 20, X = (s) => L + (s - tmin) / (tmax - tmin) * (w - L - R), Y = (e) => h - B - (e - (lo - pad)) / (hi + pad - (lo - pad)) * (h - T - B);
     ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace'; ctx.fillStyle = '#7a8aa0'; ctx.strokeStyle = '#1d2a3c';
     for (const e of [lo, (lo + hi) / 2, hi]) { ctx.beginPath(); ctx.moveTo(L, Y(e)); ctx.lineTo(w - R, Y(e)); ctx.stroke(); ctx.textAlign = 'right'; ctx.fillText(`${fmt(e, 0)} m`, L - 5, Y(e) + 3); }
-    const grad = ctx.createLinearGradient(0, T, 0, h - B); grad.addColorStop(0, 'rgba(56,189,248,.45)'); grad.addColorStop(1, 'rgba(56,189,248,.03)');
+    const grad = ctx.createLinearGradient(0, T, 0, h - B); grad.addColorStop(0, 'rgba(141,157,177,.35)'); grad.addColorStop(1, 'rgba(141,157,177,.03)');
     ctx.beginPath(); ctx.moveTo(X(samples[0].s), h - B); samples.forEach((p) => ctx.lineTo(X(p.s), Y(p.e))); ctx.lineTo(X(samples.at(-1).s), h - B); ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
     for (let k = 1; k < samples.length; k++) {
       const a = samples[k - 1], b = samples[k]; if (!a.burned || !b.burned) continue;
       ctx.beginPath(); ctx.moveTo(X(a.s), h - B); ctx.lineTo(X(a.s), Y(a.e)); ctx.lineTo(X(b.s), Y(b.e)); ctx.lineTo(X(b.s), h - B); ctx.closePath(); ctx.fillStyle = 'rgba(234,88,12,.32)'; ctx.fill();
     }
-    ctx.beginPath(); samples.forEach((p, k) => k ? ctx.lineTo(X(p.s), Y(p.e)) : ctx.moveTo(X(p.s), Y(p.e))); ctx.strokeStyle = '#7dd3fc'; ctx.lineWidth = 1.8; ctx.stroke();
+    ctx.beginPath(); samples.forEach((p, k) => k ? ctx.lineTo(X(p.s), Y(p.e)) : ctx.moveTo(X(p.s), Y(p.e))); ctx.strokeStyle = '#c3cfdc'; ctx.lineWidth = 1.6; ctx.stroke();
     const ec = elevAt(centre[0], centre[1]);
-    ctx.beginPath(); ctx.arc(X(0), Y(ec), 4, 0, Math.PI * 2); ctx.fillStyle = fire.frontCentroid ? '#f87171' : '#fbbf24'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = '#fca5a5'; ctx.textAlign = 'center'; ctx.fillText(`${fire.frontCentroid ? 'FRONT' : 'CENTER'} · ${fmt(ec, 0)} m`, clampNum(X(0), 60, w - 60), Math.max(T + 8, Y(ec) - 8));
+    ctx.beginPath(); ctx.arc(X(0), Y(ec), 4, 0, Math.PI * 2); ctx.fillStyle = '#ff6b2c'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#ffb08a'; ctx.textAlign = 'center'; ctx.fillText(`${fire.frontCentroid ? 'Front' : 'Center'} ${fmt(ec, 0)} m`, clampNum(X(0), 60, w - 60), Math.max(T + 8, Y(ec) - 8));
     ctx.fillStyle = '#7a8aa0'; ctx.textAlign = 'left'; ctx.fillText('0', L, h - 6); ctx.textAlign = 'right'; ctx.fillText(`${fmt((tmax - tmin) / 1000, 1)} km`, w - R, h - 6);
     let rise = 0; for (let k = 1; k < samples.length; k++) rise += Math.abs(samples[k].e - samples[k - 1].e);
     const bearing = (Math.atan2(dir[0], dir[1]) * 180 / Math.PI + 360) % 360;
     $('profile-label').textContent = `${compass(bearing + 180)} → ${compass(bearing)}`;
-    $('profile-foot').replaceChildren(...[`Section ${wind ? 'along wind' : 'west–east'}`, `Max ${fmt(hi, 0)} m`, `Mean slope ${fmt(rise / (tmax - tmin) * 100, 0)} %`].map((s) => { const e = document.createElement('span'); e.textContent = s; return e; }));
+    $('profile-foot').replaceChildren(...[...(wind ? [] : ['West to east, no wind']), `Max ${fmt(hi, 0)} m`, `Mean slope ${fmt(rise / (tmax - tmin) * 100, 0)} %`].map((s) => { const e = document.createElement('span'); e.textContent = s; return e; }));
   }
 
   // ---- tooltip ----------------------------------------------------------------------
@@ -676,7 +704,7 @@
     const reported = latestObservation(r, episodeTime(r))?.fire_reports?.some((c) => c[0] === row && c[1] === col);
     const arrival = ui.state.value === 'observation' ? (reported ? 'delivered detection' : 'no delivered detection') : isStatic(r) ? 'initial historical perimeter' : `arrival ${finite(at) ? `${fmt(at, 0)} s (${clock(at)})` : 'not reached'}`;
     const p = r.__painter;
-    ui.tooltip.textContent = `Celda [${row}, ${col}] · ${fmt(wx, 0)} E, ${fmt(wy, 0)} N\nFuel ${r.fuel_grid?.[row]?.[col] ?? '—'}${r.water_mask?.[row]?.[col] ? ' · water' : ''} · Elevation ${fmt(r.elevation_m?.[row]?.[col], 0)} m · Slope ${p ? fmt(p.slopeDeg(row, col), 0) : '—'}°\n${arrival} · ${r.crs || 'CRS not recorded'}`;
+    ui.tooltip.textContent = `Cell [${row}, ${col}] · ${fmt(wx, 0)} E, ${fmt(wy, 0)} N\nFuel ${r.fuel_grid?.[row]?.[col] ?? '—'}${r.water_mask?.[row]?.[col] ? ' · water' : ''} · Elevation ${fmt(r.elevation_m?.[row]?.[col], 0)} m · Slope ${p ? fmt(p.slopeDeg(row, col), 0) : '—'}°\n${arrival} · ${r.crs || 'CRS not recorded'}`;
     ui.tooltip.style.whiteSpace = 'pre-line'; ui.tooltip.style.display = 'block';
     const box = ui.stage.getBoundingClientRect();
     ui.tooltip.style.left = `${Math.max(8, Math.min(e.clientX - box.left + 14, box.width - ui.tooltip.offsetWidth - 8))}px`;
@@ -725,7 +753,7 @@
   }
   function vectorValue(v) { if (!Array.isArray(v) || v.length < 2 || !finite(Number(v[0])) || !finite(Number(v[1]))) return null; const u = Number(v[0]), north = Number(v[1]); return {speed: Math.hypot(u, north), degrees: (Math.atan2(u, north) * 180 / Math.PI + 360) % 360}; }
   function moisturePercent(value) { if (value && typeof value === 'object') value = value.value ?? value.fraction ?? value.moisture_fraction ?? value.pct ?? value.estimated_fraction; if (!finite(value)) return null; return Math.abs(value) <= 1 ? value * 100 : value; }
-  function describeWeather(w) { const wind = vectorValue(w.midflame_wind_to_m_s), station = w.station_weather || {}, bits = []; if (wind) bits.push(`simulation wind ${fmt(wind.speed, 1)} m/s toward ${compass(wind.degrees)}`); if (finite(station.air_temperature_c)) bits.push(`${fmt(station.air_temperature_c, 1)} °C`); if (finite(station.relative_humidity_pct)) bits.push(`${fmt(station.relative_humidity_pct, 0)} % HR`); if (finite(station.precipitation_mm)) bits.push(`${fmt(station.precipitation_mm, 1)} mm rain`); if (w.moisture?.dead_1h != null) bits.push(`estimated 1 h dead fuel ${fmt(moisturePercent(w.moisture.dead_1h), 1)} %`); return bits.join(' · ') || 'Record available, no recognized fields'; }
+  function describeWeather(w) { const wind = vectorValue(w.midflame_wind_to_m_s), station = w.station_weather || {}, bits = []; if (wind) bits.push(`simulation wind ${fmt(wind.speed, 1)} m/s toward ${compass(wind.degrees)}`); if (finite(station.air_temperature_c)) bits.push(`${fmt(station.air_temperature_c, 1)} °C`); if (finite(station.relative_humidity_pct)) bits.push(`${fmt(station.relative_humidity_pct, 0)} % RH`); if (finite(station.precipitation_mm)) bits.push(`${fmt(station.precipitation_mm, 1)} mm rain`); if (w.moisture?.dead_1h != null) bits.push(`estimated 1 h dead fuel ${fmt(moisturePercent(w.moisture.dead_1h), 1)} %`); return bits.join(' · ') || 'Record available, no recognized fields'; }
   function latestDeliveredWeather(r) { const records = []; for (const d of (r.decisions || [])) { const issued = Number(d.time_s), weather = d.observation?.environment_weather; if (!weather || !Number.isFinite(issued) || issued > Math.min(now, r.horizon_s)) continue; const available = Number(weather.available_at_s); const deliveredAt = Number.isFinite(available) ? available : issued; if (deliveredAt <= now) records.push({weather, deliveredAt, issued}); } records.sort((a, b) => a.deliveredAt - b.deliveredAt || a.issued - b.issued); return records.at(-1)?.weather || null; }
   function updateProvenance(r) {
     const m = r.metadata || {}, terrain = m.terrain || {}, training = m.training || {};

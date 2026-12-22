@@ -113,6 +113,7 @@ h2 span { color: var(--muted); }
 .figures dd { font-family: var(--mono); font-size: clamp(44px, 5.6vw, 92px); font-weight: 500; letter-spacing: -.06em; line-height: 1; }
 .figures dt { margin-top: 14px; color: var(--soft); font-size: 15px; max-width: 22em; }
 .figures .win dd { color: var(--water); }
+.claim-note { margin-top: 40px; color: var(--soft); font-size: 15px; max-width: 46em; }
 
 /* outro */
 .outro { padding: clamp(72px, 10vh, 120px) var(--gutter) 48px; border-top: 1px solid var(--line); overflow: hidden; }
