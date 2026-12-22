@@ -24,6 +24,8 @@ The offline viewer provides candidate/reference maps, step curves of retrospecti
 
 ## Exploratory synthetic decision experiment
 
+2026-12-22 update. The fixed scenario-family, decision-challenge and integrated smoke tables were regenerated after fixing synthetic fire spread across water-blocked corners. The discrimination family, synthetic PPO selections, reserved synthetic evaluation and retired linear-controller tables retain their historical results. The geographic simulator and its results are unaffected by this fix.
+
 Freeze the existing `integrated-synthetic-0.1` FM1 scenario and its 35 m permanent water barrier for the first controller-interface experiment. Compare controllers with no intervention, valid random choice, and the observation-matched heuristic using the same delivered observations and candidate actions. Save scenario and code versions, policy seeds, raw replays, final affected area, water use, flight time, rejected orders, and failure cases. The single map and repeated policy seeds cannot estimate generalization across incidents. Reward is a training signal; final affected area at the fixed horizon is the comparison outcome. Any apparent advantage is conditional on this synthetic simulator and its provisional suppression rule.
 
 ### Fixed scenario-family diagnostic (2026-09-28)
@@ -32,12 +34,12 @@ Freeze the existing `integrated-synthetic-0.1` FM1 scenario and its 35 m permane
 
 | Base case | Split | No intervention (ha) | Heuristic at 35 / 55 m (ha) | Random mean at 35 / 55 m (ha) |
 |---|---|---:|---:|---:|
-| dev-01 | Development | 2.00 | 0.75 / 0.25 | 1.300 / 1.000 |
-| dev-02 | Development | 2.00 | 0.75 / 0.25 | 1.550 / 1.025 |
-| reserved-01 | Reserved | 2.00 | 0.75 / 0.25 | 1.375 / 1.150 |
-| reserved-02 | Reserved | 1.50 | 0.75 / 0.25 | 1.050 / 0.600 |
+| dev-01 | Development | 2.00 | 0.25 / 0.25 | 1.050 / 1.000 |
+| dev-02 | Development | 2.00 | 0.25 / 0.25 | 1.325 / 1.025 |
+| reserved-01 | Reserved | 2.00 | 0.25 / 0.25 | 1.125 / 1.150 |
+| reserved-02 | Reserved | 1.50 | 0.25 / 0.25 | 0.750 / 0.600 |
 
-The heuristic reaches the same 0.75 ha at 35 m and 0.25 ha at 55 m in **every** base case. Its simple rule already solves these variants in nearly the same way; the paired half-hectare difference shows strong sensitivity to the assumed water radius. The random means describe choice variation on fixed scenarios, not ten independent fires. These cases are too few and too structured for statistical inference, and their reserved outcomes have now been inspected. That finding motivated the harder observation and geometry challenge below.
+The heuristic contains fire to the 0.25 ha ignition cell at both water radii in every base case. The random means describe choice variation on fixed scenarios, not ten independent fires. These cases are too few and too structured for statistical inference, and their reserved outcomes have now been inspected.
 
 ### Synthetic decision challenge (2026-09-28)
 
@@ -45,12 +47,12 @@ The heuristic reaches the same 0.75 ha at 35 m and 0.25 ha at 55 m in **every** 
 
 | Development case | Report delay | No intervention | Heuristic | Random mean, ten choice seeds |
 |---|---:|---:|---:|---:|
-| 00 | 30 s | 3.50 ha | 0.50 ha | 1.775 ha |
-| 01 | 90 s | 3.75 ha | 2.75 ha | 2.150 ha |
-| 06 | 150 s | 4.50 ha | 3.75 ha | 2.800 ha |
-| 09 | 30 s | 5.00 ha | 1.75 ha | 2.900 ha |
+| 00 | 30 s | 3.50 ha | 0.25 ha | 1.025 ha |
+| 01 | 90 s | 3.75 ha | 0.25 ha | 1.300 ha |
+| 06 | 150 s | 4.50 ha | 0.25 ha | 1.225 ha |
+| 09 | 30 s | 5.00 ha | 0.25 ha | 1.875 ha |
 
-The heuristic is better than the random mean in cases `00` and `09` and worse in `01` and `06`. This shows that the choice of target can matter under delayed observation and obstructed geometry; it does **not** show that random dispatch is generally better, nor does it isolate delay from map geometry. Random seeds vary choices within the same scenario, not independent fires. The four separately seeded cases were kept unopened until a controller and comparison protocol were fixed; their results are reported below. This development table cannot establish generalization.
+The heuristic contains fire to the ignition cell and beats the random mean in all four cases. The comparison combines delayed observation and obstructed geometry, and random seeds vary choices within the same scenario. The four separately seeded cases were kept unopened until a controller and comparison protocol were fixed; their historical results are reported below. This development table cannot establish generalization.
 
 ### Retired exploratory linear-controller trial (historical result)
 
@@ -343,8 +345,8 @@ The first **integrated synthetic smoke comparison** is reproducible with `python
 | Policy | Affected area | Drops | Interpretation |
 |---|---:|---:|---|
 | No intervention | 2.00 ha | 0 | Matches the separate no-intervention FM1 solver within the horizon. |
-| Downwind heuristic | 0.75 ha | 4 | One synthetic scenario, deterministic. |
-| Valid random choice | 1.30 ha mean; 0.75–2.00 ha range over ten seeds | 4 per run | Policy-choice variation on the same scenario, not independent incidents. |
+| Downwind heuristic | 0.25 ha | 4 | Fire stayed in the ignition cell. |
+| Valid random choice | 1.05 ha mean (0.25–1.75 ha over ten seeds) | 4 per run | Policy-choice variation on the same scenario. |
 
 The assumed 35 m permanent barrier can dominate these differences. It is not a sourced suppression model, and this table cannot establish superiority of an aircraft tactic or physical fitness of a trained policy. The replay stores every decision's delivered observation and candidate set plus true arrival times, drop events, and aircraft accounting. No geographic split, uncertainty interval over incidents, or calibrated intervention-effect ensemble exists. The random and heuristic controllers use only delivered reports, the same static fuel/wind map, aircraft state, and known previous drops. The heuristic ranks downwind projection and proximity; it does not access the true arrival map.
 
