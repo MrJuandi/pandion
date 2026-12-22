@@ -85,7 +85,8 @@ def acquire_terrain(scenarios_dir: Path, output_dir: Path, activations=None) -> 
     groups={a:[s for s in scenarios if s['activation_id']==a] for a in present}
     output_dir.parent.mkdir(parents=True,exist_ok=True)
     with TemporaryDirectory(dir=output_dir.parent,prefix=f'.{output_dir.name}-') as temporary:
-        staging_dir=Path(temporary)
+        staging_dir=Path(temporary)/output_dir.name  # its own folder: the temporary one is private to this user
+        staging_dir.mkdir()
         sources=_acquire_crops(groups,staging_dir)
         staging_dir.replace(output_dir)
     return sources

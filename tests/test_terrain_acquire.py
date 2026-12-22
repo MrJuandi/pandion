@@ -101,6 +101,9 @@ class TerrainAcquireTests(unittest.TestCase):
                 self.assertEqual(list(out.glob('*')), [])
                 sources = self.acquire(out, [self.scenario(), extra], self.fetch())
                 self.assertEqual(set(sources), {'EMSR578', 'EMSR602_AOI02'})
+                (root / 'plain').mkdir()
+                self.assertEqual(out.stat().st_mode, (root / 'plain').stat().st_mode)
+                self.assertEqual({path.name for path in root.iterdir()}, {'dem', 'plain'})
 
     def test_acquisition_checks_written_grid_with_family_reader(self):
         with tempfile.TemporaryDirectory() as temporary:
