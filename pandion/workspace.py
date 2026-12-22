@@ -142,6 +142,7 @@ def build_workspace(scenarios_dir: Path, output_dir: Path, *, episodes: int = 2,
                     terrain_path: Path | None = None, terrain_scenario: Path | None = None,
                     checkpoint: Path | None = None, training_report: Path | None = None,
                     synthetic: bool = False, imagery_dir: Path | None = None,
+                    display_imagery_dirs: list[Path] | None = None,
                     device: str = "cpu", skip_forced: bool | None = None) -> dict:
     if episodes < 0:
         raise ValueError("episodes must be nonnegative")
@@ -177,7 +178,7 @@ def build_workspace(scenarios_dir: Path, output_dir: Path, *, episodes: int = 2,
                 replays.append(decorated)
                 name = f"{scenario['scenario_id']}-{len(replays):02d}.json"
                 (output_dir / name).write_text(json.dumps(decorated, ensure_ascii=False, allow_nan=False))
-            print(f"{scenario['scenario_id']}: {len(episodes_here)} vista(s)", flush=True)
+            print(f"{scenario['scenario_id']}: {len(episodes_here)} view(s)", flush=True)
     manifest = {"schema_version": SCHEMA_VERSION, "created_at_utc": datetime.now(timezone.utc).isoformat(),
                 "units": {"coordinates": "m", "time": "s", "area": "ha", "elevation": "m"},
                 "seed": None, "coordinate_reference_systems": sorted({s["crs"]["code"] for v in splits.values() for s in v}),
@@ -191,7 +192,7 @@ def build_workspace(scenarios_dir: Path, output_dir: Path, *, episodes: int = 2,
     manifest["artifacts"] = [{"path": p.name, "sha256": file_hash(p)} for p in sorted(output_dir.glob("*.json"))]
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False))
     write_viewer_html(replays, output_dir / "index.html", title="Pandion · Wildfire laboratory",
-                      imagery_dirs=[imagery_dir] if imagery_dir else None)
+                      imagery_dirs=[*(display_imagery_dirs or []), *([imagery_dir] if imagery_dir else [])])
     from .experiment_catalog import scan_catalog, write_catalog
     roots = [output_dir] + ([checkpoint, training_report] if checkpoint else [])
     write_catalog(scan_catalog(roots), output_dir / "experiments.json", output_dir / "experiments.html")
@@ -200,9 +201,13 @@ def build_workspace(scenarios_dir: Path, output_dir: Path, *, episodes: int = 2,
 
 def build_fold_workspace(scenarios_dir: Path, folds_dir: Path, output_dir: Path, *,
                          episodes: int = 2, synthetic: bool = False,
-                         imagery_dir: Path | None = None, device: str = "cpu",
-                         skip_forced: bool | None = None) -> dict:
-    """Replay each fold's held-out development cases with that fold's weights."""
+                         imagery_dir: Path | None = None,
+                         display_imagery_dirs: list[Path] | None = None, device: str = "cpu",
+                         skip_forced: bool | None = None, scenario_ids: list[str] | None = None) -> dict:
+    """Replay each fold's held-out development cases with that fold's weights.
+
+    ``scenario_ids`` replays exactly those held-out cases instead of the first ``episodes``.
+    """
     from .geographic_ppo import with_fleet
     from .identity import incident_group
     if episodes < 1:
@@ -224,7 +229,7 @@ def build_fold_workspace(scenarios_dir: Path, folds_dir: Path, output_dir: Path,
         held = report.get("dataset", {}).get("splits", {}).get("holdout", [])
         hashes = {e["scenario_id"]: e["scenario_hash"] for e in held}
         selected = []
-        for row in rows[:episodes]:
+        for row in ([r for r in rows if r["scenario_id"] in scenario_ids] if scenario_ids else rows[:episodes]):
             case = by_id.get(row["scenario_id"])
             if case is None or incident_group(case["activation_id"]) != incident_group(fold):
                 raise ValueError(f"fold {fold}: held-out scenario is not in the development family")
@@ -237,6 +242,9 @@ def build_fold_workspace(scenarios_dir: Path, folds_dir: Path, output_dir: Path,
         plans.append((fold, checkpoint, report_path, selected))
     if not plans:
         raise ValueError("no completed fold reports found")
+    missing = set(scenario_ids or []) - {case["scenario_id"] for plan in plans for case in plan[3]}
+    if missing:
+        raise ValueError(f"not held out by any fold: {', '.join(sorted(missing))}")
     output_dir.mkdir(parents=True, exist_ok=True)
     replays, training_runs = [], []
     for fold, checkpoint, report_path, selected in plans:
@@ -267,7 +275,7 @@ def build_fold_workspace(scenarios_dir: Path, folds_dir: Path, output_dir: Path,
     manifest["artifacts"] = [{"path": p.name, "sha256": file_hash(p)} for p in sorted(output_dir.glob("*.json"))]
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False))
     write_viewer_html(replays, output_dir / "index.html", title=f"Pandion · {folds_dir.name}",
-                      imagery_dirs=[imagery_dir] if imagery_dir else None)
+                      imagery_dirs=[*(display_imagery_dirs or []), *([imagery_dir] if imagery_dir else [])])
     return manifest
 
 
@@ -279,10 +287,15 @@ def main() -> None:
     p.add_argument("--terrain", type=Path)
     p.add_argument("--terrain-scenario", type=Path)
     p.add_argument("--folds-dir", type=Path, help="Completed fold reports and matching .pt checkpoints; replays held-out development cases per fold")
+    p.add_argument("--scenario", action="append", metavar="ID",
+                   help="With --folds-dir: replay this held-out scenario instead of the first --episodes ones; repeatable")
     p.add_argument("--checkpoint", type=Path)
     p.add_argument("--training-report", type=Path)
     p.add_argument("--imagery-dir", type=Path, help="Relocated imagery directory, verified against report when bound; "
                    "also embedded in the viewer as a display-only Sentinel-2 base layer for matching grids")
+    p.add_argument("--display-imagery-dir", type=Path, action="append",
+                   help="Imagery directory used only to draw the viewer, preferred over --imagery-dir for matching grids; "
+                   "repeatable. Lets the viewer show a finer image than the one the policy reads")
     p.add_argument("--device", choices=("cpu", "mps", "cuda"), default="cpu")
     p.add_argument("--skip-forced", action=argparse.BooleanOptionalAction, default=None,
                    help="Explicit recurrent-state behavior for legacy reports missing this setting")
@@ -294,11 +307,15 @@ def main() -> None:
                 raise ValueError("--folds-dir cannot be combined with a single checkpoint or pilot terrain")
             manifest = build_fold_workspace(args.scenarios_dir, args.folds_dir, args.output_dir,
                 episodes=args.episodes, synthetic=args.synthetic, imagery_dir=args.imagery_dir,
-                device=args.device, skip_forced=args.skip_forced)
+                display_imagery_dirs=args.display_imagery_dir, device=args.device, skip_forced=args.skip_forced,
+                scenario_ids=args.scenario)
         else:
+            if args.scenario:
+                raise ValueError("--scenario requires --folds-dir")
             manifest = build_workspace(args.scenarios_dir, args.output_dir, episodes=args.episodes,
                                        terrain_path=args.terrain, terrain_scenario=args.terrain_scenario,
                                        checkpoint=args.checkpoint, training_report=args.training_report, synthetic=args.synthetic, imagery_dir=args.imagery_dir,
+                                       display_imagery_dirs=args.display_imagery_dir,
                                        device=args.device, skip_forced=args.skip_forced)
     except (OSError, ValueError) as exc:
         p.error(str(exc))

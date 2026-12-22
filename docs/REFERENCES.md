@@ -24,6 +24,7 @@ This is a starting reading list, not a systematic review. Claims and implementat
 ## Candidate geospatial and meteorological products
 
 - [IGN/PNOA terrain downloads](https://pnoa.ign.es/pnoa-lidar/productos-a-descarga).
+- [IGN PNOA maximum-currency orthophoto WMS](https://www.ign.es/wms-inspire/pnoa-ma) (CC BY 4.0 scne.es), used only to draw the viewer's surroundings.
 - [Copernicus Forest Type](https://land.copernicus.eu/en/products/high-resolution-layer-forests-and-tree-cover/forest-type-2021-raster-10-m-100-m-europe-3-yearly) and [CLC+ Backbone](https://library.land.copernicus.eu/products/CLCplus_Backbone_2021_PUM_v1.html).
 - [Copernicus Sentinel-2 documentation](https://documentation.dataspace.copernicus.eu/Data/SentinelMissions/Sentinel2.html).
 - [NASA FIRMS active-fire observations](https://firms.modaps.eosdis.nasa.gov/).

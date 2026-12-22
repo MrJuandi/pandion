@@ -38,9 +38,9 @@ With an opt-in water model in which drops may also fall on burning cells and the
 - **Policies:** a PPO training pipeline and transparent references (downwind, containment and hold-aware rules).
 - **3D workspace:** an offline viewer to replay and compare episodes.
 
-![3D replay workspace over Sentinel-2 imagery](docs/assets/viewer-3d.jpg)
+![3D replay of a simulated fire on the real terrain near Plasencia](docs/assets/viewer-3d.jpg)
 
-*The bundled viewer at the start of the Plasencia episode above (learned policy).*
+*The bundled viewer 36 minutes into the Plasencia episode above (learned policy). Flames, smoke and the smooth fire outline are illustrative; the figures come from the simulated 100 m cells. Orthophoto and terrain: PNOA, MDT CC BY 4.0 scne.es © IGN España.*
 
 ## Quick start
 
@@ -105,7 +105,7 @@ The project moves from one aircraft to two, and then to heterogeneous resources.
 - [REFERENCES.md](docs/REFERENCES.md) — related research and official data sources.
 - [PUBLICATION_CHECKLIST.md](docs/PUBLICATION_CHECKLIST.md) — checks before creating and publishing the GitHub repository.
 - [MAINTENANCE.md](docs/MAINTENANCE.md) — documentation ownership and change review rules.
-- [site/](site/index.html) — static project page. Serve `site/` locally with `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://127.0.0.1:8000/`. Its replay is copied, not recomputed, from a built workspace by `python3 site/extract_episode.py <workspace>/index.html`, which writes `site/data/` and `site/viewer.html`, the offline 3D viewer for the same scenario that the page links to.
+- [site/](site/index.html) — static project page. Serve `site/` locally with `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://127.0.0.1:8000/`. Its replay is copied, not recomputed, from a built workspace by `python3 site/extract_episode.py <workspace>/index.html` ([how to rebuild it](docs/USAGE.md#rebuilding-the-project-page)), which writes `site/data/` and `site/viewer.html`, the offline 3D viewer for the same scenario that the page links to. The page's videos are recorded from that viewer by `node site/render_media.cjs`.
 
 ## Scope and limitations
 

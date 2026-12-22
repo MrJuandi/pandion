@@ -125,8 +125,8 @@
       const e = (rr, cc) => this.elevation(clamp(rr, 0, this.rows - 1), clamp(cc, 0, this.cols - 1)) ?? this.elevation(row, col) ?? 0;
       const dzdx = (e(row, col + 1) - e(row, col - 1)) / (2 * this.size), dzdy = (e(row + 1, col) - e(row - 1, col)) / (2 * this.size);
       const slope = Math.atan(Math.hypot(dzdx, dzdy)), aspect = Math.atan2(dzdy, -dzdx);
-      const zenith = Math.PI / 4, azimuth = (360 - 315 + 90) * Math.PI / 180;   // NW sun, 45° altitude
-      return Math.cos(zenith) * Math.cos(slope) + Math.sin(zenith) * Math.sin(slope) * Math.cos(azimuth - aspect);
+      const zenith = Math.PI / 4, az = 315 * Math.PI / 180;   // NW sun, 45° altitude
+      return Math.cos(zenith) * Math.cos(slope) + Math.sin(zenith) * Math.sin(slope) * Math.cos(az - Math.PI / 2 - aspect);
     }
     slopeDeg(row, col) {
       const e = (rr, cc) => this.elevation(clamp(rr, 0, this.rows - 1), clamp(cc, 0, this.cols - 1)) ?? 0;
@@ -293,31 +293,55 @@
   }
   /** Stylised amphibious tanker (CL-415 reference), nose along +X, unit length. */
   function buildAmphibian() {
-    const group = new T.Group(), yellow = std(0xf2c12e), red = std(0xd83a34), white = std(0xe9edf0), dark = std(0x1d2733, {roughness: 0.3}), grey = std(0x8d97a3);
-    const hull = part(new T.CylinderGeometry(0.062, 0.05, 0.86, 18), yellow); hull.rotation.z = Math.PI / 2; group.add(hull);
-    const nose = part(new T.SphereGeometry(0.062, 18, 12), yellow, 0.43, 0, 0); nose.scale.set(1.5, 1, 1); group.add(nose);
-    const keel = part(new T.BoxGeometry(0.78, 0.045, 0.085), white, 0.02, -0.048, 0); group.add(keel);
-    group.add(part(new T.BoxGeometry(0.84, 0.014, 0.128), red, 0, 0.004, 0));
-    group.add(part(new T.BoxGeometry(0.1, 0.03, 0.085), dark, 0.4, 0.045, 0));
-    group.add(part(new T.BoxGeometry(0.17, 0.022, 1.06), yellow, 0.06, 0.082, 0));
+    const paint = (hex, extra) => { const m = std(hex, {roughness: 0.42, metalness: 0.05, ...extra}); m.color.convertSRGBToLinear(); return m; };
+    const group = new T.Group(), yellow = paint(0xf4b81c), red = paint(0xc9281f), dark = paint(0x18222d, {roughness: 0.2, metalness: 0.4}), grey = paint(0x69737d);
+    // Lofted body: [x, half width, top, bottom]; the lower half narrows to a keel like a flying boat.
+    const loft = (sections, material, sides = 20) => {
+      const positions = [], index = [];
+      for (const [x, w, top, bottom] of sections) for (let i = 0; i < sides; i++) {
+        const a = i / sides * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), keel = s < 0 ? 1 - 0.45 * s * s : 1;
+        positions.push(x, (top + bottom) / 2 + s * (top - bottom) / 2, Math.sign(c) * Math.pow(Math.abs(c), 0.8) * w * keel);
+      }
+      for (let k = 0; k < sections.length - 1; k++) for (let i = 0; i < sides; i++) {
+        const a = k * sides + i, b = k * sides + (i + 1) % sides; index.push(a, b, a + sides, b, b + sides, a + sides);
+      }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(positions, 3)); g.setIndex(index); g.computeVertexNormals();
+      const m = part(g, material); material.side = T.DoubleSide; return m;
+    };
+    /** Tapered wing or tail surface; root and tip are [leading x, trailing x], spanning +/- span along z (or up when vertical). */
+    const surface = (root, tip, span, thickness, material, vertical = false) => {
+      const shape = new T.Shape();
+      if (vertical) { shape.moveTo(root[0], 0); shape.lineTo(tip[0], span); shape.lineTo(tip[1], span); shape.lineTo(root[1], 0); }
+      else { shape.moveTo(root[0], 0); shape.lineTo(tip[0], span); shape.lineTo(tip[1], span); shape.lineTo(root[1], 0); shape.lineTo(tip[1], -span); shape.lineTo(tip[0], -span); }
+      const g = new T.ExtrudeGeometry(shape, {depth: thickness, bevelEnabled: true, bevelThickness: thickness * 0.3, bevelSize: thickness * 0.4, bevelSegments: 2});
+      g.translate(0, 0, -thickness / 2); if (!vertical) g.rotateX(Math.PI / 2);
+      return part(g, material);
+    };
+    group.add(loft([[0.5, 0.004, 0.006, -0.006], [0.475, 0.026, 0.024, -0.03], [0.42, 0.045, 0.044, -0.055], [0.33, 0.056, 0.066, -0.068], [0.12, 0.058, 0.07, -0.074],
+      [0, 0.057, 0.07, -0.072], [-0.03, 0.055, 0.07, -0.05], [-0.2, 0.044, 0.066, -0.026], [-0.36, 0.027, 0.062, 0.006], [-0.49, 0.009, 0.056, 0.03], [-0.5, 0.002, 0.048, 0.04]], yellow));
+    group.add(loft([[0.405, 0.012, 0.052, 0.03], [0.375, 0.036, 0.076, 0.035], [0.31, 0.04, 0.086, 0.04], [0.27, 0.03, 0.078, 0.04]], dark));                      // cockpit glazing
+    group.add(loft([[0.33, 0.0575, -0.012, -0.03], [0.12, 0.0595, -0.012, -0.03], [-0.2, 0.0465, 0.008, -0.006], [-0.36, 0.029, 0.034, 0.024]], red));   // cheat line
+    group.add(loft([[0.2, 0.02, 0.09, 0.05], [0.12, 0.034, 0.104, 0.05], [0, 0.034, 0.1, 0.05], [-0.08, 0.012, 0.08, 0.05]], yellow));
+    const wing = surface([0.15, -0.02], [0.13, -0.015], 0.66, 0.018, yellow); wing.position.y = 0.106; group.add(wing);
     for (const s of [-1, 1]) {
-      group.add(part(new T.BoxGeometry(0.17, 0.024, 0.07), red, 0.06, 0.083, s * 0.5));
-      const nacelle = part(new T.CylinderGeometry(0.034, 0.03, 0.24, 14), grey, 0.14, 0.085, s * 0.19); nacelle.rotation.z = Math.PI / 2; group.add(nacelle);
-      group.add(part(new T.BoxGeometry(0.03, 0.09, 0.012), grey, 0.04, 0.03, s * 0.44));
-      const float = part(new T.CylinderGeometry(0.018, 0.012, 0.13, 10), white, 0.05, -0.02, s * 0.44); float.rotation.z = Math.PI / 2; group.add(float);
+      const tip = part(new T.BoxGeometry(0.155, 0.026, 0.075), red, 0.057, 0.106, s * 0.635); group.add(tip);
+      const nacelle = loft([[0.245, 0.018, 0.02, -0.022], [0.2, 0.032, 0.03, -0.036], [0.08, 0.03, 0.03, -0.034], [-0.05, 0.008, 0.012, -0.008]], yellow, 14); nacelle.position.set(0, 0.112, s * 0.2); group.add(nacelle);
+      const exhaust = part(new T.CylinderGeometry(0.008, 0.008, 0.06, 8), grey, 0.12, 0.128, s * 0.232); exhaust.rotation.z = Math.PI / 2; group.add(exhaust);
+      const strut = part(new T.BoxGeometry(0.05, 0.085, 0.008), grey, 0.05, 0.06, s * 0.52); group.add(strut);
+      const float = loft([[0.12, 0.002, 0.004, -0.004], [0.08, 0.015, 0.012, -0.016], [0, 0.015, 0.012, -0.014], [-0.05, 0.003, 0.008, 0]], yellow, 10); float.position.set(0.02, 0.012, s * 0.52); group.add(float);
     }
-    group.add(part(new T.BoxGeometry(0.15, 0.2, 0.016), yellow, -0.4, 0.12, 0));
-    group.add(part(new T.BoxGeometry(0.15, 0.04, 0.018), red, -0.41, 0.2, 0));
-    group.add(part(new T.BoxGeometry(0.1, 0.012, 0.36), yellow, -0.43, 0.22, 0));
+    const fin = surface([-0.33, -0.485], [-0.43, -0.52], 0.19, 0.012, yellow, true); fin.position.y = 0.05; group.add(fin);
+    const rudder = part(new T.BoxGeometry(0.035, 0.13, 0.015), red, -0.497, 0.155, 0); rudder.rotation.z = 0.16; group.add(rudder);
+    const tail = surface([-0.39, -0.5], [-0.42, -0.5], 0.2, 0.01, yellow); tail.position.y = 0.15; group.add(tail);
     const rotors = [];
     for (const s of [-1, 1]) {
-      const rotor = new T.Group(); rotor.position.set(0.265, 0.085, s * 0.19);
-      const spinner = part(new T.ConeGeometry(0.02, 0.05, 12), dark); spinner.rotation.z = -Math.PI / 2; rotor.add(spinner);
+      const rotor = new T.Group(); rotor.position.set(0.25, 0.111, s * 0.2);
+      const spinner = part(new T.ConeGeometry(0.014, 0.04, 14), dark, 0.018, 0, 0); spinner.rotation.z = -Math.PI / 2; rotor.add(spinner);
       for (let b = 0; b < 4; b++) {
         const arm = new T.Group(); arm.rotation.x = b * Math.PI / 2;
-        arm.add(part(new T.BoxGeometry(0.006, 0.13, 0.018), dark, 0, 0.07, 0)); rotor.add(arm);
+        arm.add(part(new T.BoxGeometry(0.004, 0.09, 0.011), dark, 0, 0.05, 0)); rotor.add(arm);
       }
-      const disc = new T.Mesh(new T.CircleGeometry(0.135, 28), new T.MeshBasicMaterial({color: 0xe8eef5, transparent: true, opacity: 0.16, side: T.DoubleSide, depthWrite: false}));
+      const disc = new T.Mesh(new T.CircleGeometry(0.098, 32), new T.MeshBasicMaterial({color: 0xe8eef5, transparent: true, opacity: 0.13, side: T.DoubleSide, depthWrite: false}));
       disc.rotation.y = Math.PI / 2; rotor.add(disc);
       group.add(rotor); rotors.push(rotor);
     }
@@ -392,6 +416,21 @@
     const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; t.anisotropy = 8; return t;
   }
 
+  function disposeObject(root) {
+    root.traverse(o => {
+      if (o.geometry && !o.isSprite) o.geometry.dispose();
+      if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) { m.map?.dispose?.(); m.emissiveMap?.dispose?.(); m.dispose?.(); }
+    });
+  }
+  function heightIn(t, x, y) {
+    if (!t) return null;
+    const u = x / t.size * t.s, v = y / t.size * t.s;
+    if (!(u >= 0 && v >= 0 && u <= t.NC && v <= t.NR)) return null;
+    const j = Math.min(t.NC - 1, Math.floor(u)), i = Math.min(t.NR - 1, Math.floor(v)), fu = u - j, fv = v - i, w = t.NC + 1;
+    const h = (a, b) => t.heights[a * w + b];
+    return (h(i, j) * (1 - fu) + h(i, j + 1) * fu) * (1 - fv) + (h(i + 1, j) * (1 - fu) + h(i + 1, j + 1) * fu) * fv;
+  }
+
   // ---------------------------------------------------------------------------
   // Interactive scene
   // ---------------------------------------------------------------------------
@@ -410,11 +449,12 @@
       this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
 
       const scene = this.scene = new T.Scene();
-      scene.background = skyTexture(); scene.fog = new T.Fog(0x0a111a, 1e4, 4e4);
+      this.studioSky = scene.background = skyTexture(); this.studioFog = scene.fog = new T.Fog(0x0a111a, 1e4, 4e4);
+      this.openAirFog = new T.Fog(0xb3b9bb, 4e3, 4e4);
       this.persp = new T.PerspectiveCamera(40, 1, 1, 1e6);
       this.ortho = new T.OrthographicCamera(-1, 1, 1, -1, 1, 1e6);
       this.camera = this.persp;
-      scene.add(new T.HemisphereLight(0xc4d4ec, 0x1c1a15, 0.55));
+      this.skyLight = new T.HemisphereLight(0xc4d4ec, 0x1c1a15, 0.55); scene.add(this.skyLight);
       scene.add(new T.AmbientLight(0xffffff, 0.05));
       this.sun = new T.DirectionalLight(0xffe9cf, 1.85);
       this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 1.5;
@@ -441,19 +481,35 @@
       this.aircraftVisuals = new Map([[0, {aircraft: this.aircraft, label: this.label, leader: this.leader,
         nadir: this.nadir, trail: this.trail, groundTrack: this.groundTrack}]]);
       this.dropGroup = new T.Group(); scene.add(this.dropGroup);
+      this.dropGeometry = new T.RingGeometry(0.22, 0.3, 36);
+      this.dropMaterial = new T.MeshBasicMaterial({color: 0x38bdf8, transparent: true, opacity: 0.85, side: T.DoubleSide, depthWrite: false});
       this.markerGroup = new T.Group(); scene.add(this.markerGroup);
       this.water = makeParticles(420, 0xd8f3ff, 0.9); scene.add(this.water);
       this.smoke = makeParticles(640, 0xb3aba1, 0.11); scene.add(this.smoke);
-      this.smokeSources = [];
+      this.smokeSources = []; this.activeDrops = [];
 
+      this.motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
       this.controls = new T.OrbitControls(this.persp, this.canvas);
-      Object.assign(this.controls, {enableDamping: true, dampingFactor: 0.09, screenSpacePanning: true, maxPolarAngle: Math.PI / 2 - 0.05, minPolarAngle: 0.02, panSpeed: 1, zoomSpeed: 1.1, rotateSpeed: 0.8});
+      Object.assign(this.controls, {enableDamping: !this.reducedMotion, dampingFactor: 0.09, screenSpacePanning: true, maxPolarAngle: Math.PI / 2 - 0.05, minPolarAngle: 0.02, panSpeed: 1, zoomSpeed: 1.1, rotateSpeed: 0.8});
       this.controls.addEventListener('change', () => { if (!this.syncing && this.onCameraChange) this.onCameraChange(this); });
       this.controls.addEventListener('start', () => { this.transition = null; if (this.mode === 'chase' || this.mode === 'front') { this.mode = '3d'; this.onModeChange?.(this.mode); } });
+      this._onMotionChange = () => {
+        this.controls.enableDamping = !this.reducedMotion;
+        if (this.reducedMotion && this.transition) {
+          this.camera.position.copy(this.transition.position); this.controls.target.copy(this.transition.target);
+          this.transition = null; this.controls.update(); this.onCameraChange?.(this);
+        }
+      };
+      this.motionQuery?.addEventListener('change', this._onMotionChange);
       this.raycaster = new T.Raycaster();
-      this.mode = '3d'; this.transition = null; this.state = null; this.r = null; this.terrainCache = new Map();
+      this.mode = '3d'; this.transition = null; this.state = null; this.r = null; this.terrainCache = new Map(); this.replayGen = 0;
       this.resizeObserver = new ResizeObserver(() => this.resize()); this.resizeObserver.observe(host);
       this.resize();
+    }
+    get reducedMotion() { return Boolean(this.motionQuery?.matches); }
+    get chaseOutside() {
+      return this.mode === 'chase' && !!this.aircraft?.visible && !!this.terrain
+        && this.heightAt(this.aircraft.position.x + this.W / 2, this.H / 2 - this.aircraft.position.z) === null;
     }
 
     resize() {
@@ -473,13 +529,19 @@
     // ---- terrain -------------------------------------------------------------
     setReplay(r, exaggeration) {
       if (this.r === r && this.exaggeration === exaggeration) return;
-      const previousKey = this.terrainKey;
-      this.r = r; this.exaggeration = exaggeration;
+      const land = this.landscapeOf(r);
+      if (land) { this.setLandscapeReplay(r, exaggeration, land); return; }
+      const previousKey = this.terrainKey, previousEx = this.lastExaggeration, previousTerrain = this.terrain;
+      this.r = r; this.exaggeration = exaggeration; this.replayGen++;
       this.painter = r.__painter || (r.__painter = new TexturePainter(r));
       const key = terrainKey(r) + '|' + exaggeration;
       let terrain = this.terrainCache.get(key);
-      if (!terrain) { terrain = this.buildTerrain(r, exaggeration); this.terrainCache.set(key, terrain); }
+      if (!terrain) {
+        if (this.terrainCache.size >= 12) for (const [k, v] of this.terrainCache) if (v !== previousTerrain) { disposeObject(v.group); this.terrainCache.delete(k); break; }
+        terrain = this.buildTerrain(r, exaggeration); this.terrainCache.set(key, terrain);
+      }
       if (this.terrain !== terrain) { if (this.terrain) this.terrainGroup.remove(this.terrain.group); this.terrainGroup.add(terrain.group); this.terrain = terrain; }
+      this.setOpenAir(false);
       this.colorTexture?.dispose(); this.glowTexture?.dispose();
       this.colorTexture = new T.CanvasTexture(this.painter.color); this.glowTexture = new T.CanvasTexture(this.painter.glow);
       for (const t of [this.colorTexture, this.glowTexture]) { t.encoding = T.sRGBEncoding; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy()); }
@@ -502,10 +564,65 @@
       this.updateOrthoFrustum();
       this.terrainKey = terrainKey(r);
       if (previousKey !== this.terrainKey) this.resetCamera(true);
-      else if (this.lastExaggeration !== exaggeration) this.resetCamera(false);
+      else if (previousEx !== exaggeration && previousTerrain && this.camera !== this.ortho) {
+        const tx = this.controls.target.x + this.W / 2, ty = this.H / 2 - this.controls.target.z;
+        const oldH = heightIn(previousTerrain, tx, ty), newH = this.heightAt(tx, ty);
+        const dh = oldH !== null && newH !== null ? newH - oldH : (this.relief - previousTerrain.relief) * 0.28;
+        this.camera.position.y += dh; this.controls.target.y += dh;
+        if (this.transition) { this.transition.position.y += dh; this.transition.target.y += dh; }
+        this.controls.update();
+      }
       this.lastExaggeration = exaggeration;
       this.renderer.shadowMap.needsUpdate = true;
       this.state = null;
+    }
+
+    // ---- real surroundings ---------------------------------------------------
+    /** Landscape for this grid, built once per scene; null when the page embeds none. */
+    landscapeOf(r) {
+      const info = window.PandionLandscape?.info(r); if (!info) return null;
+      this.landscapes ??= new Map();
+      if (!this.landscapes.has(info.id)) this.landscapes.set(info.id, new window.PandionLandscape.Landscape(r, info, this.renderer));
+      return this.landscapes.get(info.id);
+    }
+    setLandscapeReplay(r, exaggeration, land) {
+      const key = `landscape:${land.info.id}`, sameGround = this.terrainKey === key, before = land.exaggeration;
+      this.r = r; this.exaggeration = exaggeration; this.replayGen++;
+      this.painter = r.__painter || (r.__painter = new TexturePainter(r)); this.painter.key = '';
+      this.colorTexture?.dispose(); this.glowTexture?.dispose();
+      this.colorTexture = new T.CanvasTexture(this.painter.color); this.glowTexture = new T.CanvasTexture(this.painter.glow);
+      if (this.terrain !== land) { if (this.terrain) this.terrainGroup.remove(this.terrain.group); this.terrainGroup.add(land.group); this.terrain = land; }
+      land.setExaggeration(exaggeration); this.setOpenAir(true);
+      const {W, H, extent, relief} = land;
+      Object.assign(this, {W, H, extent, relief, baseY: 0, symbol: clamp(extent * 0.017, 20, 200)});
+      const sun = window.PandionLandscape.SUN;
+      this.sun.position.copy(sun).multiplyScalar(extent * 2.5);
+      Object.assign(this.sun.shadow.camera, {left: -extent * 0.85, right: extent * 0.85, top: extent * 0.85, bottom: -extent * 0.85, near: 1, far: extent * 5});
+      this.sun.shadow.camera.updateProjectionMatrix();
+      for (const cam of [this.persp, this.ortho]) { cam.near = 4; cam.far = extent * 40; cam.updateProjectionMatrix(); }
+      this.controls.minDistance = 80; this.controls.maxDistance = extent * 1.9;
+      this.updateOrthoFrustum();
+      this.terrainKey = key;
+      if (!sameGround) this.resetCamera(true);
+      else if (before !== exaggeration && this.camera !== this.ortho) {
+        const lift = this.controls.target.y * (exaggeration / before - 1);
+        this.camera.position.y += lift; this.controls.target.y += lift;
+        if (this.transition) { this.transition.position.y += lift; this.transition.target.y += lift; }
+        this.controls.update();
+      }
+      this.lastExaggeration = exaggeration; this.renderer.shadowMap.needsUpdate = true; this.state = null;
+    }
+    /** Daylight for a landscape, or the dark table used for a cut-out terrain model. */
+    setOpenAir(on) {
+      if (this.openAir === on) return;
+      this.openAir = on;
+      this.scene.background = on ? this.openAirFog.color : this.studioSky; this.scene.fog = on ? this.openAirFog : this.studioFog;
+      this.sun.color.set(on ? 0xffe2ba : 0xffe9cf); this.sun.intensity = on ? 2.35 : 1.85;
+      this.sun.shadow.normalBias = on ? 6 : 1.5;
+      this.skyLight.color.set(on ? 0xb9cce6 : 0xc4d4ec); this.skyLight.groundColor.set(on ? 0x6b6354 : 0x1c1a15); this.skyLight.intensity = on ? 0.6 : 0.55;
+      this.smoke.material.uniforms.uOpacity.value = 0.11;
+      // The ground is static: its shadow is drawn once instead of every frame.
+      this.renderer.shadowMap.autoUpdate = !on; this.renderer.shadowMap.needsUpdate = true;
     }
 
     buildTerrain(r, exaggeration) {
@@ -606,14 +723,7 @@
     }
 
     /** Display-surface height (world y) at local metres; null outside the modelled grid. */
-    heightAt(x, y) {
-      const t = this.terrain; if (!t) return null;
-      const u = x / t.size * t.s, v = y / t.size * t.s;
-      if (!(u >= 0 && v >= 0 && u <= t.NC && v <= t.NR)) return null;
-      const j = Math.min(t.NC - 1, Math.floor(u)), i = Math.min(t.NR - 1, Math.floor(v)), fu = u - j, fv = v - i, w = t.NC + 1;
-      const h = (a, b) => t.heights[a * w + b];
-      return (h(i, j) * (1 - fu) + h(i, j + 1) * fu) * (1 - fv) + (h(i + 1, j) * (1 - fu) + h(i + 1, j + 1) * fu) * fv;
-    }
+    heightAt(x, y) { return this.terrain?.isLandscape ? this.terrain.heightAt(x, y) : heightIn(this.terrain, x, y); }
     world(x, y, lift = 0) {
       const g = this.heightAt(x, y);
       return new T.Vector3(x - this.W / 2, (g ?? this.baseY) + lift, this.H / 2 - y);
@@ -623,17 +733,19 @@
     setState(state, fire) {
       if (!this.r) return;
       this.state = state; this.fire = fire;
-      if (this.painter.paint(state, fire)) { this.colorTexture.needsUpdate = true; this.glowTexture.needsUpdate = true; }
+      const land = this.terrain.isLandscape ? this.terrain : null;
+      if (!(land && state.style === 'imagery') && this.painter.paint(state, fire)) { this.colorTexture.needsUpdate = true; this.glowTexture.needsUpdate = true; }
+      land?.setState(this.r, state, fire, this.colorTexture);
       const L = state.layers;
       this.terrain.contours.visible = L.contours;
       const frontOn = L.front && (state.style === 'fuel' || state.style === 'imagery') && state.mode !== 'observation' && fire.front.length > 0;
-      if (frontOn && fire.frontCentroid) {
+      if (frontOn && fire.frontCentroid && !land) {
         const c = this.world(...fire.frontCentroid, this.extent * 0.05);
         this.fireLight.position.copy(c); this.fireLight.distance = this.extent * 0.7;
         this.fireLight.userData.base = clamp(fire.front.length / 25, 0.5, 2.6) * (state.mode === 'historical' ? 0.4 : 1);
       } else this.fireLight.userData.base = 0;
       // Smoke sources: the most recently reached front cells (illustrative layer).
-      this.smokeSources = frontOn && L.smoke && state.mode !== 'historical'
+      this.smokeSources = !land && frontOn && L.smoke && state.mode !== 'historical'
         ? fire.front.slice().sort((a, b) => a.age - b.age).slice(0, 80).map(f => this.world((f.col + 0.5) * this.r.grid.cell_size_m, (f.row + 0.5) * this.r.grid.cell_size_m))
         : [];
       this.wind = state.wind;
@@ -680,11 +792,12 @@
       const pos = visual.trail.geometry.attributes.position, gpos = visual.groundTrack.geometry.attributes.position;
       const col = visual.trail.geometry.attributes.color;
       const n = Math.min(this.trailMax, trail.length);
+      visual.trail.material.opacity = this.openAir ? 0.4 : 0.95;
       for (let i = 0; i < n; i++) {
         const [x, y] = trail[trail.length - n + i], g = this.heightAt(x, y) ?? this.baseY;
         pos.setXYZ(i, x - this.W / 2, g + agl, this.H / 2 - y); gpos.setXYZ(i, x - this.W / 2, g + S * 0.04, this.H / 2 - y);
         // Brightness ramp over the last part of the track; earlier legs stay as a faint trace.
-        const recent = n > 1 ? i / (n - 1) : 1, k = 0.1 + 0.9 * Math.pow(clamp((recent - 0.55) / 0.45, 0, 1), 1.6);
+        const recent = n > 1 ? i / (n - 1) : 1, floor = this.openAir ? 0.6 : 0.1, k = floor + (1 - floor) * Math.pow(clamp((recent - 0.55) / 0.45, 0, 1), 1.6);
         col.setXYZ(i, k, k, k);
       }
       // The projected ground track only follows the recent leg.
@@ -706,25 +819,29 @@
 
     updateDrops(state) {
       const drops = state.layers.drops ? state.allDrops || [] : [];
-      const key = drops.filter(d => d.time_s <= state.now).length + ':' + drops.length;
+      const visible = drops.filter(d => d.time_s <= state.now);
+      const key = [this.replayGen, this.terrainKey, this.exaggeration, Boolean(state.layers.drops), visible.length, drops.length].join('|');
       if (key !== this.dropKey) {
-        this.dropKey = key; this.dropGroup.clear();
-        for (const d of drops) {
-          if (d.time_s > state.now || !Array.isArray(d.position_m)) continue;
+        this.dropKey = key; this.dropGroup.clear(); this.dropGroup.visible = !this.openAir;   // a landscape shows the wetted ground instead
+        for (const d of visible) {
+          if (!Array.isArray(d.position_m)) continue;
           const g = this.world(d.position_m[0], d.position_m[1], this.symbol * 0.06);
-          const ring = new T.Mesh(new T.RingGeometry(this.symbol * 0.22, this.symbol * 0.3, 36), new T.MeshBasicMaterial({color: 0x38bdf8, transparent: true, opacity: 0.85, side: T.DoubleSide, depthWrite: false}));
-          ring.rotation.x = -Math.PI / 2; ring.position.copy(g); this.dropGroup.add(ring);
+          const ring = new T.Mesh(this.dropGeometry, this.dropMaterial);
+          ring.scale.setScalar(this.symbol); ring.rotation.x = -Math.PI / 2; ring.position.copy(g); this.dropGroup.add(ring);
         }
       }
       // Water curtain for 45 s of simulation time after each recorded drop (display effect).
-      const active = drops.find(d => state.now >= d.time_s && state.now - d.time_s < 45 && Array.isArray(d.position_m));
-      this.activeDrop = active ? {drop: active, age: state.now - active.time_s, heading: state.fleet?.find(a => a.index === (active.aircraft_index ?? 0))?.heading || state.aircraft?.heading || [1, 0]} : null;
+      this.activeDrops = drops.filter(d => state.now >= d.time_s && state.now - d.time_s < 45 && Array.isArray(d.position_m)).map(d => {
+        const idx = d.aircraft_index ?? 0;
+        const craft = state.fleet?.find(a => a.index === idx) || (state.aircraft && (state.aircraft.index ?? 0) === idx ? state.aircraft : null);
+        return {drop: d, age: state.now - d.time_s, heading: craft?.heading || [1, 0]};
+      });
     }
 
     updateMarkers(state) {
-      const key = JSON.stringify([state.refills, state.waterLabel, state.layers.labels]);
+      const key = JSON.stringify([this.replayGen, this.terrainKey, this.exaggeration, state.refills, state.waterLabel, state.layers.labels]);
       if (key === this.markerKey) return;
-      this.markerKey = key; this.markerGroup.clear();
+      this.markerKey = key; disposeObject(this.markerGroup); this.markerGroup.clear();
       if (!state.layers.labels) return;
       const add = (position, lines, accent) => {
         const label = makeLabel(); label.set(lines, accent);
@@ -741,6 +858,7 @@
 
     // ---- camera ----------------------------------------------------------------
     setCameraMode(mode) {
+      const changed = this.mode !== mode;
       this.mode = mode;
       const ortho = mode === '2d';
       if (ortho !== (this.camera === this.ortho)) {
@@ -751,13 +869,16 @@
         this.controls.minPolarAngle = ortho ? 0 : 0.02; this.controls.maxPolarAngle = ortho ? 0 : Math.PI / 2 - 0.05;
         this.controls.target.copy(target);
       }
+      if (changed && !this.syncing) this.onModeChange?.(this.mode);
       if (mode === '3d' || mode === '2d') this.resetCamera(false, true);
       else if (mode === 'front') {
         const c = this.fire?.frontCentroid || this.fire?.burnedCentroid;
         const target = c ? this.world(c[0], c[1]) : new T.Vector3(0, this.relief * 0.3, 0);
         const dir = this.persp.position.clone().sub(this.controls.target).normalize();
         if (dir.y < 0.35) { dir.y = 0.55; dir.normalize(); }
-        this.transition = {position: target.clone().addScaledVector(dir, this.extent * 0.5), target};
+        const position = target.clone().addScaledVector(dir, this.extent * (this.terrain?.isLandscape ? 0.34 : 0.5));
+        if (this.reducedMotion) { this.camera.position.copy(position); this.controls.target.copy(target); this.transition = null; this.controls.update(); }
+        else this.transition = {position, target};
       }
     }
     aircraftSprites() { return [...this.aircraftVisuals.values()].map(v => v.label.sprite); }
@@ -781,11 +902,19 @@
     }
     resetCamera(immediate = false, keepMode = false) {
       if (!this.extent) return;
-      if (!keepMode && this.mode !== '2d') this.mode = '3d';
+      if (!keepMode && this.mode !== '2d' && this.mode !== '3d') { this.mode = '3d'; this.onModeChange?.(this.mode); }
       let position, target;
       if (this.camera === this.ortho) {
         target = new T.Vector3(0, 0, 0); position = new T.Vector3(0, this.extent * 3, 0.001);
         this.ortho.zoom = 1; this.ortho.updateProjectionMatrix();
+      } else if (this.terrain?.isLandscape) {
+        // Low oblique view framed on the ground this fire covers in the compared episodes.
+        const f = this.frameBounds || {x: this.W / 2, y: this.H / 2, radius: this.extent * 0.4}, aspect = this.size ? this.size[0] / this.size[1] : 1.5;
+        const dist = clamp(f.radius * 2.15, this.extent * 0.35, this.extent * 1.1) * Math.max(1, 1.25 / aspect), polar = 75 * Math.PI / 180, az = -38 * Math.PI / 180;
+        target = this.world(f.x, f.y);
+        position = target.clone().add(new T.Vector3(Math.sin(az) * Math.sin(polar) * dist, Math.cos(polar) * dist, Math.cos(az) * Math.sin(polar) * dist));
+        const ground = this.heightAt(position.x + this.W / 2, this.H / 2 - position.z);
+        if (ground !== null) position.y = Math.max(position.y, ground + 120);
       } else {
         const aspect = this.size ? this.size[0] / this.size[1] : 1.5;
         const dist = this.extent * 1.85 * Math.max(1, 1.1 / aspect) + this.relief * 0.5;
@@ -793,7 +922,7 @@
         target = new T.Vector3(0, this.relief * 0.28, 0);
         position = target.clone().add(new T.Vector3(Math.sin(az) * Math.sin(polar) * dist, Math.cos(polar) * dist, Math.cos(az) * Math.sin(polar) * dist));
       }
-      if (immediate) { this.camera.position.copy(position); this.controls.target.copy(target); this.transition = null; this.controls.update(); }
+      if (immediate || this.reducedMotion) { this.camera.position.copy(position); this.controls.target.copy(target); this.transition = null; this.controls.update(); }
       else this.transition = {position, target};
     }
     zoomBy(factor) {
@@ -840,7 +969,8 @@
       const box = this.canvas.getBoundingClientRect();
       const ndc = new T.Vector2((clientX - box.left) / box.width * 2 - 1, -(clientY - box.top) / box.height * 2 + 1);
       this.raycaster.setFromCamera(ndc, this.camera);
-      const hit = this.raycaster.intersectObject(this.terrain.mesh)[0];
+      const land = this.terrain.isLandscape ? this.terrain.pick(this.raycaster.ray, this.extent * 5) : null;
+      const hit = this.terrain.isLandscape ? land && {point: land} : this.raycaster.intersectObject(this.terrain.mesh)[0];
       if (!hit) return null;
       const x = hit.point.x + this.W / 2, y = this.H / 2 - hit.point.z, size = this.r.grid.cell_size_m;
       const row = Math.floor(y / size), col = Math.floor(x / size);
@@ -850,29 +980,52 @@
     focusAt(clientX, clientY) {
       const hit = this.pick(clientX, clientY); if (!hit) return;
       const delta = hit.point.clone().sub(this.controls.target);
-      this.transition = {position: this.camera.position.clone().add(delta), target: hit.point.clone()};
+      const position = this.camera.position.clone().add(delta), target = hit.point.clone();
+      if (this.reducedMotion) { this.camera.position.copy(position); this.controls.target.copy(target); this.transition = null; this.controls.update(); this.onCameraChange?.(this); }
+      else this.transition = {position, target};
     }
 
     // ---- per-frame animation and rendering ---------------------------------------
     frame(wall) {
       if (this.lost) throw new Error('WebGL context lost');
       this.resize();
-      const S = this.symbol || 1;
+      const S = this.symbol || 1, reduced = this.reducedMotion;
+      this.controls.enableDamping = !reduced;
       if (this.mode === 'chase' && this.aircraft.visible) {
-        const yaw = this.aircraft.rotation.y, back = new T.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
-        const side = new T.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-        const position = this.aircraft.position.clone().addScaledVector(back, S * 3).addScaledVector(side, S * 1.2).add(new T.Vector3(0, S * 1.1, 0));
-        const target = this.aircraft.position.clone().addScaledVector(back, -S * 1.5);
-        this.camera.position.lerp(position, 0.08); this.controls.target.lerp(target, 0.12);
+        let position, target;
+        if (this.chaseOutside) {
+          const ax = this.aircraft.position.x, az = this.aircraft.position.z;
+          const ex = clamp(ax, -this.W / 2, this.W / 2), ez = clamp(az, -this.H / 2, this.H / 2);
+          const ey = this.heightAt(clamp(ex + this.W / 2, 0, this.W), clamp(this.H / 2 - ez, 0, this.H)) ?? this.relief * 0.28;
+          target = new T.Vector3(ex, ey, ez);
+          let dx = ax - ex, dz = az - ez, len = Math.hypot(dx, dz);
+          if (len <= 1e-6) { dx = ex; dz = ez; len = Math.hypot(dx, dz) || 1; }
+          const out = new T.Vector3(dx / len, 0, dz / len);
+          position = target.clone().addScaledVector(out, this.extent * 0.65).add(new T.Vector3(0, this.extent * 0.45 + this.relief * 0.25, 0));
+        } else {
+          const yaw = this.aircraft.rotation.y, back = new T.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
+          const side = new T.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+          position = this.aircraft.position.clone().addScaledVector(back, S * (this.openAir ? 4.4 : 3)).addScaledVector(side, S * 1.2).add(new T.Vector3(0, S * 1.3, 0));
+          target = this.aircraft.position.clone().addScaledVector(back, -S * 1.5);
+        }
+        if (reduced) { this.camera.position.copy(position); this.controls.target.copy(target); }
+        else { this.camera.position.lerp(position, 0.08); this.controls.target.lerp(target, 0.12); }
       } else if (this.transition) {
-        this.camera.position.lerp(this.transition.position, 0.12); this.controls.target.lerp(this.transition.target, 0.12);
-        if (this.camera.position.distanceTo(this.transition.position) < this.extent * 0.002) { this.camera.position.copy(this.transition.position); this.controls.target.copy(this.transition.target); this.transition = null; }
+        if (reduced) { this.camera.position.copy(this.transition.position); this.controls.target.copy(this.transition.target); this.transition = null; }
+        else {
+          this.camera.position.lerp(this.transition.position, 0.12); this.controls.target.lerp(this.transition.target, 0.12);
+          if (this.camera.position.distanceTo(this.transition.position) < this.extent * 0.002) { this.camera.position.copy(this.transition.position); this.controls.target.copy(this.transition.target); this.transition = null; }
+        }
         this.onCameraChange?.(this);
       }
       this.controls.update();
-      for (const visual of this.aircraftVisuals.values()) for (const rotor of visual.aircraft.userData.rotors) rotor.rotation.x += 0.9;
-      const flicker = 0.92 + 0.08 * Math.sin(wall * 0.011) + 0.05 * Math.sin(wall * 0.027 + 1.3);
-      if (this.terrain) this.terrain.mesh.material.emissiveIntensity = flicker * 0.95;
+      if (this.camera === this.ortho) {   // straight down, north up, whatever view came before
+        this.camera.position.set(this.controls.target.x, this.camera.position.y, this.controls.target.z); this.camera.rotation.set(-Math.PI / 2, 0, 0);
+      }
+      if (this.terrain?.isLandscape) this.keepAboveGround();
+      if (!reduced) for (const visual of this.aircraftVisuals.values()) for (const rotor of visual.aircraft.userData.rotors) rotor.rotation.x += 0.9;
+      const flicker = reduced ? 1 : 0.92 + 0.08 * Math.sin(wall * 0.011) + 0.05 * Math.sin(wall * 0.027 + 1.3);
+      if (this.terrain && !this.terrain.isLandscape) this.terrain.mesh.material.emissiveIntensity = flicker * 0.95;
       this.fireLight.intensity = (this.fireLight.userData.base || 0) * flicker;
       const ortho = this.camera === this.ortho;
       const pxPerUnit = ortho ? this.size[1] / ((this.ortho.top - this.ortho.bottom) / this.ortho.zoom) : this.size[1] / (2 * Math.tan(this.persp.fov * Math.PI / 360));
@@ -885,8 +1038,17 @@
         sprite.scale.set(h * (sprite.userData.aspect || 3.7), h, 1);
       }
       this.camera.updateMatrixWorld();
+      if (this.terrain?.isLandscape) this.terrain.frame(reduced ? 0 : wall, this.camera, ortho);
       this.declutterLabels();
       this.renderer.render(this.scene, this.camera);
+    }
+    /** Keep the view inside the real terrain: not under the ground and not out over its edge. */
+    keepAboveGround() {
+      const t = this.controls.target, reach = this.extent * 1.4, away = Math.hypot(t.x, t.z);
+      if (away > reach && this.mode !== 'chase') { const k = reach / away - 1, dx = t.x * k, dz = t.z * k; t.x += dx; t.z += dz; this.camera.position.x += dx; this.camera.position.z += dz; }
+      if (this.camera === this.ortho) return;
+      const c = this.camera.position, ground = this.heightAt(c.x + this.W / 2, this.H / 2 - c.z);
+      if (ground !== null && c.y < ground + 25) { c.y = ground + 25; this.camera.lookAt(t); }
     }
     animateSmoke(wall) {
       const n = this.smokeSources.length, geo = this.smoke.geometry;
@@ -896,7 +1058,7 @@
       const wl = Math.hypot(w.east, w.north) || 1, drift = clamp(wl / 6, 0.25, 1.5);
       // Soft plumes: puffs are born small and faint at the front, then rise, widen and bend downwind.
       const height = this.extent * 0.2, spread = this.extent * 0.26 * drift, S = this.extent * 0.018;
-      const t = wall * 0.00004;
+      const t = this.reducedMotion ? 0 : wall * 0.00004;
       for (let i = 0; i < pos.count; i++) {
         const src = this.smokeSources[i % n], age = (hash(i) + t * (0.8 + hash(i + 7) * 0.6)) % 1;
         const jitter = (hash(i + 3) - 0.5) * S * (1 + age * 5), jz = (hash(i + 5) - 0.5) * S * (1 + age * 5);
@@ -907,23 +1069,38 @@
       pos.needsUpdate = alpha.needsUpdate = size.needsUpdate = true;
     }
     animateWater() {
-      const d = this.activeDrop, geo = this.water.geometry;
-      this.water.visible = !!d; if (!d) return;
+      const list = this.activeDrops || [], geo = this.water.geometry;
+      this.water.visible = list.length > 0; if (!list.length) return;
       const pos = geo.attributes.position, alpha = geo.attributes.aAlpha, size = geo.attributes.aSize, S = this.symbol;
-      const ground = this.world(d.drop.position_m[0], d.drop.position_m[1]), drop = S * 1.35;
-      const hx = d.heading[0], hz = -d.heading[1], hl = Math.hypot(hx, hz) || 1;
-      for (let i = 0; i < pos.count; i++) {
-        const along = (hash(i) - 0.5) * S * 2.4, lateral = (hash(i + 11) - 0.5) * S * 0.5;
-        const fall = clamp(d.age / 6 + hash(i + 2) * 0.35, 0, 1);
-        const spreadMul = 1 + fall * 1.8;
-        pos.setXYZ(i, ground.x + hx / hl * along + (-hz / hl) * lateral * spreadMul, ground.y + drop * (1 - fall), ground.z + hz / hl * along + (hx / hl) * lateral * spreadMul);
-        alpha.setX(i, (1 - clamp((d.age - 8) / 37, 0, 1)) * (fall < 1 ? 0.85 : 0.4));
-        size.setX(i, S * (0.07 + fall * 0.12));
+      const count = pos.count, active = list.slice(-count), per = Math.floor(count / active.length);
+      let idx = 0;
+      for (const d of active) {
+        const ground = this.world(d.drop.position_m[0], d.drop.position_m[1]), drop = S * 1.35;
+        const hx = d.heading[0], hz = -d.heading[1], hl = Math.hypot(hx, hz) || 1;
+        for (let i = 0; i < per; i++, idx++) {
+          const along = (hash(i) - 0.5) * S * 2.4, lateral = (hash(i + 11) - 0.5) * S * 0.5;
+          const fall = clamp(d.age / 6 + hash(i + 2) * 0.35, 0, 1);
+          const spreadMul = 1 + fall * 1.8;
+          pos.setXYZ(idx, ground.x + hx / hl * along + (-hz / hl) * lateral * spreadMul, ground.y + drop * (1 - fall), ground.z + hz / hl * along + (hx / hl) * lateral * spreadMul);
+          alpha.setX(idx, (1 - clamp((d.age - 8) / 37, 0, 1)) * (fall < 1 ? 0.85 : 0.4));
+          size.setX(idx, S * (0.07 + fall * 0.12));
+        }
       }
+      geo.setDrawRange(0, idx);
       pos.needsUpdate = alpha.needsUpdate = size.needsUpdate = true;
     }
     dispose() {
       this.resizeObserver.disconnect(); this.controls.dispose();
+      this.motionQuery?.removeEventListener('change', this._onMotionChange);
+      disposeObject(this.markerGroup); this.markerGroup.clear();
+      this.dropGroup.clear(); this.dropGeometry.dispose(); this.dropMaterial.dispose();
+      this.colorTexture?.dispose(); this.glowTexture?.dispose(); this.sun.shadow?.dispose?.();
+      for (const v of this.aircraftVisuals.values()) for (const o of [v.aircraft, v.label.sprite, v.leader, v.nadir, v.trail, v.groundTrack]) disposeObject(o);
+      for (const p of [this.water, this.smoke]) disposeObject(p);
+      for (const t of this.terrainCache.values()) disposeObject(t.group);
+      this.terrainCache.clear();
+      for (const land of this.landscapes?.values() || []) land.dispose();
+      this.studioSky.dispose();
       this.renderer.dispose(); this.renderer.forceContextLoss?.(); this.canvas.remove();
     }
   }
@@ -938,15 +1115,42 @@
   class PandionFlatMap {
     constructor(host) {
       this.host = host; this.canvas = document.createElement('canvas'); this.canvas.tabIndex = 0; this.canvas.dataset.renderer = 'canvas-fallback';
-      this.canvas.style.width = '100%'; this.canvas.style.height = '100%'; host.append(this.canvas);
+      this.canvas.style.width = '100%'; this.canvas.style.height = '100%'; this.canvas.style.touchAction = 'none'; host.append(this.canvas);
       this.zoom = 1; this.pan = [0, 0]; this.mode = '2d';
+      this.terrain = null; this.aircraft = null; this.aircraftVisuals = new Map();
+      this.onCameraChange = null; this.onModeChange = null;
+      let drag = null;
+      this._onPointerDown = (e) => { if (e.button === 0 || e.button === 1) drag = {id: e.pointerId, x: e.clientX, y: e.clientY}; };
+      this._onPointerMove = (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const box = this.canvas.getBoundingClientRect(); if (!box.width || !box.height) return;
+        this.pan[0] += (e.clientX - drag.x) / box.width; this.pan[1] += (e.clientY - drag.y) / box.height;
+        drag.x = e.clientX; drag.y = e.clientY; this.onCameraChange?.(this);
+      };
+      this._onPointerUp = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+      this._onWheel = (e) => {
+        if (!this.r) return;
+        e.preventDefault();
+        const box = this.canvas.getBoundingClientRect(); if (!box.width || !box.height) return;
+        const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+        const oldZoom = this.zoom, newZoom = clamp(oldZoom * Math.exp(-dy * 0.0015), 0.4, 8);
+        if (newZoom === oldZoom) return;
+        const fx = (e.clientX - box.left) / box.width - 0.5, fy = (e.clientY - box.top) / box.height - 0.5, k = newZoom / oldZoom;
+        this.pan[0] = fx - (fx - this.pan[0]) * k; this.pan[1] = fy - (fy - this.pan[1]) * k; this.zoom = newZoom;
+        this.onCameraChange?.(this);
+      };
+      this.canvas.addEventListener('pointerdown', this._onPointerDown);
+      window.addEventListener('pointermove', this._onPointerMove);
+      window.addEventListener('pointerup', this._onPointerUp);
+      window.addEventListener('pointercancel', this._onPointerUp);
+      this.canvas.addEventListener('wheel', this._onWheel, {passive: false});
     }
     setReplay(r) { if (this.r === r) return; this.r = r; this.painter = r.__painter || (r.__painter = new TexturePainter(r)); this.painter.key = ''; }
     setState(state, fire) { this.state = state; this.fire = fire; this.painter.paint(state, fire); }
-    setCameraMode(mode) { this.mode = mode; }
-    resetCamera() { this.zoom = 1; this.pan = [0, 0]; }
-    zoomBy(f) { this.zoom = clamp(this.zoom * f, 0.4, 8); }
-    panBy(dx, dy) { this.pan[0] -= dx; this.pan[1] += dy; }
+    setCameraMode(mode) { const changed = this.mode !== mode; this.mode = mode; if (changed) this.onModeChange?.(mode); }
+    resetCamera() { this.zoom = 1; this.pan = [0, 0]; this.onCameraChange?.(this); }
+    zoomBy(f) { this.zoom = clamp(this.zoom * f, 0.4, 8); this.onCameraChange?.(this); }
+    panBy(dx, dy) { this.pan[0] -= dx; this.pan[1] += dy; this.onCameraChange?.(this); }
     cameraState() { return {zoom: this.zoom, pan: [...this.pan]}; }
     applyCameraState(s) { if (s && s.pan) { this.zoom = s.zoom; this.pan = [...s.pan]; } }
     layout() {
@@ -964,7 +1168,14 @@
       const col = Math.floor(x), row = this.r.grid.rows - 1 - Math.floor(y);
       return row >= 0 && col >= 0 && row < this.r.grid.rows && col < this.r.grid.cols ? {row, col} : null;
     }
-    focusAt() {}
+    focusAt(clientX, clientY) {
+      if (!this.r) return;
+      const box = this.canvas.getBoundingClientRect();
+      if (!box.width || !box.height || !this.pick(clientX, clientY)) return;
+      this.pan[0] -= (clientX - box.left) / box.width - 0.5;
+      this.pan[1] -= (clientY - box.top) / box.height - 0.5;
+      this.onCameraChange?.(this);
+    }
     frame() {
       if (!this.r) return;
       const L = this.layout(), ctx = this.canvas.getContext('2d');
@@ -990,7 +1201,14 @@
         ctx.beginPath(); ctx.arc(x, y, 6 * L.dpr, 0, Math.PI * 2); ctx.fillStyle = craft.accent || '#f2c12e'; ctx.fill(); ctx.strokeStyle = '#0b1220'; ctx.lineWidth = 2 * L.dpr; ctx.stroke();
       }
     }
-    dispose() { this.canvas.remove(); }
+    dispose() {
+      this.canvas.removeEventListener('pointerdown', this._onPointerDown);
+      window.removeEventListener('pointermove', this._onPointerMove);
+      window.removeEventListener('pointerup', this._onPointerUp);
+      window.removeEventListener('pointercancel', this._onPointerUp);
+      this.canvas.removeEventListener('wheel', this._onWheel);
+      this.canvas.remove();
+    }
   }
 
   window.PandionFire = {fireState, isBurnable, imageryFor};

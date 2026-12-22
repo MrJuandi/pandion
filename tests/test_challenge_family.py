@@ -27,7 +27,7 @@ class ChallengeFamilyTests(unittest.TestCase):
             self.assertEqual(scenario["observation_schedule"][1]["available_at_s"] - 60,
                              scenario["observation_schedule"][2]["available_at_s"] - 120)
 
-    def test_development_has_heuristic_wins_and_losses_against_random_mean(self):
+    def test_heuristic_beats_random_mean_in_every_development_case(self):
         dev, _ = build_scenarios()
         differences = []
         for scenario in dev:
@@ -35,8 +35,8 @@ class ChallengeFamilyTests(unittest.TestCase):
             random_mean = sum(run_integrated(scenario, "random_valid", policy_seed=seed)["affected_area_ha"]
                               for seed in range(10)) / 10
             differences.append(heuristic - random_mean)
-        self.assertTrue(any(value < 0 for value in differences), differences)
-        self.assertTrue(any(value > 0 for value in differences), differences)
+        # Before the 2026-12-22 diagonal fix the heuristic lost two of the four cases to fire crossing wetted corners.
+        self.assertTrue(all(value < 0 for value in differences), differences)
 
     def test_writer_only_evaluates_development_and_hashes_replays(self):
         with tempfile.TemporaryDirectory() as temp:

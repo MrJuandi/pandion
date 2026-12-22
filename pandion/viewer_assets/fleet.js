@@ -4,6 +4,17 @@
   const finite = Number.isFinite;
   const index = x => Number.isInteger(x?.aircraft_index) ? x.aircraft_index : 0;
   const orderType = d => { const o = d.order || d.action || {}; return o.type || o.action || o.kind; };
+  const callsign = i => `PN-${String(i + 1).padStart(2, '0')}`;
+  // Phases of the synthetic engine, recorded in its observations.
+  const OBSERVED_PHASE = {to_drop: 'Heading to drop', to_water: 'Heading to refill / refilling', refilling: 'Heading to refill / refilling'};
+  /** Replays without completion data (synthetic engine): last delivered aircraft state plus the releases recorded since. */
+  function observedState(unit, issued, time) {
+    const seen = unit.decisions.filter(d => Number(d.time_s) <= time && finite(d.observation?.aircraft?.water_l)).at(-1);
+    if (!seen) return null;
+    const since = unit.dropTimes.filter(t => t > Number(seen.time_s) && t <= time).length, type = orderType(issued);
+    const pending = type === 'DROP' ? (since ? 'Available' : 'Heading to drop') : type === 'RETURN_TO_REFILL' ? 'Heading to refill / refilling' : 'Standby';
+    return {water: since ? 0 : seen.observation.aircraft.water_l, phase: OBSERVED_PHASE[seen.observation.aircraft.phase] || pending};
+  }
   function derive(replay) {
     const units = new Map();
     const unit = i => { if (!units.has(i)) units.set(i, {index: i, track: [], decisions: [], releases: [], capacity: null, initialWater: null}); return units.get(i); };
@@ -22,6 +33,7 @@
     }
     const drops = replay.drops || [];
     for (const u of units.values()) {
+      u.dropTimes = drops.filter(d => index(d) === u.index).map(d => Number(d.time_s));
       u.track.sort((a, b) => a.t - b.t);
       u.decisions.sort((a, b) => Number(a.time_s) - Number(b.time_s));
       if (u.capacity === null) u.capacity = Math.max(0, ...u.decisions.map(d => Number(d.aircraft_water_l)).filter(finite)) || null;
@@ -62,15 +74,20 @@
     const completed = unit.decisions.filter(d => Number(d.completed_at_s ?? d.time_s) <= time).at(-1);
     const active = issued && time < Number(issued.completed_at_s ?? issued.time_s);
     const type = issued && orderType(issued);
-    const phase = !issued ? 'Standby' : type === 'DROP' ? (active ? 'Heading to drop' : 'Available') : type === 'RETURN_TO_REFILL' ? (active ? 'Heading to refill / refilling' : 'Available') : 'Standby';
-    const water = completed && finite(Number(completed.aircraft_water_l)) ? Number(completed.aircraft_water_l) : unit.initialWater;
+    let phase = !issued ? 'Standby' : type === 'DROP' ? (active ? 'Heading to drop' : 'Available') : type === 'RETURN_TO_REFILL' ? (active ? 'Heading to refill / refilling' : 'Available') : 'Standby';
+    let water = completed && finite(Number(completed.aircraft_water_l)) ? Number(completed.aircraft_water_l) : unit.initialWater;
+    if (issued && !finite(issued.completed_at_s) && !finite(issued.aircraft_water_l)) {
+      const observed = observedState(unit, issued, time);
+      water = observed ? observed.water : null;
+      if (observed) phase = observed.phase;
+    }
     const accent = ['#7dd3fc', '#c4b5fd', '#fbbf24', '#6ee7b7'][unit.index % 4];
-    const callsign = `NJ-${String(unit.index + 1).padStart(2, '0')}`;
+    const name = callsign(unit.index);
     const trail = unit.track.filter(p => p.t <= time).map(p => p.p); trail.push(position);
-    return {index: unit.index, position, heading, phase, water, capacity: unit.capacity, accent, callsign, trail,
-      labelLines: [`${callsign} · CL-415 ref.`, `${phase}${finite(water) ? ` · ${Math.round(water)} L` : ''}`]};
+    return {index: unit.index, position, heading, phase, water, capacity: unit.capacity, accent, callsign: name, trail,
+      labelLines: [name, `${phase}${finite(water) ? ` · ${Math.round(water)} L` : ''}`]};
   }
-  const api = {derive, at, positionAt};
+  const api = {derive, at, positionAt, callsign};
   root.PandionFleet = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -28,15 +28,24 @@ class WaterSensitivityTests(unittest.TestCase):
 
     def test_summary_reports_growth_prevented_and_gap_to_containment(self):
         rows = []
-        for scenario, none, heuristic, containment in (("a", 10.0, 6.0, 7.0), ("b", 30.0, 24.0, 23.0)):
-            rows += [(scenario, "baseline", "no_intervention", none),
-                     (scenario, "baseline", "heuristic", heuristic),
-                     (scenario, "baseline", "containment_heuristic", containment)]
+        cases = (("a", 2.0, 10.0, 6.0, 7.0), ("b", 8.0, 30.0, 24.0, 23.0))
+        for scenario, initial, none, heuristic, containment in cases:
+            rows += [(scenario, "baseline", "no_intervention", none, initial),
+                     (scenario, "baseline", "heuristic", heuristic, initial),
+                     (scenario, "baseline", "containment_heuristic", containment, initial)]
         (row,) = ws.summarize(rows)
+        self.assertEqual(row["initial_ha"], 5.0)
         self.assertEqual(row["no_intervention_ha"], 20.0)
         self.assertEqual(row["heuristic_ha"], 15.0)
-        self.assertEqual(row["growth_prevented_by_heuristic_pct"], 25.0)
+        self.assertEqual(row["growth_prevented_by_heuristic_pct"], 33.3)
         self.assertEqual(row["heuristic_minus_containment_ha"], 0.0)
+
+    def test_summary_has_no_percentage_without_growth(self):
+        (row,) = ws.summarize([
+            ("a", "baseline", policy, 2.0, 2.0)
+            for policy in ("no_intervention", *ws.POLICIES)
+        ])
+        self.assertIsNone(row["growth_prevented_by_heuristic_pct"])
 
 
 if __name__ == "__main__":
