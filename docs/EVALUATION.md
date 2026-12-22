@@ -534,21 +534,21 @@ One training run, same configuration as the D-73 sweep (two aircraft, parametric
 
 ### Sensitivity to the water-effect parameters (2026-11-03)
 
-`python3 -m pandion.water_sensitivity runs/geographic-multi-ignition-family-d73-20261006/development --output runs/water-sensitivity-d74-20261103.json --scenarios 64 --seed 7 --workers 6` runs the no-intervention, heuristic and containment policies (two aircraft) on a seeded sample of 64 development scenarios while the D-74/D-76 hold limits and the D-78 evaporation delay are varied. No training; validation and reserved scenarios are not read. Mean final burned area is 48.4 ha without intervention.
+`python3 -m pandion.water_sensitivity runs/geographic-multi-ignition-family-d73-20261006/development --output runs/water-sensitivity-d74-20261103.json --scenarios 64 --seed 7 --workers 6` runs the no-intervention, heuristic and containment policies (two aircraft) on a seeded sample of 64 development scenarios while the D-74/D-76 hold limits and the D-78 evaporation delay are varied. The sweep uses development scenarios only and involves no training. The mean initial burned area is 3.078125 ha from the scenarios' burn masks, and the mean final burned area is 48.4 ha without intervention. Growth prevented is the difference between the no-intervention and heuristic mean final burned areas divided by the increase from the mean initial area to the no-intervention mean final area. On 2026-12-22, the percentages were corrected from the saved report and scenario masks. The reported areas are unchanged.
 
 | Variant | Heuristic (ha) | Containment (ha) | Growth prevented by the heuristic | Heuristic − containment (ha) |
 |---|---|---|---|---|
-| Baseline (1 drop holds 1,000 kW/m, 3 hold 3,200, delay ×1) | 41.3 | 41.8 | 14.7 % | −0.56 |
-| Hold limits ×0.5 | 42.9 | 43.4 | 11.3 % | −0.44 |
-| Hold limits ×2 | 37.7 | 39.4 | 22.2 % | −1.77 |
-| Hold limits unbounded | 30.1 | 33.3 | 37.9 % | −3.22 |
-| No hold (evaporation delay only) | 46.2 | 46.3 | 4.6 % | −0.14 |
-| Delay ×0 | 41.6 | 42.3 | 14.1 % | −0.75 |
-| Delay ×0.25 | 41.6 | 42.2 | 14.1 % | −0.59 |
-| Hold ×0.5, delay ×0 | 44.1 | 44.5 | 8.8 % | −0.34 |
-| Hold ×2, delay ×0 | 38.1 | 39.8 | 21.3 % | −1.72 |
+| Baseline (1 drop holds 1,000 kW/m, 3 hold 3,200, delay ×1) | 41.3 | 41.8 | 15.7 % | −0.56 |
+| Hold limits ×0.5 | 42.9 | 43.4 | 12.1 % | −0.44 |
+| Hold limits ×2 | 37.7 | 39.4 | 23.7 % | −1.77 |
+| Hold limits unbounded | 30.1 | 33.3 | 40.5 % | −3.22 |
+| No hold (evaporation delay only) | 46.2 | 46.3 | 5.0 % | −0.14 |
+| Delay ×0 | 41.6 | 42.3 | 15.0 % | −0.75 |
+| Delay ×0.25 | 41.6 | 42.2 | 15.1 % | −0.59 |
+| Hold ×0.5, delay ×0 | 44.1 | 44.5 | 9.4 % | −0.34 |
+| Hold ×2, delay ×0 | 38.1 | 39.8 | 22.8 % | −1.72 |
 
-The hold limits dominate: halving or doubling them moves the share of growth the heuristic prevents between 11 % and 22 %. Removing the evaporation delay changes it by about half a point, so the D-78 term matters little. The heuristic beats containment in every variant, by 0.1 to 3.2 ha. Limits: 64 scenarios and no confidence intervals, so differences of a point or less are not established; the learned policy was not run under these variants; the sweep measures sensitivity to the parameters and does not validate their values against observed drops.
+Halving or doubling the hold limits moves the share of growth the heuristic prevents between 12.1 % and 23.7 %. With the baseline hold limits, removing the evaporation delay lowers this share from 15.7 % to 15.0 %. The heuristic beats containment in every variant, by 0.1 to 3.2 ha. The sweep covers 64 scenarios without confidence intervals, so differences of a point or less are not established. It measures the sensitivity of the reference policies to the parameters. Validation against observed drops and sensitivity of the learned policy remain open.
 
 ## Headroom over the reference heuristic inside the action set (2026-11-10)
 

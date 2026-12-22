@@ -20,7 +20,7 @@ from pathlib import Path
 from statistics import mean
 from typing import Any
 
-SCHEMA_VERSION = "nightjar-water-sensitivity-0.1"
+SCHEMA_VERSION = "nightjar-water-sensitivity-0.2"
 POLICIES = ("heuristic", "containment_heuristic")
 BASE_LIMITS = ((1, 1000.0), (3, 3200.0))  # (drops needed, intensity held in kW/m), D-74 and D-76
 BIG = 1e12
@@ -48,7 +48,7 @@ def apply_variant(limits: tuple[tuple[int, float], ...], delay_scale: float) -> 
     gi.WATER_EVAPORATION_KJ_KG = 2257.0 * delay_scale
 
 
-def _run_task(task: tuple[str, str, tuple, float, str, int]) -> tuple[str, str, str, float]:
+def _run_task(task: tuple[str, str, tuple, float, str, int]) -> tuple[str, str, str, float, float]:
     path, name, limits, scale, policy, fleet_size = task
     from .geographic_integrated import run_geographic_integrated
 
@@ -56,17 +56,22 @@ def _run_task(task: tuple[str, str, tuple, float, str, int]) -> tuple[str, str, 
     scenario = json.loads(Path(path).read_text())
     scenario["aircraft"]["fleet_size"] = fleet_size
     result = run_geographic_integrated(scenario, policy=policy, _record_observations=False)
-    return Path(path).name, name, policy, float(result["outcomes"]["final_burned_ha"])
+    outcomes = result["outcomes"]
+    return Path(path).name, name, policy, float(outcomes["final_burned_ha"]), float(outcomes["initial_burned_ha"])
 
 
-def summarize(rows: list[tuple[str, str, str, float]]) -> list[dict[str, Any]]:
+def summarize(rows: list[tuple[str, str, str, float, float]]) -> list[dict[str, Any]]:
     """Per variant: mean burned area per policy, growth prevented by the heuristic, and its gap to containment."""
     by_key: dict[tuple[str, str], dict[str, float]] = defaultdict(dict)
-    for scenario, variant, policy, burned_ha in rows:
+    initial_by_file = {}
+    for scenario, variant, policy, burned_ha, initial_ha in rows:
         by_key[(variant, policy)][scenario] = burned_ha
+        initial_by_file[scenario] = initial_ha
     unmitigated = by_key[("baseline", "no_intervention")]
     files = sorted(unmitigated)
     base = mean(unmitigated[f] for f in files)
+    initial = mean(initial_by_file[f] for f in files)
+    growth = base - initial
     out = []
     for variant in dict.fromkeys(v for v, p in by_key if p == "heuristic"):
         heuristic = by_key[(variant, "heuristic")]
@@ -75,10 +80,11 @@ def summarize(rows: list[tuple[str, str, str, float]]) -> list[dict[str, Any]]:
         out.append({
             "variant": variant,
             "scenarios": len(files),
+            "initial_ha": round(initial, 2),
             "no_intervention_ha": round(base, 2),
             "heuristic_ha": round(h, 2),
             "containment_ha": round(c, 2),
-            "growth_prevented_by_heuristic_pct": round(100.0 * (base - h) / base, 1),
+            "growth_prevented_by_heuristic_pct": round(100.0 * (base - h) / growth, 1) if growth else None,
             "heuristic_minus_containment_ha": round(mean(heuristic[f] - containment[f] for f in files), 2),
         })
     return out
@@ -120,8 +126,10 @@ def main() -> None:
     report = run_sensitivity(args.scenarios_dir, args.scenarios, args.seed, args.workers, args.fleet_size)
     args.output.write_text(json.dumps(report, indent=1))
     for row in report["summary"]:
+        pct = row["growth_prevented_by_heuristic_pct"]
+        prevented = f"{pct:5.1f}%" if pct is not None else "n/a"
         print(f"{row['variant']:22s} heuristic {row['heuristic_ha']:6.1f} containment {row['containment_ha']:6.1f} "
-              f"prevented {row['growth_prevented_by_heuristic_pct']:5.1f}%  heuristic-containment "
+              f"prevented {prevented}  heuristic-containment "
               f"{row['heuristic_minus_containment_ha']:+.2f} ha")
 
 
