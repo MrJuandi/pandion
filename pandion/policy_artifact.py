@@ -86,8 +86,11 @@ def inference_config(report: dict) -> dict:
     return inference
 
 
-def write_report(report: dict, report_path: Path, checkpoint: Path | None = None, *, attach_sidecar: bool = True) -> None:
-    """Bind newly written reports to weights; keep checkpoint tensor format intact."""
+def write_report(report: dict, report_path: Path, checkpoint: Path | None = None, *, attach_sidecar: bool = True,
+                 bind_best: bool = True) -> None:
+    """Bind newly written reports to weights; keep checkpoint tensor format intact.
+
+    ``bind_best=False`` when this run selected no ``.best`` weights: a file of an earlier run may be there."""
     report["execution"] = execution_provenance()
     imagery = report.get("imagery_dir")
     if imagery:
@@ -99,7 +102,7 @@ def write_report(report: dict, report_path: Path, checkpoint: Path | None = None
                               "checkpoint_sha256": file_hash(checkpoint),
                               "inference": inference_config(report)}
         best_checkpoint = Path(f"{checkpoint}.best")
-        if best_checkpoint.is_file():
+        if bind_best and best_checkpoint.is_file():
             report["artifact"]["best_checkpoint_sha256"] = file_hash(best_checkpoint)
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
