@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import tempfile
+from unittest.mock import patch
 import unittest
 from contextlib import redirect_stderr
 from io import StringIO
@@ -21,6 +22,41 @@ class TestGeographicFamily(unittest.TestCase):
     def setUp(self):
         self.fixture_31 = build_synthetic_cems_fixture("EMSR578", utm_zone=31, rows=60, cols=60)
         self.fixture_30 = build_synthetic_cems_fixture("EMSR590", utm_zone=30, rows=60, cols=60)
+
+    def test_rejects_duplicate_development_activations(self):
+        with self.assertRaisesRegex(ValueError, "Duplicate.*EMSR583"):
+            build_geographic_family(num_dev=1, num_val=1, num_res=2, synthetic=True,
+                                    extra_development=("EMSR583", "EMSR583"))
+
+    def test_rejects_repeated_scenario_ids_across_splits(self):
+        scenario = {"scenario_id": "repeated", "activation_id": "EMSR578", "seed": 1,
+                    "source_kind": "synthetic_fixture", "provenance": {}, "scenario_hash": "test"}
+        with patch("pandion.geographic_family.generate_geographic_scenario", return_value=scenario):
+            with self.assertRaisesRegex(ValueError, "Duplicate scenario ID.*repeated"):
+                build_geographic_family(num_dev=1, num_val=1, num_res=2, synthetic=True)
+
+    def test_rejects_geographic_seed_band_overlap(self):
+        for counts, extras in (
+            ({"num_dev": 1001}, ("EMSR583",)),
+            ({"num_dev": 100001}, ()),
+            ({"num_val": 100001}, ()),
+            ({"num_res": 100001}, ()),
+        ):
+            with self.subTest(counts=counts, extras=extras), patch(
+                "pandion.geographic_family.generate_geographic_scenario", side_effect=AssertionError("generated before validation")
+            ):
+                with self.assertRaisesRegex(ValueError, "seed band"):
+                    build_geographic_family(synthetic=True, extra_development=extras, **counts)
+
+    def test_synthetic_family_uses_catalog_crs_for_every_incident(self):
+        from pandion.cems_catalog import ACTIVATIONS
+        family = build_geographic_family(num_dev=1, num_val=1, num_res=2, synthetic=True,
+                                         extra_development=("EMSR602_AOI02",))
+        for scenarios in family["scenarios"].values():
+            for scenario in scenarios:
+                activation = scenario["activation_id"]
+                with self.subTest(activation=activation):
+                    self.assertEqual(scenario["crs"]["code"], ACTIVATIONS[activation]["epsg"])
 
     def test_fixture_integrity(self):
         self.assertEqual(self.fixture_31["schema_version"], "nightjar-cems-scenario-0.1")

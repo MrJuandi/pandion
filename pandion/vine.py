@@ -83,10 +83,14 @@ def allocate_vine_states(decision_counts: list[int], weights: list[float], per_e
             w = {i: 1.0 for i in open_}
         total = sum(w.values())
         shares = {i: left * w[i] / total for i in open_}
-        add = {i: min(int(math.floor(shares[i])), room[i]) for i in open_}
-        if not any(add.values()):  # fewer than one whole branch each: largest remainder first
-            best = max(open_, key=lambda i: (shares[i], -i))
-            add = {best: 1}
+        full = [i for i in open_ if shares[i] >= room[i]]
+        if full:  # these take all their room; the others share what is left again
+            add = {i: room[i] for i in full}
+        else:
+            add = {i: int(math.floor(shares[i])) for i in open_}
+            by_remainder = sorted(open_, key=lambda i: (add[i] - shares[i], i))
+            for i in by_remainder[:left - sum(add.values())]:
+                add[i] += 1
         for i, a in add.items():
             alloc[i] += a
         left = per_episode * len(counts) - sum(alloc)

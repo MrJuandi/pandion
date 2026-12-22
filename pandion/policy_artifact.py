@@ -19,6 +19,10 @@ def file_hash(path: Path | str) -> str:
     return sha256(Path(path).read_bytes()).hexdigest()
 
 
+def _auxiliary_paths(config: dict) -> dict[str, str]:
+    return {key: str(value) for key, value in config.items() if key.startswith("learned_") and value}
+
+
 def execution_provenance() -> dict:
     root = Path(__file__).resolve().parent
     source = {p.name: file_hash(p) for p in sorted(root.glob("*.py"))}
@@ -98,12 +102,17 @@ def write_report(report: dict, report_path: Path, checkpoint: Path | None = None
         if sources.is_file():
             report.setdefault("dataset", {})["imagery_content_sha256"] = content_hash(json.loads(sources.read_text()))
     if checkpoint is not None and checkpoint.is_file():
-        report["artifact"] = {"schema_version": SCHEMA_VERSION,
-                              "checkpoint_sha256": file_hash(checkpoint),
-                              "inference": inference_config(report)}
+        config = inference_config(report)
+        artifact = {"schema_version": SCHEMA_VERSION,
+                    "checkpoint_sha256": file_hash(checkpoint),
+                    "inference": config}
+        aux = _auxiliary_paths(config)
+        if aux:
+            artifact["auxiliary_sha256"] = {key: file_hash(path) for key, path in aux.items()}
         best_checkpoint = Path(f"{checkpoint}.best")
         if bind_best and best_checkpoint.is_file():
-            report["artifact"]["best_checkpoint_sha256"] = file_hash(best_checkpoint)
+            artifact["best_checkpoint_sha256"] = file_hash(best_checkpoint)
+        report["artifact"] = artifact
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     if "artifact" in report and attach_sidecar:
@@ -118,12 +127,22 @@ def verify_binding(checkpoint: Path, report_path: Path, report: dict) -> bool:
     digest = file_hash(checkpoint)
     if artifact:
         bound = artifact.get("inference")
+        config = inference_config(report)
         # Older bindings implied a zero-cell distance when the field was absent.
         if (artifact.get("schema_version") != SCHEMA_VERSION
                 or artifact.get("checkpoint_sha256") != digest
                 or not isinstance(bound, dict)
-                or {"drop_distances": [0], **bound} != inference_config(report)):
+                or {"drop_distances": [0], **bound} != config):
             raise ValueError("checkpoint/report binding mismatch")
+        aux_hashes = artifact.get("auxiliary_sha256")
+        if aux_hashes is not None:
+            aux = _auxiliary_paths(config)
+            if not isinstance(aux_hashes, dict) or set(aux_hashes) != set(aux):
+                raise ValueError("checkpoint/report auxiliary binding mismatch")
+            for key, expected_digest in aux_hashes.items():
+                path = Path(aux[key])
+                if not path.is_file() or file_hash(path) != expected_digest:
+                    raise ValueError(f"auxiliary weights {key} binding mismatch: {path}")
     sidecar_path = Path(str(checkpoint) + ".artifact.json")
     if sidecar_path.exists():
         sidecar = json.loads(sidecar_path.read_text())
@@ -162,6 +181,14 @@ def load_policy_artifact(checkpoint: Path, report_path: Path, scenarios: list[di
     warnings = []
     if not artifact:
         warnings.append("Legacy weights: checkpoint/report association is caller supplied, not historically verified.")
+    aux = _auxiliary_paths(config)
+    if not aux:
+        auxiliary_inputs = None
+    elif artifact and artifact.get("auxiliary_sha256"):
+        auxiliary_inputs = "verified"
+    else:
+        auxiliary_inputs = "unverified"
+        warnings.append("Auxiliary learned weights have no recorded digests; their contents are unverified.")
     if config["slot_features"] is None:
         # Old reports omitted this flag; the parametric head shape distinguishes it.
         weight = state.get("slot_actor_head.0.weight")
@@ -207,6 +234,7 @@ def load_policy_artifact(checkpoint: Path, report_path: Path, scenarios: list[di
             "updates": report.get("updates"), "status": "Exploratory training",
             "checkpoint_sha256": digest, "report_sha256": file_hash(report_path),
             "checkpoint_report_binding": "verified" if artifact else "caller_supplied_legacy",
+            "auxiliary_inputs": auxiliary_inputs,
             "inference": {**config, "imagery_dir": str(image_path) if image_path else None},
             "dataset": training_dataset, "execution": report.get("execution"), "warnings": warnings}
     return model, info

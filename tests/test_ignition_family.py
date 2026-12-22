@@ -48,6 +48,14 @@ class IgnitionFamilyTests(unittest.TestCase):
         family = build_geographic_family(num_dev=1, num_val=1, num_res=2, synthetic=True)
         self.parent = _make_burnable(family["scenarios"]["development"][0])
 
+    def test_rejects_ignition_counts_that_overlap_multi_ignition_seeds(self):
+        with self.assertRaisesRegex(ValueError, "50.*seed band"):
+            derive_split([], 51)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ValueError, "50.*seed band"):
+                build_ignition_family(root, root / "output", {"development": 51})
+
     def test_candidates_are_inside_mapped_burn_and_away_from_edges(self):
         fire = self.parent["fire"]
         rows = len(fire["fuel_grid"])

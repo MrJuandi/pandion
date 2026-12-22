@@ -1,5 +1,7 @@
 """Unit tests for the CEMS multi-incident catalog and scenario builder."""
 
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
 import tempfile
@@ -7,6 +9,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from pandion import cems_catalog
 from pandion.cems_catalog import (
     ACTIVATIONS,
     UNIVERSAL_CORINE_CROSSWALK,
@@ -26,6 +29,28 @@ RAPID_MAPPING_INCIDENTS = {
 
 
 class TestCemsCatalog(unittest.TestCase):
+    def test_build_cli_uses_cached_package_and_corine_paths(self):
+        for activation, filename, landcover in (
+            ("eMsR625_aOi01", "emsr625-aoi01_del.zip", None),
+            ("eMsR656", "emsr656_del.zip", "emsr656_clc2018.geojson"),
+        ):
+            with self.subTest(activation=activation), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                args = ["cems_catalog", "build", "--activation", activation, "--directory", directory]
+                with patch("sys.argv", args), patch.object(
+                    cems_catalog, "build_cems_scenario", return_value={}
+                ) as build, redirect_stdout(StringIO()):
+                    cems_catalog.main()
+                self.assertEqual(build.call_args.args[0].upper(), activation.upper())
+                self.assertEqual(build.call_args.args[1], root / filename)
+                self.assertEqual(build.call_args.kwargs.get("landcover_path"), root / landcover if landcover else None)
+
+    def test_report_is_not_a_catalog_action(self):
+        with patch("sys.argv", ["cems_catalog", "report"]), redirect_stderr(StringIO()):
+            with self.assertRaises(SystemExit) as result:
+                cems_catalog.main()
+        self.assertEqual(result.exception.code, 2)
+
     def test_universal_crosswalk_completeness(self):
         expected_classes = {
             "211", "212", "221", "222", "223", "231", "242", "243",

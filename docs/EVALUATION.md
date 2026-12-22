@@ -1123,3 +1123,18 @@ On 672 development scenarios (16 per area) the corrected heights change the mean
 The corrected `terrain_acquire` was run against the live service for one area per UTM zone (EMSR837 AOI07, EMSR602 AOI02, EMSR578). At Plasencia it gives the heights used above; in the other two it differs from them by a standard deviation of 4.5 and 3.3 m, because it avoids the reprojection of the service.
 
 Limits: later policies (D-91 to D-107) were not scored again; EMSR592 and EMSR600 use Copernicus terrain through another path and were not checked; for zones 29 and 31 the corrected heights come from the service's own reprojection of the 25 m grid; that 25 m grid itself lies about 9 m from the 5 m model and GLO-30 at Plasencia.
+
+### Free-water networks after the D-116 fixes (2026-12-22)
+
+Two of the D-116 fixes change what the D-107 networks see: a knocked-down cell no longer reappears as burning, and equally bright sources are resolved by wind and slope instead of map position. The three frozen networks and the four rules that fly the aircraft were flown again on the same 312 unseen scenarios, without retraining. The code before the fixes gave the stored results exactly on a sample of 16 scenarios (seed 42 and the burning-only rule).
+
+| | Stored | After the fixes |
+|---|---|---|
+| Network flights that change | | 1 of 936 (`geographic-dev-emsr837_aoi07-02-mf02`, seed 42: 423 to 420 ha) |
+| Rule flights that change | | 0 of 1,248 |
+| Policy, mean of three seeds | 35.021 ha | 35.018 ha |
+| Minus fair rule, mixed targets | −3.661 | −3.664 |
+| Minus fair rule, burning cells only | −0.325 | −0.328 |
+| Minus `hold_aware_heuristic`, burning cells only | −0.485 | −0.488 |
+
+The one change comes from the brightness rule: flown with that fix alone, the networks give the same result. The tables above keep the stored values. The selection and training scenarios of D-107 and the policies of D-97 to D-104, which also use these target features, were not flown again.

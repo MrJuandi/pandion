@@ -15,12 +15,13 @@ import json
 import math
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
 import numpy as np
 
 from .cems_catalog import ACTIVATIONS
-from .environment_family import WCS_BASE, _assert_family_grids, terrain_filename
+from .environment_family import WCS_BASE, _assert_family_grids, _read_dem, terrain_filename
 from .geographic_ppo import load_geographic_split
 from .geodesy import utm_to_wgs84, wgs84_to_utm
 from .landscape import read_ascii_grid
@@ -82,7 +83,16 @@ def acquire_terrain(scenarios_dir: Path, output_dir: Path, activations=None) -> 
             raise ValueError('activations absent from family: '+', '.join(sorted(missing)))
         present=[a for a in present if a in activations]
     groups={a:[s for s in scenarios if s['activation_id']==a] for a in present}
-    output_dir.mkdir(parents=True,exist_ok=True)
+    output_dir.parent.mkdir(parents=True,exist_ok=True)
+    with TemporaryDirectory(dir=output_dir.parent,prefix=f'.{output_dir.name}-') as temporary:
+        staging_dir=Path(temporary)/output_dir.name  # its own folder: the temporary one is private to this user
+        staging_dir.mkdir()
+        sources=_acquire_crops(groups,staging_dir)
+        staging_dir.replace(output_dir)
+    return sources
+
+
+def _acquire_crops(groups, output_dir: Path) -> dict:
     sources={}
     for activation, group in groups.items():
         grid=_assert_family_grids(group,activation)
@@ -133,12 +143,14 @@ def acquire_terrain(scenarios_dir: Path, output_dir: Path, activations=None) -> 
         source.update(raw_sha256=sha256(path.read_bytes()).hexdigest(),crs=crs,
                       crs_assertion='recorded from acquisition request/target reprojection',
                       retrieved_at_utc=datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z'))
+        _read_dem(path,grid,activation,source)
         sources[activation]=source
+        print(f'{activation}: {source["dataset"]} {rows}×{cols}',flush=True)
+    if sources:
         manifest={**sources,'schema_version':'nightjar-terrain-sources-0.1','seed':None,
                   'units':{'coordinates':'m','elevation':'m'},
                   'created_at_utc':datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z')}
         (output_dir/'sources.json').write_text(json.dumps(manifest,indent=2,ensure_ascii=False)+'\n')
-        print(f'{activation}: {source["dataset"]} {rows}×{cols}',flush=True)
     return sources
 
 

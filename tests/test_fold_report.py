@@ -80,6 +80,7 @@ class FoldReportTests(unittest.TestCase):
         for group, train, held in (("A", b, a), ("B", a, b)):
             r = report(group, 42, [90.0], [100.0], slot_features=True, skip_forced=True,
                        updates=200, episodes_per_update=8,
+                       collection={"rollout_envs": 1, "rollout_workers": 1},
                        training_settings={"learning_rate": 0.0003, "augment": True, "drop_bonus_per_cell": 0},
                        execution={"source_sha256": "a" * 64, "python": "3.12", "packages": {"torch": "2"}},
                        artifact={"checkpoint_sha256": "b" * 64})
@@ -152,6 +153,53 @@ class FoldReportTests(unittest.TestCase):
         table = format_table(summarise(reports, resamples=100))
         self.assertIn("| A | 1 | 90.0 | 100.0 |", table)
         self.assertIn("**Pooled (1 folds)**", table)
+
+    def test_inference_and_collection_compatibility_and_legacy_normalisation(self):
+        # Absent default options and differing rollout_workers stay comparable; differing inference or rollout_envs fail.
+        base = report("A", 1, [90.0], [100.0], collection={"rollout_envs": 1, "rollout_workers": 9})
+        other_workers = report("B", 1, [90.0], [100.0], drop_distances=[0], action_features=False,
+                               action_skip=False, measured_intensity=False,
+                               collection={"rollout_envs": 1, "rollout_workers": 5})
+        summary = summarise([base, other_workers], resamples=100)
+        self.assertEqual(summary["pooled"]["folds"], 2)
+
+        # Missing collection emits a warning in summarise.
+        legacy = report("B", 1, [90.0], [100.0])
+        legacy_summary = summarise([base, legacy], resamples=100)
+        self.assertTrue(any("collection" in w.lower() for w in legacy_summary["warnings"]))
+
+        for field, val in (
+            ("drop_distances", [0, 1]),
+            ("action_features", True),
+            ("action_skip", True),
+            ("measured_intensity", True),
+            ("water_model", {"burning_cells": True}),
+            ("collection", {"rollout_envs": 4, "rollout_workers": 1}),
+        ):
+            with self.subTest(field=field):
+                changed = report("B", 1, [90.0], [100.0], collection={"rollout_envs": 1, "rollout_workers": 1})
+                changed[field] = val
+                with self.assertRaisesRegex(ValueError, field):
+                    summarise([base, changed], resamples=100)
+
+        # Learned files compare recorded digest when both have one, otherwise path.
+        a = report("A", 1, [90.0], [100.0], learned_speed="/tmp/a/speed.npz",
+                   artifact={"auxiliary_sha256": {"learned_speed": "aaa"}})
+        b_same_digest = report("B", 1, [90.0], [100.0], learned_speed="/tmp/b/speed.npz",
+                               artifact={"auxiliary_sha256": {"learned_speed": "aaa"}})
+        self.assertEqual(summarise([a, b_same_digest], resamples=100)["pooled"]["folds"], 2)
+
+        b_diff_digest = report("B", 1, [90.0], [100.0], learned_speed="/tmp/a/speed.npz",
+                               artifact={"auxiliary_sha256": {"learned_speed": "bbb"}})
+        with self.assertRaisesRegex(ValueError, "learned_speed"):
+            summarise([a, b_diff_digest], resamples=100)
+
+        b_legacy_same_path = report("B", 1, [90.0], [100.0], learned_speed="/tmp/a/speed.npz")
+        self.assertEqual(summarise([a, b_legacy_same_path], resamples=100)["pooled"]["folds"], 2)
+
+        b_legacy_diff_path = report("B", 1, [90.0], [100.0], learned_speed="/tmp/b/speed.npz")
+        with self.assertRaisesRegex(ValueError, "learned_speed"):
+            summarise([a, b_legacy_diff_path], resamples=100)
 
 
 if __name__ == "__main__":

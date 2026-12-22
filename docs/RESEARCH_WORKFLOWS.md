@@ -61,7 +61,11 @@ an inspection aid rather than a measured continuous trajectory.
 
 New smoke/train/selection reports written with a checkpoint contain its hash,
 inference settings, source-file fingerprint, package versions and dataset
-identity. `<checkpoint>.artifact.json` also binds the exact report bytes. Raw
+identity. When a policy uses auxiliary learned-feature weights (`learned_*`),
+the artifact also records their SHA-256 digests under `auxiliary_sha256` and
+verifies those files at load time; historical path-only reports still load
+with a warning and `auxiliary_inputs: "unverified"`. `<checkpoint>.artifact.json`
+also binds the exact report bytes. Raw
 tensor checkpoint format is preserved; loading uses `weights_only=True`.
 Evaluation outputs bind the checkpoint without replacing its training sidecar.
 A selection report also records the hash of the `.best` weights its own run
@@ -106,14 +110,18 @@ python -m pandion.fold_report runs/folds --output runs/fold-summary.json
 python -m pandion.fold_report runs/folds --strict --output runs/fold-summary-strict.json
 ```
 
-The report rejects changed configurations/source/runtime versions, different
+The report rejects changed configurations/source/runtime versions, effective
+inference options (`drop_distances`, `action_features`, `action_skip`,
+`measured_intensity`, `water_model`, `frontier_ceiling`, and `learned_*` by
+digest when both reports record one or by path otherwise), collection mode
+(`rollout_envs`, while allowing different `rollout_workers` counts), different
 dataset universes or selection sets, repeated group/seed folds, mismatched
 scenario hashes, inconsistent baselines, invalid areas and shared incident,
 content, source-product or parent lineage across partitions. Complete metadata
 allows dataset/imagery relocation without relying on directory names. Strict
-mode requires complete provenance; default mode retains explicitly limited
-legacy summaries. This is a metadata audit, not independent reconstruction of
-every historical experiment.
+mode requires complete provenance (including `collection`); default mode retains
+explicitly limited legacy summaries. This is a metadata audit, not independent
+reconstruction of every historical experiment.
 
 Scenario bootstrap intervals are conditional on the observed groups and the
 mean over available training seeds. A separate pooled interval resamples

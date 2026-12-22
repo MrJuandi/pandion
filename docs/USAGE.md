@@ -64,7 +64,7 @@ Build the offline interface with real heights in the simulation and historical s
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python -m pandion.workspace --scenarios-dir runs/geographic-environment-family-20261001 --output-dir runs/environment-workspace
 ```
 
-Every output directory must be new or empty. The weather audit and original pilot are prepared with the commands in [PILOT_ENVIRONMENT.md](PILOT_ENVIRONMENT.md). Omit both `--weather-audit` and `--pilot-scenario` to use clearly labeled synthetic constant weather with real heights. Acquisition uses IGN/CNIG terrain in Spain and Copernicus GLO-30 surface heights for France/Italy; it needs network access, `curl`, and optional Rasterio for the latter. The derived family records hashes, CRS, source and resolution and rejects missing heights. Its grid remains 100 m; source resolution is 25/30 m.
+Every output directory must be new or empty. The weather audit and original pilot are prepared with the commands in [PILOT_ENVIRONMENT.md](PILOT_ENVIRONMENT.md). Omit both `--weather-audit` and `--pilot-scenario` to use clearly labeled synthetic constant weather with real heights. Acquisition uses IGN/CNIG terrain in Spain and Copernicus GLO-30 surface heights for France/Italy; it needs network access, `curl`, and optional Rasterio for the latter. Terrain acquisition publishes its files after every requested crop is valid, so a failed run can use the same destination on retry. Environment enrichment requires terrain for each incident in the input family. The derived family records hashes, CRS, source and resolution and rejects missing heights. Its grid remains 100 m; source resolution is 25/30 m.
 
 Pre-fire Sentinel-2 base images for the planned image-based policy input (D-50) are acquired per activation grid with:
 
@@ -72,7 +72,7 @@ Pre-fire Sentinel-2 base images for the planned image-based policy input (D-50) 
 .venv/bin/python -m pandion.imagery_acquire runs/geographic-environment-family-20261001 data/raw/geographic-imagery-s2
 ```
 
-It needs network access and Rasterio (`requirements-terrain.txt`); Pillow is optional and only writes north-up previews. See [ENVIRONMENT_INTEGRATION.md](ENVIRONMENT_INTEGRATION.md#pre-fire-sentinel-2-base-imagery-d-50) for scene screening, compositing and limits.
+It needs network access and Rasterio (`requirements-terrain.txt`); Pillow is optional and only writes north-up previews. By default, the search covers 89 to 14 days before activation. `--margin-days` sets the cutoff relative to activation, and `--window-days` sets the search duration before the cutoff. See [ENVIRONMENT_INTEGRATION.md](ENVIRONMENT_INTEGRATION.md#pre-fire-sentinel-2-base-imagery-d-50) for scene screening, compositing and limits.
 
 Train the D-49 image policy (Sentinel-2 view plus per-cell layers and a global vector, D-52) on the same development split; `--action-mode spatial` gives one drop action per cell and `--ros` adds the Rothermel rate-of-spread channel:
 
@@ -183,6 +183,10 @@ The discrimination-family command generates 24 synthetic scenarios under `nightj
 The geographic family command requires the four verified local CEMS products `emsr578_del.zip`, `emsr590_del.zip`, `emsr592_del.zip`, and `emsr600_del.zip` under `data/raw/cems/` (or `--raw-dir`). It never downloads during generation. Fetching existing catalog products is explicit, for example `.venv/bin/python -m pandion.cems_catalog fetch --activation EMSR578`; repeat for EMSR590, EMSR592, and EMSR600 before generating. Fetch verifies each registered SHA-256. Run `.venv/bin/python -m pandion.geographic_family --raw-dir data/raw/cems --output-dir runs/geographic-family-real-v2` only after all four are present; output must be new/empty. Development uses EMSR578, validation EMSR590, and reserved scenarios round-robin EMSR592/EMSR600. Use `--synthetic` only for offline fixtures; the manifest and each scenario identify `synthetic_fixture`. Rows increase north, columns east, and source rasters sample cell centers from a southwest-boundary origin; discrete DROP targets remain cell-anchor proxies, not measured physical drop centers. This base builder leaves topography flat and environmental settings modeled; use the derived environment-family workflow above to attach sourced heights and Artesa station forcing. This is not physical validation. See [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md) for the source-coverage limitation and geographic data gate.
 
 
+The catalog's `build` action reads the same cached package name as `fetch`, including hyphens in AOI-suffixed file names. It also reads the cached CORINE extract for products that require one. Activation codes are case-insensitive.
+
+`--extra-development` accepts each development activation once. With extra incidents, `--num-dev` is capped at 1,000 per incident. The geographic builder rejects any split count that reaches the next seed band's starting seed. Single- and multi-ignition families each allow up to 50 children per parent per split.
+
 The same fixed scenario now has a small headless interface for exploratory controller code:
 
 ```python
@@ -266,7 +270,7 @@ python3 -m pandion.annaburroo --output runs/annaburroo-source.json
 python3 -m pandion.annaburroo_compare --output runs/annaburroo-fm1-diagnostic.json
 ```
 
-Its 120 eligible plots yield 0.5264 m/s mean absolute error for unchanged FM1; scope and exclusions are in [VALIDATION_ANNABURROO.md](VALIDATION_ANNABURROO.md). This does not close the training gate.
+The downloader checks each requested byte range, ZIP CRC-32 and both audited table SHA-256 digests before saving the tables. Its 120 eligible plots yield 0.5264 m/s mean absolute error for unchanged FM1; scope and exclusions are in [VALIDATION_ANNABURROO.md](VALIDATION_ANNABURROO.md). This does not close the training gate.
 
 
 To inspect completed leave-one-incident-out folds with their own checkpoints,

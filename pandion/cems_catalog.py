@@ -1135,7 +1135,7 @@ def _rasterize_cems_polygons(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("list", "fetch", "fetch-landcover", "build", "report"))
+    parser.add_argument("action", choices=("list", "fetch", "fetch-landcover", "build"))
     parser.add_argument("--activation", type=str, default="EMSR578")
     parser.add_argument("--stage", type=str, default="del")
     parser.add_argument("--directory", type=Path, default=Path("data/raw/cems"))
@@ -1159,8 +1159,11 @@ def main() -> None:
         print(f"Wrote CORINE 2018 extract for {args.activation} -> {target} (sha256 {digest})")
 
     elif args.action == "build":
-        zip_path = args.directory / f"{args.activation.lower()}_{args.stage}.zip"
-        scenario = build_cems_scenario(args.activation, zip_path, stage=args.stage)
+        activation = args.activation.upper()
+        zip_path = args.directory / raw_package_name(activation, args.stage)
+        product = ACTIVATIONS.get(activation, {}).get("products", {}).get(args.stage, {})
+        landcover = args.directory / landcover_filename(activation) if product.get("fuel_source") == "clc2018" else None
+        scenario = build_cems_scenario(activation, zip_path, stage=args.stage, landcover_path=landcover)
         payload = json.dumps(scenario, indent=2)
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)

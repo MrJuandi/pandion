@@ -64,7 +64,8 @@ def fire_slots(observation: dict, max_slots: int = MAX_SLOTS) -> list[list[tuple
 
     Cells reached by fire (burning or burned) are grouped 8-connectedly; each
     group's slot is its front: the member cells 4-adjacent to an attackable
-    candidate cell. Groups without an attackable border are dropped. Slots are
+    candidate cell, or attackable themselves when water may land on burning
+    cells (D-105). Groups without an attackable border are dropped. Slots are
     ordered by front length, ties by centroid row then column.
     """
     cells = observation["fire"]["cells"]
@@ -88,7 +89,7 @@ def fire_slots(observation: dict, max_slots: int = MAX_SLOTS) -> list[list[tuple
                         seen.add(nxt)
                         stack.append(nxt)
         front = sorted(cell for cell in group
-                       if any((cell[0] + dr, cell[1] + dc) in attackable for dr, dc in _FOUR))
+                       if cell in attackable or any((cell[0] + dr, cell[1] + dc) in attackable for dr, dc in _FOUR))
         if front:
             fronts.append(front)
 
@@ -111,7 +112,8 @@ def slot_masks(observation: dict, max_slots: int = MAX_SLOTS) -> list[list[list[
 
 def _slot_candidates(cluster: list[tuple[int, int]], candidates: list[list[int]]) -> list[list[int]]:
     members = set(cluster)
-    return [cand for cand in candidates if any((cand[0] + dr, cand[1] + dc) in members for dr, dc in _FOUR)]
+    return [cand for cand in candidates
+            if tuple(cand) in members or any((cand[0] + dr, cand[1] + dc) in members for dr, dc in _FOUR)]
 
 
 class ParametricActionMapper:
@@ -139,7 +141,9 @@ class ParametricActionMapper:
         distance steps that many cells from it away from the fire, along the
         edge joining it to the front; the cell must be in the grid, burnable,
         observed unburned, not already holding the maximum stacked drops (D-76)
-        and not claimed by another aircraft.
+        and not claimed by another aircraft. For a burning target the outward step points
+        to an unburned neighbour it protects, and with burning-only targets there are
+        no positive distances.
         """
         clusters = fire_slots(observation)
         candidates = candidate_cells(observation)
@@ -147,6 +151,8 @@ class ParametricActionMapper:
         fuel = observation["fuel_model"]
         rows, cols = len(cells), len(cells[0]) if cells else 0
         blocked = full_cells(observation) | claimed_cells(observation)
+        direct_attack = observation.get("water_on_burning", False)
+        burning_only = direct_attack and observation.get("water_on_burning_candidates") == "burning_only"
         east, north = observation.get("midflame_wind_to_m_s", [0.0, 0.0])
         w_len = math.hypot(east, north)
         pos_x, pos_y = observation["aircraft"]["position_m"]
@@ -160,13 +166,16 @@ class ParametricActionMapper:
 
             def geometry(cand: list[int]) -> tuple[float, float, float, tuple[int, int]]:
                 r, c = cand
-                proj, cross, outward = [], [], []
-                for dr, dc in _FOUR:
-                    if (r + dr, c + dc) in cluster:
-                        dx, dy = -dc * self.cell_size_m, -dr * self.cell_size_m  # outward from the fire
-                        proj.append((dx * east + dy * north) / w_len if w_len > 1e-6 else 0.0)
-                        cross.append((east * dy - north * dx) / w_len if w_len > 1e-6 else 0.0)
-                        outward.append((-dr, -dc))
+                if direct_attack and _observed_burning(cells[r][c]):
+                    outward = [(dr, dc) for dr, dc in _FOUR
+                               if _observed_unburned_fuel(cells, fuel, r + dr, c + dc)]
+                else:
+                    outward = [(-dr, -dc) for dr, dc in _FOUR if (r + dr, c + dc) in cluster]
+                proj, cross = [], []
+                for dr, dc in outward:
+                    dx, dy = dc * self.cell_size_m, dr * self.cell_size_m
+                    proj.append((dx * east + dy * north) / w_len if w_len > 1e-6 else 0.0)
+                    cross.append((east * dy - north * dx) / w_len if w_len > 1e-6 else 0.0)
                 best = max(range(len(proj)), key=proj.__getitem__)
                 distance = math.hypot(c * self.cell_size_m - pos_x, r * self.cell_size_m - pos_y)
                 return proj[best], cross[best], distance, outward[best]
@@ -184,9 +193,9 @@ class ParametricActionMapper:
                 (r0, c0), (orow, ocol) = chosen[1], chosen[0][3]
                 for j, d in enumerate(self.distances):
                     r, c = r0 + d * orow, c0 + d * ocol
-                    if d and not (0 <= r < rows and 0 <= c < cols and _is_burnable_fuel(fuel[r][c])
+                    if d and (burning_only or not (0 <= r < rows and 0 <= c < cols and _is_burnable_fuel(fuel[r][c])
                                   and isinstance(cells[r][c], dict) and cells[r][c].get("fire_detected") is False
-                                  and (r, c) not in blocked):
+                                  and (r, c) not in blocked)):
                         continue
                     out[2 + k * per_slot + a * len(self.distances) + j] = (int(r), int(c), int(orow), int(ocol), int(d))
         return out

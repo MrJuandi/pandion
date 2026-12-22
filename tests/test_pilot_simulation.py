@@ -120,6 +120,41 @@ class PilotSimulationUnitTests(unittest.TestCase):
             with patch.object(sys, "argv", args), self.assertRaisesRegex(ValueError, "missing elevations"):
                 pilot_simulation.main()
 
+    def test_evaluation_without_scenario_uses_simulation_origin_and_time(self):
+        bounds = self.scenario["spatial_reference"]["bounds_utm31n"]
+        bounds.update(min_x=123400.0, min_y=4567000.0, max_x=123900.0, max_y=4567500.0)
+        self.scenario["observation_timestamps"] = {"t0_initial_utc": "2022-06-17T10:06:00Z"}
+        simulation = pilot_simulation.simulate_pilot_spread(self.scenario, horizon_s=3600)
+        observed = np.array(simulation["simulated_burn_mask"])
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "mock.zip"
+            source.write_bytes(b"synthetic comparison bytes")
+            digest = sha256(source.read_bytes()).hexdigest()
+            with patch.object(pilot_simulation, "extract_observed_mask", return_value=observed) as extract, patch.object(
+                pilot_simulation, "PRODUCTS", (("mock", "MOCK", "2022-06-17T11:06:00Z", digest),)
+            ):
+                result = pilot_simulation.evaluate_simulation_vs_satellite(simulation, source)
+            grid_bounds = extract.call_args.args[1]
+            self.assertEqual((grid_bounds["min_x"], grid_bounds["min_y"]), (bounds["min_x"], bounds["min_y"]))
+            self.assertEqual(result["timing"]["elapsed_observation_s"], 3600)
+            self.assertEqual(result["timing"]["status"], "matching_elapsed_time")
+
+    def test_evaluation_requires_scenario_for_legacy_simulation(self):
+        simulation = {"grid": self.scenario["grid"], "simulated_burn_mask": self.scenario["initial_burn_mask"]}
+        with patch.object(pilot_simulation, "extract_observed_mask") as extract:
+            with self.assertRaisesRegex(ValueError, "--scenario"):
+                pilot_simulation.evaluate_simulation_vs_satellite(simulation, Path("unused.zip"))
+        extract.assert_not_called()
+
+    def test_evaluation_rejects_mismatched_scenario_dimensions_and_cell_size(self):
+        simulation = {"grid": dict(self.scenario["grid"]), "simulated_burn_mask": self.scenario["initial_burn_mask"]}
+        for key in ("rows", "cols", "cell_size_m"):
+            with self.subTest(key=key), patch.object(pilot_simulation, "extract_observed_mask") as extract:
+                scenario = {**self.scenario, "grid": {**self.scenario["grid"], key: simulation["grid"][key] + 1}}
+                with self.assertRaisesRegex(ValueError, "comparison scenario grid"):
+                    pilot_simulation.evaluate_simulation_vs_satellite(simulation, Path("unused.zip"), scenario)
+                extract.assert_not_called()
+
     def test_evaluation_separates_growth_and_flags_time_mismatch(self):
         initial = np.array(self.scenario["initial_burn_mask"], dtype=bool)
         observed = initial.copy()

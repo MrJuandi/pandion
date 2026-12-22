@@ -35,7 +35,7 @@ from .environment import MOISTURE_KEYS, SCHEMA_VERSION as ENVIRONMENT_SCHEMA_VER
 from .identity import content_hash, without_generation_times
 from .geographic_family import canonical_hash
 from .geographic_ppo import load_geographic_split
-from .ignition_family import SPLITS, ignition_candidates
+from .ignition_family import IGNITION_SEED_BAND_SIZE, SPLITS, ignition_candidates
 
 SCHEMA_VERSION = "nightjar-geographic-multi-ignition-family-0.2"
 FOCI_RANGE = (2, 4)
@@ -124,7 +124,7 @@ def derive_scenario(parent: dict[str, Any], index: int, *, seed: int = 0) -> dic
         wind_note = "synthetic shifting wind"
 
     child["scenario_id"] = f"{parent['scenario_id']}-mf{index:02d}"
-    child["seed"] = int(parent["seed"]) * 100 + 50 + index
+    child["seed"] = int(parent["seed"]) * 100 + IGNITION_SEED_BAND_SIZE + index
     child["name"] = f"{parent.get('name', 'Wildfire')} multi-focus {index:02d}"
     provenance = child["provenance"]
     provenance["multi_ignition_family"] = SCHEMA_VERSION
@@ -161,6 +161,8 @@ def build_multi_ignition_family(
     counts = {**DEFAULT_SCENARIOS, **(counts or {})}
     if any(counts[split] <= 0 for split in SPLITS):
         raise ValueError("scenarios per parent must be positive for every split")
+    if any(counts[split] > IGNITION_SEED_BAND_SIZE for split in SPLITS):
+        raise ValueError(f"At most {IGNITION_SEED_BAND_SIZE} scenarios per parent fit in the multi-ignition seed band")
     parent_manifest = json.loads((scenarios_dir / "manifest.json").read_text(encoding="utf-8"))
     derived = {
         split: [derive_scenario(parent, i, seed=seed)

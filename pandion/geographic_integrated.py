@@ -357,6 +357,7 @@ def geographic_episode(
     burnout: list[list[float | None]] = [[None] * cols for _ in range(rows)]
     drop_times: dict[tuple[int, int], list[float]] = {}  # times of the drops stacked on each treated cell
     burning_drop_times: dict[tuple[int, int], list[float]] = {}
+    knocked_down: set[tuple[int, int]] = set()  # burning cells whose flames direct drops put out, for good (D-108)
     best = [[float("inf")] * cols for _ in range(rows)]
     queue: list[tuple[float, int, int, int, int]] = []  # (time, row, col, source row, source col)
 
@@ -443,6 +444,16 @@ def geographic_episode(
             best[nr][nc] = candidate_time
             heappush(queue, (candidate_time, nr, nc, r, c))
 
+    def update_knockdown(r: int, c: int) -> None:
+        """Record (r, c) as knocked down once its direct drops hold every edge still open."""
+        times = burning_drop_times.get((r, c))
+        if not times or (r, c) in knocked_down:
+            return
+        open_edges = [(dr, dc) for dr, dc in NEIGHBORS
+                      if linked(r, c, dr, dc) and arrival[r + dr][c + dc] is None]
+        if open_edges and all(len(times) >= edge_needed_drops(r, c, dr, dc) for dr, dc in open_edges):
+            knocked_down.add((r, c))
+
     def advance_fire(until_s: float) -> None:
         """Advance physical Rothermel fire propagation up to until_s."""
         while queue and queue[0][0] <= until_s + 1e-9:
@@ -471,6 +482,8 @@ def geographic_episode(
                 burnout[r][c] = burning_duration_s(r, c, 0.0) if on_front else 0.0
             else:
                 burnout[r][c] = cur_time + burning_duration_s(r, c, cur_time)
+            for dr, dc in NEIGHBORS:
+                update_knockdown(r - dr, c - dc)
 
             for dr, dc in NEIGHBORS:
                 if can_spread(r, c, dr, dc) and arrival[r + dr][c + dc] is None:
@@ -500,6 +513,7 @@ def geographic_episode(
                     times.append(drop_time)
                     known_burning_drops.append([r, c])
                     burning_drop = True
+                    update_knockdown(r, c)
         drops_log.append({
             "time_s": round(drop_time, 2),
             "aircraft_index": aircraft_index, "water_l": capacity_l,
@@ -566,7 +580,7 @@ def geographic_episode(
 
     def apply_effects(until_s: float) -> None:
         """Apply scheduled drop/refill completions up to ``until_s`` in time order."""
-        nonlocal refills_count, total_flight_dist_m
+        nonlocal refills_count, drops_count, total_water_dropped_l, total_flight_dist_m
         pending_effects.sort(key=lambda e: (e[0], e[1]))
         while pending_effects and pending_effects[0][0] <= until_s + 1e-9:
             effect_time, _, index, kind, payload = pending_effects.pop(0)
@@ -577,11 +591,13 @@ def geographic_episode(
                 known_treated_cells.extend(treated)
                 craft["pos"] = [payload[0], payload[1]]
                 craft["water"] = max(0, craft["water"] - capacity_l)
+                drops_count += 1
+                total_water_dropped_l += capacity_l
             elif kind == "refill":
                 craft["pos"] = [refill_x, refill_y]
                 craft["water"] = capacity_l
                 refills_count += 1
-                total_flight_dist_m += payload[0]
+            total_flight_dist_m += craft["task"]["dist"]
             craft["task"] = None
 
     def fleet_view(time_s: float) -> list[dict]:
@@ -640,14 +656,6 @@ def geographic_episode(
         """Whether a reached cell is still burning at the given time."""
         return (burnout[r][c] is not None and burnout[r][c] > time_s + 1e-9) or front_active(r, c)
 
-    def direct_attack_knocks_down(r: int, c: int) -> bool:
-        times = burning_drop_times.get((r, c))
-        if not times:
-            return False
-        open_edges = [(dr, dc) for dr, dc in NEIGHBORS
-                      if linked(r, c, dr, dc) and arrival[r + dr][c + dc] is None]
-        return bool(open_edges) and all(len(times) >= edge_needed_drops(r, c, dr, dc) for dr, dc in open_edges)
-
     def thermal_reading(r: int, c: int, time_s: float) -> int:
         """Brightness a thermal camera shows on burning cell (r, c) now (D-94): the heat of the cell
         as a whole, its largest intensity in any direction, so it depends neither on where the fire
@@ -677,7 +685,7 @@ def geographic_episode(
                     state = "burned"
                 visible = state
                 # A camera can see direct knockdown (owner decision pending (O-20)).
-                if water_on_burning and reached and direct_attack_knocks_down(r, c):
+                if reached and (r, c) in knocked_down:
                     visible = "burned"
                 elif state == "burned" and front_open(r, c):
                     visible = "burning"  # stays alight whatever the water in front of it
@@ -791,9 +799,8 @@ def geographic_episode(
             total_time = transit_time + refill_service_s
             craft["free_at"] = decided_at + total_time
             craft["task"] = {"phase": "refill", "t0": decided_at, "from": list(aircraft_pos),
-                             "to": [refill_x, refill_y], "arrive": decided_at + transit_time}
-            pending_effects.append((craft["free_at"], effect_seq, ego, "refill",
-                                    (dist, decided_at, transit_time)))
+                             "to": [refill_x, refill_y], "arrive": decided_at + transit_time, "dist": dist}
+            pending_effects.append((craft["free_at"], effect_seq, ego, "refill", None))
             effect_seq += 1
             decisions_log.append({
                 "time_s": round(craft["free_at"], 2),
@@ -820,9 +827,6 @@ def geographic_episode(
                 craft["free_at"] = drop_time
                 pending_effects.append((drop_time, effect_seq, ego, "drop", (target_x, target_y)))
                 effect_seq += 1
-                drops_count += 1
-                total_water_dropped_l += capacity_l
-                total_flight_dist_m += dist
                 water_after = max(0, aircraft_water - capacity_l)
                 track_position = [target_x, target_y]
             else:
@@ -832,9 +836,8 @@ def geographic_episode(
                 fraction = 0.0 if dist <= 0 else min(1.0, max(0.0, (horizon_s - decided_at) / (drop_time - decided_at)))
                 track_position = [aircraft_pos[0] + fraction * (target_x - aircraft_pos[0]),
                                   aircraft_pos[1] + fraction * (target_y - aircraft_pos[1])]
-                total_flight_dist_m += dist * fraction
             craft["task"] = {"phase": "transit_to_drop", "t0": decided_at, "from": list(aircraft_pos),
-                             "to": [target_x, target_y], "arrive": drop_time}
+                             "to": [target_x, target_y], "arrive": drop_time, "dist": dist}
             decisions_log.append({
                 "time_s": round(craft["free_at"], 2),
                 "order": order,
@@ -875,12 +878,21 @@ def geographic_episode(
     else:
         eval_time = cur_sim_time
 
-    # Unfinished refill transit contributes only the outbound distance flown by eval_time.
-    for completion_time, _, _, kind, payload in pending_effects:
-        if kind == "refill":
-            dist, decided_at, transit_time = payload
-            fraction = 1.0 if transit_time <= 0 else min(1.0, max(0.0, (eval_time - decided_at) / transit_time))
-            total_flight_dist_m += dist * fraction
+    # An unfinished flight contributes only the distance flown by eval_time.
+    for index, craft in enumerate(fleet):
+        task = craft["task"]
+        if task is None or "dist" not in task:
+            continue
+        transit_time = task["arrive"] - task["t0"]
+        fraction = 1.0 if transit_time <= 0 else min(1.0, max(0.0, (eval_time - task["t0"]) / transit_time))
+        total_flight_dist_m += task["dist"] * fraction
+    if eval_time < horizon_s:
+        # Stopped early: the track ends where each aircraft is now, not at the waypoints ahead of it.
+        ahead = {entry.get("aircraft_index", 0) for entry in aircraft_track if entry["time_s"] > round(eval_time, 2)}
+        aircraft_track = [entry for entry in aircraft_track if entry["time_s"] <= round(eval_time, 2)]
+        aircraft_track += [{"time_s": round(eval_time, 2), "position_m": craft["position_m"],
+                            "aircraft_index": craft["index"]}
+                           for craft in fleet_view(eval_time) if craft["index"] in ahead]
 
     def front_end_times(end_s: float) -> list[list[float | None]]:
         """Audit raster: when each reached cell stopped burning (D-67).

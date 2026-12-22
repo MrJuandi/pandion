@@ -1,7 +1,9 @@
 """Tests for the multi-focus, shifting-wind family and synthetic interval forcing."""
 
 from math import hypot
+from pathlib import Path
 import random
+from tempfile import TemporaryDirectory
 import unittest
 
 from pandion.environment import validate_forcing
@@ -12,6 +14,7 @@ from pandion.multi_ignition_family import (
     MIN_SEPARATION_CELLS,
     SPEED_LIMITS_M_S,
     WIND_SEGMENT_S,
+    build_multi_ignition_family,
     derive_scenario,
     sample_foci,
     shifting_wind,
@@ -34,6 +37,12 @@ def parent_scenario():
 
 
 class MultiIgnitionFamilyTests(unittest.TestCase):
+    def test_rejects_multi_ignition_counts_that_overlap_next_parent_seeds(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ValueError, "50.*seed band"):
+                build_multi_ignition_family(root, root / "output", {"development": 51})
+
     def test_sample_foci_respects_separation(self):
         candidates = [(r, c) for r in range(30) for c in range(30)]
         foci = sample_foci(candidates, 4, random.Random(1))

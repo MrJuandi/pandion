@@ -255,7 +255,8 @@ def build_environment_family(
     split_scenarios = {split: load_geographic_split(split, scenarios_dir, synthetic=synthetic)
                        for split in ("development", "validation", "reserved")}
     manifest = json.loads((scenarios_dir / "manifest.json").read_text(encoding="utf-8"))
-    grouped: dict[str, list[dict[str, Any]]] = {activation: [] for activation in TERRAIN_FILES}
+    present = {scenario.get("activation_id") for scenarios in split_scenarios.values() for scenario in scenarios}
+    grouped: dict[str, list[dict[str, Any]]] = {activation: [] for activation in TERRAIN_FILES if activation in present}
     for scenarios in split_scenarios.values():
         for scenario in scenarios:
             activation = scenario.get("activation_id")

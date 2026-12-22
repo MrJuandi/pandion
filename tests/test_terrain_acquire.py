@@ -80,6 +80,44 @@ class TerrainAcquireTests(unittest.TestCase):
                 with self.assertRaises(ValueError):self.acquire(out,[self.scenario()],self.fetch(**options))
                 self.assertFalse((out/'sources.json').exists())
 
+    def test_failed_second_acquisition_leaves_destination_untouched_and_can_retry(self):
+        extra = {**self.scenario(), 'activation_id': 'EMSR602_AOI02', 'crs': {'code': 'EPSG:25829'}}
+        for existing in (False, True):
+            with self.subTest(existing=existing), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                out = root / 'dem'
+                if existing:
+                    out.mkdir()
+
+                def incomplete(command, check):
+                    if Path(command[-1]).name.startswith('emsr602'):
+                        Path(command[-1]).write_text('truncated download')
+                    else:
+                        self.fetch()(command, check)
+
+                with self.assertRaises(ValueError):
+                    self.acquire(out, [self.scenario(), extra], incomplete)
+                self.assertEqual(sorted(root.iterdir()), [out] if existing else [])
+                self.assertEqual(list(out.glob('*')), [])
+                sources = self.acquire(out, [self.scenario(), extra], self.fetch())
+                self.assertEqual(set(sources), {'EMSR578', 'EMSR602_AOI02'})
+                (root / 'plain').mkdir()
+                self.assertEqual(out.stat().st_mode, (root / 'plain').stat().st_mode)
+                self.assertEqual({path.name for path in root.iterdir()}, {'dem', 'plain'})
+
+    def test_acquisition_checks_written_grid_with_family_reader(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            out = Path(temporary) / 'dem'
+
+            def shifted(path, grid, heights):
+                path.write_text('ncols 2\nnrows 2\nxllcorner 331186.44\nyllcorner 4642171.57\n'
+                                'cellsize 100\n1 2\n3 4\n')
+
+            with patch('pandion.terrain_acquire._write_aligned', side_effect=shifted):
+                with self.assertRaisesRegex(ValueError, 'x origin does not align'):
+                    self.acquire(out, [self.scenario()], self.fetch())
+            self.assertFalse(out.exists())
+
     def test_activation_filter_acquires_only_named_spanish_incidents(self):
         extra={'activation_id':'EMSR602_AOI02','crs':{'code':'EPSG:25829'},
                'grid':{'rows':2,'cols':2,'cell_size_m':100,'origin_utm_easting_m':700000.0,'origin_utm_northing_m':4700000.0}}

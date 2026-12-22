@@ -12,7 +12,7 @@ import tomllib
 import numpy as np
 
 from .identity import partition_holdout
-from .policy_artifact import file_hash
+from .policy_artifact import file_hash, inference_config
 from .viewer import strip_local_paths
 
 SETS = ("holdout", "development_sample")
@@ -51,24 +51,34 @@ def _evaluate_row(item: tuple) -> dict:
 
     torch.set_num_threads(1)
     report, imagery_dir, checkpoints, scenario = item
-    options = {key: report[key] for key in ("input_mode", "include_ros", "include_thermal")}
-    options["imagery_dir"] = imagery_dir
+    config = inference_config(report)
+    shared = {
+        "input_mode": config["input_mode"],
+        "imagery_dir": imagery_dir,
+        "include_ros": config["include_ros"],
+        "include_thermal": config["include_thermal"],
+        "measured_intensity": bool(config.get("measured_intensity", False)),
+        "learned_speed": config.get("learned_speed"),
+        "learned_hold": config.get("learned_hold"),
+        "learned_burn": config.get("learned_burn"),
+    }
     row = {key: scenario[key] for key in ("scenario_id", "activation_id")}
     for name in BASELINES:
         row[name] = run_geographic_integrated(scenario, name, _record_observations=False)["affected_area_ha"]
     for label, path in checkpoints.items():
         if path not in _MODELS:
             model = build_policy_model(
-                scenario, action_mode=report["action_mode"], recurrent=report["recurrent"],
-                slot_features=report["slot_features"], drop_distances=tuple(report.get("drop_distances", (0,))),
-                action_features=bool(report.get("action_features", False)), **options,
+                scenario, action_mode=config["action_mode"], recurrent=config["recurrent"],
+                slot_features=bool(config["slot_features"]), drop_distances=tuple(config["drop_distances"]),
+                action_features=bool(config.get("action_features", False)),
+                action_skip=bool(config.get("action_skip", False)), **shared,
             )
             model.load_state_dict(torch.load(path, weights_only=True, map_location="cpu"))
             _MODELS[path] = model.eval()
         with torch.no_grad():
             _, metrics = rollout_geographic(
                 _MODELS[path], scenario, deterministic=True, inference_only=True,
-                skip_forced=report["skip_forced"], **options,
+                skip_forced=bool(config["skip_forced"]), **shared,
             )
         row[label] = metrics["final_burned_ha"]
     return row
@@ -79,12 +89,15 @@ def _file_info(path: Path) -> dict:
 
 
 def _evaluate(args: argparse.Namespace) -> None:
-    from .geographic_ppo import load_geographic_split, with_fleet
+    from .geographic_ppo import load_geographic_split, with_fleet, with_water_model
 
     checkpoints = {label: Path(path) for label, path in args.checkpoint.items()}
     report = json.loads(args.report.read_text(encoding="utf-8"))
-    development = with_fleet(
-        load_geographic_split("development", args.scenarios_dir, synthetic=args.synthetic), report["fleet_size"],
+    config = inference_config(report)
+    development = with_water_model(
+        with_fleet(load_geographic_split("development", args.scenarios_dir, synthetic=args.synthetic),
+                   config["fleet_size"]),
+        config.get("water_model", {}),
     )
     train, held = partition_holdout(development, report["holdout_activation"])
     random.Random(args.sample_seed).shuffle(train)

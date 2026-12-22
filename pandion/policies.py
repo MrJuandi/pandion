@@ -8,10 +8,14 @@ from math import hypot
 from typing import Any
 
 
+# Scott & Burgan give positive codes to nonburnable land cover (urban, snow, farmland, water, bare).
+NONBURNABLE_CODES = (91, 92, 93, 98, 99)
+
+
 def _is_burnable_fuel(val: Any) -> bool:
     if isinstance(val, (int, float)):
-        return val > 0
-    return str(val).upper() not in ("NONE", "0", "")
+        return val > 0 and val not in NONBURNABLE_CODES
+    return str(val).upper() not in ("NONE", "0", "", *map(str, NONBURNABLE_CODES))
 
 
 # The fleet claim footprint is the target and its four neighbours. Two such
@@ -84,15 +88,10 @@ def _observed_burning(record: dict | None) -> bool:
     return isinstance(record, dict) and record.get("visible_state", record.get("fire_state")) == "burning"
 
 
-def _geographic_burnable(fuel: Any) -> bool:
-    # Scott & Burgan include five positive codes for nonburnable land cover.
-    return _is_burnable_fuel(fuel) and str(fuel) not in {"91", "92", "93", "98", "99"}
-
-
 def _observed_unburned_fuel(cells: list, fuel: list, r: int, c: int) -> bool:
     return (0 <= r < len(cells) and 0 <= c < len(cells[0])
             and isinstance(cells[r][c], dict) and cells[r][c].get("fire_detected") is False
-            and _geographic_burnable(fuel[r][c]))
+            and _is_burnable_fuel(fuel[r][c]))
 
 
 def candidate_cells(observation: dict) -> list[list[int]]:
@@ -246,7 +245,7 @@ def _direct_attack_need(observation: dict, behavior: Any, r: int, c: int) -> flo
     return max((behavior.needed_from(observation, r, c, dr, dc) for dr, dc in NEIGHBORS
                 if _observed_unburned_fuel(cells, fuel, r + dr, c + dc)
                 and (not (dr and dc)
-                     or (_geographic_burnable(fuel[r + dr][c]) and _geographic_burnable(fuel[r][c + dc])))),
+                     or (_is_burnable_fuel(fuel[r + dr][c]) and _is_burnable_fuel(fuel[r][c + dc])))),
                default=0.0)
 
 
