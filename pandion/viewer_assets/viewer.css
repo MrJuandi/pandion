@@ -268,3 +268,8 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
   .provenance-grid{grid-template-columns:1fr}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+.sw-limit{border:1px dashed #cbd5e1;background:transparent}
+/* Daylight scene: soft shade behind the labels that sit directly on the picture. */
+.open-air::before,.open-air::after{content:"";position:absolute;left:0;right:0;z-index:3;pointer-events:none}
+.open-air::before{top:0;height:130px;background:linear-gradient(rgba(8,12,17,.55),rgba(8,12,17,0))}
+.open-air::after{bottom:var(--tl);height:90px;background:linear-gradient(rgba(8,12,17,0),rgba(8,12,17,.55))}

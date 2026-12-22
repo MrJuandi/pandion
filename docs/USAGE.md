@@ -94,7 +94,7 @@ With parametric actions, `--reward-reference heuristic` trains on hectares saved
 
 Open `runs/environment-workspace/index.html` in a browser, or serve the folder locally (for example `python3 -m http.server 8000 --bind 127.0.0.1 --directory runs/environment-workspace`). This workspace uses the 3D viewer in `pandion.viewer` (`python3 -m pandion.viewer REPLAY.json --output runs/viewer.html` bundles individual replays). It is one self-contained page: a Three.js map, a header with the scenario and policy selectors, a timeline, and a side panel with three figures for the selected time (burned area, active front, water dropped). **Details** opens the rest: burned area over time for every policy, the current decision, the fleet, the decision list, a terrain profile and the episode totals. **3D map**, **Comparison**, **Conditions** and **Data and models** are separate views that keep the selected scenario and time.
 
-The scene draws the DEM as a lit mesh on a base with side walls and a reference floor that extends beyond the modelled grid, so refill positions outside the crop remain visible. **Layers**, closed on load, holds the display options. **Color** offers fuel, elevation, slope and, when the bundle includes D-50 imagery, **Sentinel-2 imagery** (the default): the pre-fire true-colour image of that grid with a light hillshade, for display only. Add it with `python3 -m pandion.viewer REPLAY.json --imagery runs/geographic-imagery-s2-20261002`, or with `--imagery-dir` in `pandion.workspace`. `--display-imagery-dir` (repeatable) supplies images used only for drawing and takes precedence, so the viewer can show 12.5 m pixels while the policy reads the 25 m array it was trained on. A replay receives an image only when a manifest records exactly its grid size, cell size, origin and CRS, and the array hash must match; the map shows the Copernicus attribution and **Data and models** the acquisition date, scene count and hash.
+The scene draws the DEM as a lit mesh on a base with side walls and a reference floor that extends beyond the modelled grid, so refill positions outside the crop remain visible; [Real surroundings](#real-surroundings) replaces that base with the actual landscape where it has been downloaded. **Layers**, closed on load, holds the display options. **Color** offers fuel, elevation, slope and, when the bundle includes D-50 imagery, **Sentinel-2 imagery** (the default): the pre-fire true-colour image of that grid with a light hillshade, for display only. Add it with `python3 -m pandion.viewer REPLAY.json --imagery runs/geographic-imagery-s2-20261002`, or with `--imagery-dir` in `pandion.workspace`. `--display-imagery-dir` (repeatable) supplies images used only for drawing and takes precedence, so the viewer can show 12.5 m pixels while the policy reads the 25 m array it was trained on. A replay receives an image only when a manifest records exactly its grid size, cell size, origin and CRS, and the array hash must match; the map shows the Copernicus attribution and **Data and models** the acquisition date, scene count and hash.
 
 At the selected time the map shows burned cells as a scar tinted over the terrain (warm for cells reached in the last 10 minutes, ash afterwards), the active front as a glowing line along the boundary between front cells and burnable unreached neighbours, delivered detections as dashed outlines, and drop-treated cells. The active front is derived from the arrival raster: reached cells with at least one burnable 4-neighbour not yet reached. **State** switches between everything combined, simulator truth, only what the controller saw, or historical mapping. Learned-policy replays record the observation delivered at each decision, as the baselines do; replays built before 2026-12-22 lack it and must be rebuilt. The smoke is a visual effect and is not simulated.
 
@@ -164,6 +164,7 @@ With Node, Playwright and its Chromium browser installed and resolvable, the opt
 ```sh
 PANDION_PYTHON=.venv/bin/python node tests/viewer_browser.cjs
 PANDION_PYTHON=.venv/bin/python node tests/scene_browser.cjs
+PANDION_PYTHON=.venv/bin/python node tests/landscape_browser.cjs
 ```
 
 The browser check generates a deterministic five-replay fixture and covers the WebGL scene, live fire and aircraft state, height-datum invariance, camera zoom/reset/keyboard/orthographic/chase/orbit controls, layer and colour changes, the causal decision inspector, observation-only rendering, strict two-policy comparison with a synchronized camera, static cartography, playback, view navigation and deep links, the 390 px layout, and a forced WebGL-disabled fallback. It forces SwiftShader so it runs headless. These checks establish interface behavior, not physical or PPO performance; pixel comparisons are not cross-platform rendering guarantees.
@@ -277,13 +278,26 @@ python3 -m pandion.workspace --scenarios-dir runs/geographic-multi-ignition-fami
 
 `--scenario ID` (repeatable) replays exactly those held-out cases instead of the first ones.
 
+### Real surroundings
+
+By default the map is a cut-out of the scenario grid. `pandion.landscape` downloads the ground around one grid from the Spanish IGN (Spain only): the PNOA orthophoto at about 1.5 m and 5 m terrain for the grid plus 1 km on each side, and 6 m and 25 m versions for the surrounding 24 km. About 25 MB, kept outside Git:
+
+```sh
+python3 -m pandion.landscape runs/geographic-multi-ignition-family-d73-20261006/development/geographic-dev-emsr837_aoi07-06-mf00.json --output data/raw/ign-context-plasencia-20261222 --name plasencia --photo-note "The black ground in the north-east is an older burn already visible in it."
+python3 -m pandion.viewer REPLAY.json --landscape data/raw/ign-context-plasencia-20261222
+```
+
+If Python reports a certificate error on macOS, set `SSL_CERT_FILE=/etc/ssl/cert.pem`. Replays on exactly that grid are then drawn inside the real landscape, at true scale, with daylight, haze, trees, flames and smoke. This adds about 11 MB to the page per place. Check the flight dates printed by the command: a photograph taken after the fire already shows the burn.
+
+The landscape is for display only. The simulator keeps its 100 m cells and its own elevations, and the fire cannot leave the dashed **Simulated area**. The recorded cells decide where the fire is; the smooth outline, flames, smoke and trees are illustrative. For the four published Plasencia episodes the drawn outline covers within 3 % of the recorded area from 29 ha upwards, and about 1 ha more than recorded when the fire is 8 to 10 ha. **Exact cells** in **Layers** draws the simulated cells, and every figure on the page comes from them.
+
 ### Rebuilding the project page
 
 `site/` shows one held-out scenario of the D-85 policy, seed 43. Put `seed43.json`, `seed43.pt` and `seed43.pt.artifact.json` of `runs/geographic-vine-d85-20261117` in their own folder (`runs/folds-vine` below), then:
 
 ```sh
 python3 -m pandion.workspace --scenarios-dir runs/geographic-multi-ignition-family-d73-20261006 --folds-dir runs/folds-vine --output-dir runs/workspace-site --imagery-dir runs/geographic-imagery-s2-d73-px4-20261006 --display-imagery-dir runs/geographic-imagery-s2-d73-new-20261006 --scenario geographic-dev-emsr837_aoi07-06-mf00
-python3 site/extract_episode.py runs/workspace-site/index.html
+python3 site/extract_episode.py runs/workspace-site/index.html data/raw/ign-context-plasencia-20261222
 ```
 
 The run is inference only. It must give 166 ha for the policy, 279 ha for the downwind rule and 336 ha without aircraft.

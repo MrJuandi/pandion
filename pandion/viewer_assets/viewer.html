@@ -70,7 +70,8 @@
             <label><input type="checkbox" id="layer-flight" checked><i class="sw sw-track"></i>Aircraft and track</label>
             <label><input type="checkbox" id="layer-contours" checked><i class="sw sw-contour"></i>Contour lines</label>
             <label><input type="checkbox" id="layer-labels" checked><i class="sw sw-label"></i>Labels</label>
-            <label><input type="checkbox" id="layer-grid"><i class="sw sw-grid"></i>Cell grid</label>
+            <label><input type="checkbox" id="layer-grid"><i class="sw sw-grid"></i>Exact cells</label>
+            <label id="limit-option" hidden><input type="checkbox" id="layer-limit" checked><i class="sw sw-limit"></i>Simulated area</label>
             <label><input type="checkbox" id="layer-smoke" checked><i class="sw sw-smoke"></i>Smoke <em>illustrative</em></label>
           </div>
           <div id="terrain-color-key" class="color-key" hidden></div>
@@ -181,6 +182,6 @@
       </ul></div>
       <details class="technical-details"><summary>Technical details of sources, sets and footprints</summary><div id="technical-provenance"></div></details><p class="generated">View generated <span id="generated-at">__GENERATED_AT__</span> · Pandion Replay Viewer</p></section>
   </main>
-  <script>const REPLAYS = __REPLAYS__; const IMAGERY = __IMAGERY__;</script><script>__JS__</script>
+  <script>const REPLAYS = __REPLAYS__; const IMAGERY = __IMAGERY__; const LANDSCAPE = __LANDSCAPE__;</script><script>__JS__</script>
 </body>
 </html>

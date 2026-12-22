@@ -38,9 +38,9 @@ With an opt-in water model in which drops may also fall on burning cells and the
 - **Policies:** a PPO training pipeline and transparent references (downwind, containment and hold-aware rules).
 - **3D workspace:** an offline viewer to replay and compare episodes.
 
-![3D replay workspace over Sentinel-2 imagery](docs/assets/viewer-3d.jpg)
+![3D replay of a simulated fire on the real terrain near Plasencia](docs/assets/viewer-3d.jpg)
 
-*The bundled viewer at the start of the Plasencia episode above (learned policy).*
+*The bundled viewer 36 minutes into the Plasencia episode above (learned policy). Flames, smoke and the smooth fire outline are illustrative; the figures come from the simulated 100 m cells. Orthophoto and terrain: PNOA, MDT CC BY 4.0 scne.es © IGN España.*
 
 ## Quick start
 

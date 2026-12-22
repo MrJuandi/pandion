@@ -102,41 +102,75 @@ def attach_display_imagery(replays: Sequence[dict], imagery_dirs: Sequence[Path]
     return payloads
 
 
+def attach_landscapes(replays: Sequence[dict], landscape_dirs: Sequence[Path]) -> dict:
+    """Pair normalized replays with the real surroundings of their grid, for display only.
+
+    A replay receives a landscape only when a ``landscape.json`` manifest records exactly its
+    grid size, cell size, origin and CRS. Returns {landscape_id: payload} and sets
+    ``display_landscape_id``; nothing here reaches simulation, observations or controllers.
+    """
+    from .landscape import SCHEMA_VERSION, landscape_payload
+
+    sources: dict[tuple, tuple[Path, dict]] = {}
+    for directory in landscape_dirs:
+        manifest = json.loads((Path(directory) / "landscape.json").read_text(encoding="utf-8"))
+        if manifest.get("schema_version") != SCHEMA_VERSION:
+            raise ValueError(f"unsupported landscape manifest in {directory}")
+        g = manifest["grid"]
+        sources.setdefault(_grid_key(g["rows"], g["cols"], g["cell_size_m"], g["origin_utm_easting_m"], g["origin_utm_northing_m"],
+                                     manifest["crs"]), (Path(directory), manifest))
+    payloads: dict[str, dict] = {}
+    for replay in replays:
+        grid, origin = replay["grid"], replay.get("origin_m") or [0, 0]
+        match = sources.get(_grid_key(grid["rows"], grid["cols"], grid["cell_size_m"], origin[0], origin[1], replay.get("crs")))
+        if match is None:
+            continue
+        directory, manifest = match
+        landscape_id = f"{manifest['name']}:{manifest['sha256']['near_photo'][:12]}"
+        if landscape_id not in payloads:
+            payloads[landscape_id] = landscape_payload(directory, manifest)
+        replay["display_landscape_id"] = landscape_id
+    return payloads
+
+
 def build_viewer_html(replays: Sequence[dict], title: str = "Pandion Replay Viewer",
-                      imagery_dirs: Sequence[Path] | None = None, imagery: dict | None = None) -> str:
+                      imagery_dirs: Sequence[Path] | None = None, imagery: dict | None = None,
+                      landscape_dirs: Sequence[Path] | None = None) -> str:
     """Build a complete offline viewer. Replay inputs are normalized at the boundary.
 
     ``imagery`` passes display payloads already prepared by ``attach_display_imagery``
     (for example copied from a built viewer); replays select one by ``display_imagery_id``.
+    ``landscape_dirs`` adds real surroundings (``pandion.landscape``) to replays on the same grid.
     """
     if not replays:
         raise ValueError("at least one replay is required to generate viewer HTML")
     normalized = [normalize_replay(replay) for replay in replays]
     imagery = {**(imagery or {}), **(attach_display_imagery(normalized, imagery_dirs) if imagery_dirs else {})}
+    landscapes = attach_landscapes(normalized, landscape_dirs) if landscape_dirs else {}
     template = (_ASSETS / "viewer.html").read_text(encoding="utf-8")
     css = (_ASSETS / "viewer.css").read_text(encoding="utf-8")
     license_text = (_ASSETS / "vendor" / "THREE-LICENSE.txt").read_text(encoding="utf-8")
     js = "/*\n" + license_text + "\n*/\n" + "\n".join(
         (_ASSETS / name).read_text(encoding="utf-8") for name in
-        ("vendor/three-r128.min.js", "vendor/OrbitControls-r128.js", "scene3d.js", "fleet.js", "viewer.js")
+        ("vendor/three-r128.min.js", "vendor/OrbitControls-r128.js", "landscape.js", "scene3d.js", "fleet.js", "viewer.js")
     )
     generated_at = datetime.now(timezone.utc).isoformat()
     values = {"TITLE": html.escape(title, quote=True), "CSS": css,
-              "REPLAYS": _safe_json(normalized), "IMAGERY": _safe_json(imagery), "JS": js,
+              "REPLAYS": _safe_json(normalized), "IMAGERY": _safe_json(imagery), "LANDSCAPE": _safe_json(landscapes), "JS": js,
               "GENERATED_AT": html.escape(generated_at, quote=True)}
     # Replace template markers once; user labels can contain the same strings.
-    return re.sub(r"__(TITLE|CSS|REPLAYS|IMAGERY|GENERATED_AT|JS)__", lambda m: values[m[1]], template)
+    return re.sub(r"__(TITLE|CSS|REPLAYS|IMAGERY|LANDSCAPE|GENERATED_AT|JS)__", lambda m: values[m[1]], template)
 
 
 def write_viewer_html(replays: Sequence[dict], output_path: Path, title: str | None = None,
-                      imagery_dirs: Sequence[Path] | None = None) -> None:
+                      imagery_dirs: Sequence[Path] | None = None, landscape_dirs: Sequence[Path] | None = None) -> None:
     """Generate and write the standalone viewer HTML file."""
     if not replays:
         raise ValueError("at least one replay is required to generate viewer HTML")
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     page_title = title or ((replays[0].get("scenario_id") or "Pandion") + " · viewer")
-    output_path.write_text(build_viewer_html(replays, title=page_title, imagery_dirs=imagery_dirs), encoding="utf-8")
+    output_path.write_text(build_viewer_html(replays, title=page_title, imagery_dirs=imagery_dirs, landscape_dirs=landscape_dirs), encoding="utf-8")
 
 
 def main() -> None:
@@ -147,13 +181,16 @@ def main() -> None:
     parser.add_argument("--imagery", type=Path, action="append", default=None,
                         help="Sentinel-2 imagery directory (sources.json); repeatable. Replays whose grid, origin "
                              "and CRS match a manifest entry get it as a display-only base layer")
+    parser.add_argument("--landscape", type=Path, action="append", default=None,
+                        help="Directory written by pandion.landscape; repeatable. Replays on exactly that grid are drawn "
+                             "inside their real surroundings (adds about 10 MB per place)")
     args = parser.parse_args()
     replays = []
     for replay_path in args.replays:
         if not replay_path.exists():
             parser.error(f"replay file not found: {replay_path}")
         replays.append(json.loads(replay_path.read_text(encoding="utf-8")))
-    write_viewer_html(replays, args.output, title=args.title, imagery_dirs=args.imagery)
+    write_viewer_html(replays, args.output, title=args.title, imagery_dirs=args.imagery, landscape_dirs=args.landscape)
     print(f"Generated Pandion 3D viewer at: {args.output}")
 
 

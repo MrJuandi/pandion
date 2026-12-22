@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const Fire = window.PandionFire;
+  const Fire = window.PandionFire, Landscape = window.PandionLandscape;
   const STATIC = 'Mapping · no episode';
   // Labels written by earlier builds in Spanish. Old workspace files still carry them; map them to the English text.
   const LEGACY_LABELS = {
@@ -134,6 +134,8 @@
   // Initialisation and controls
   // ---------------------------------------------------------------------------
   function init() {
+    // Real surroundings are drawn at true scale and without contour lines unless asked for.
+    if (REPLAYS.some((r) => Landscape.info(r))) { ui.relief.value = '1'; $('layer-contours').checked = false; }
     for (const [id, group] of scenarios) {
       const option = document.createElement('option'); option.value = id; option.textContent = canonicalLabel(group[0].metadata?.name) || id; ui.scenario.append(option);
     }
@@ -144,7 +146,7 @@
     ui.play.addEventListener('click', togglePlay);
     $('btn-reset').addEventListener('click', () => { stop(); now = 0; updateTime(); });
     ui.speed.addEventListener('change', () => { speed = Number(ui.speed.value) || 30; });
-    for (const id of ['layer-front', 'layer-burn', 'layer-observations', 'layer-drops', 'layer-flight', 'layer-contours', 'layer-labels', 'layer-grid', 'layer-smoke', 'state-select', 'terrain-style']) $(id).addEventListener('change', updateTime);
+    for (const id of ['layer-front', 'layer-burn', 'layer-observations', 'layer-drops', 'layer-flight', 'layer-contours', 'layer-labels', 'layer-grid', 'layer-limit', 'layer-smoke', 'state-select', 'terrain-style']) $(id).addEventListener('change', updateTime);
     ui.relief.addEventListener('change', refresh);
     $('details-toggle').addEventListener('click', () => setDetails($('details').hidden));
     $('help-toggle').addEventListener('click', () => setHelp($('camera-hint').hidden));
@@ -253,7 +255,9 @@
       renderer.setCameraMode?.(camMode === 'chase' || camMode === 'front' ? '3d' : camMode);
       views.push(view);
     }
+    const frame = fireFrame();
     views.forEach((view, index) => {
+      view.renderer.frameBounds = frame;
       if (many && !view.title) {
         view.title = document.createElement('button'); view.title.type = 'button'; view.title.className = 'map-panel-title';
         view.title.addEventListener('click', () => {
@@ -274,6 +278,17 @@
       view.renderer.setReplay(group[index], Number(ui.relief.value) || 1);
     });
     updateRendererStatus();
+  }
+  /** Ground covered by the fire in any episode of this scenario, so every policy starts from the same view. */
+  function fireFrame() {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, size = 1;
+    for (const r of currentGroup()) {
+      size = r.grid.cell_size_m;
+      r.arrival_time_s?.forEach((line, row) => line.forEach((a, col) => {
+        if (finite(a) && a <= (Number(r.horizon_s) || Infinity)) { x0 = Math.min(x0, col); x1 = Math.max(x1, col + 1); y0 = Math.min(y0, row); y1 = Math.max(y1, row + 1); }
+      }));
+    }
+    return x1 > x0 ? {x: (x0 + x1) / 2 * size, y: (y0 + y1) / 2 * size, radius: Math.hypot(x1 - x0, y1 - y0) / 2 * size} : null;
   }
   function updateRendererStatus() {
     const fallback = rendererFailed;
@@ -346,13 +361,14 @@
       el.classList.toggle('current', !!selected);
       if (selected) el.setAttribute('aria-current', 'step'); else el.removeAttribute('aria-current');
     });
-    const style = ui.style.value, key = $('terrain-color-key'), f = facts(r), img = Fire.imageryFor(r);
+    const style = ui.style.value, key = $('terrain-color-key'), f = facts(r), img = Fire.imageryFor(r), land = rendererFailed ? null : Landscape.info(r);
     key.hidden = style === 'fuel'; key.dataset.style = style;
     key.textContent = style === 'elevation' ? `Elevation: ${fmt(f.minElev, 0)}–${fmt(f.maxElev, 0)} m · footprint hidden`
+      : style === 'imagery' && land ? `Aerial photograph flown ${land.photo_dates.join(' and ') || 'on an unrecorded date'}, before the fire.${land.photo_note ? ` ${land.photo_note}` : ''} Smooth fire outline, flames and smoke are illustrative; tick “Exact cells” for the simulated ones.`
       : style === 'imagery' ? `Pre-fire Sentinel-2 L2A · ${(img?.primary_datetime_utc || '').slice(0, 10) || 'date not recorded'}${img?.scenes_used > 1 ? ` · composite of ${img.scenes_used} scenes` : ''} · display only`
       : 'Slope: 0–45° · footprint hidden';
     const attribution = $('map-attribution');
-    attribution.hidden = !(style === 'imagery' && img); attribution.textContent = img ? `${img.attribution || 'Copernicus Sentinel data'} · ${img.collection || 'Sentinel-2'}` : '';
+    attribution.hidden = !(land || (style === 'imagery' && img)); attribution.textContent = land ? land.attribution : img ? `${img.attribution || 'Copernicus Sentinel data'} · ${img.collection || 'Sentinel-2'}` : '';
     if (style !== 'fuel' && f.minElev === null) { ui.style.value = 'fuel'; key.hidden = true; }
     if (!document.querySelector('.workspace').hidden) {
       for (const v of views) pushState(v);
@@ -364,7 +380,7 @@
     const t = episodeTime(r), f = facts(r), fire = Fire.fireState(r, t);
     const obs = latestObservation(r, t);
     const layers = {front: checked('layer-front'), burn: checked('layer-burn'), reports: checked('layer-observations'), drops: checked('layer-drops'),
-      track: checked('layer-flight'), contours: checked('layer-contours'), labels: checked('layer-labels'), grid: checked('layer-grid'), smoke: checked('layer-smoke')};
+      track: checked('layer-flight'), contours: checked('layer-contours'), labels: checked('layer-labels'), grid: checked('layer-grid'), limit: checked('layer-limit'), smoke: checked('layer-smoke')};
     view.renderer.setState({now: t, mode: isStatic(r) ? 'historical' : ui.state.value, style: ui.style.value, layers,
       reports: obs?.fire_reports || [], reportsTime: latestDecision(r, t)?.time_s, drops: f.drops.filter((d) => d.time_s <= t), allDrops: f.drops,
       fleet: fleetAt(r, t), aircraft: aircraftAt(r, t), trail: trailAt(r, t), refills: f.refills, waterLabel: f.waterLabel, wind: windAt(r, t)}, fire);
@@ -528,8 +544,11 @@
     }
   }
   function updateImageryOption(r) {
-    const option = ui.style.querySelector('[value=imagery]'), available = displayGroup().every((x) => !!Fire.imageryFor(x));
+    const option = ui.style.querySelector('[value=imagery]'), available = displayGroup().every((x) => !!Fire.imageryFor(x) || (!rendererFailed && !!Landscape.info(x)));
     option.hidden = option.disabled = !available;
+    const land = !rendererFailed && !!Landscape.info(r);
+    option.textContent = land ? 'Aerial photograph' : 'Sentinel-2 imagery'; $('limit-option').hidden = !land;
+    ui.stage.classList.toggle('open-air', land);
     if (!available && ui.style.value === 'imagery') ui.style.value = 'fuel';
   }
   function updateFleetSelector(r) {

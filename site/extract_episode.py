@@ -1,12 +1,13 @@
 """Extract the landing-page episode from a built workspace viewer (index.html).
 
-Usage: python3 site/extract_episode.py runs/workspace-site/index.html
+Usage: python3 site/extract_episode.py runs/workspace-site/index.html [LANDSCAPE_DIR]
 
 Writes site/data/episode.js (replays of one scenario under three controllers plus a
 per-scenario summary of the whole workspace), site/data/basemap.png (the pre-fire
 Sentinel-2 display image already embedded in the viewer) and site/viewer.html (the
 offline 3D viewer with every controller recorded for that scenario). Values are copied,
-not recomputed, so the pages show exactly what the simulator recorded.
+not recomputed, so the pages show exactly what the simulator recorded. LANDSCAPE_DIR (see
+``pandion.landscape``) draws the episode inside its real surroundings.
 """
 from __future__ import annotations
 
@@ -25,9 +26,9 @@ POLICIES = {"PPO geográfico": "learned", "Geographic PPO": "learned", "heuristi
 OUT = Path(__file__).with_name("data")
 
 
-def main(viewer: Path) -> None:
+def main(viewer: Path, landscape: Path | None = None) -> None:
     text = viewer.read_text(encoding="utf-8")
-    match = re.search(r"const REPLAYS = (.*?); const IMAGERY = (.*?);</script>", text, re.S)
+    match = re.search(r"const REPLAYS = (.*?); const IMAGERY = (.*?);(?: const LANDSCAPE = .*?;)?</script>", text, re.S)
     replays, imagery = json.loads(match.group(1)), json.loads(match.group(2))
     replays = [r for r in replays if r.get("outcomes")]  # static maps carry no episode
     if not any(r["scenario_id"] == SCENARIO for r in replays):
@@ -72,9 +73,10 @@ def main(viewer: Path) -> None:
     (OUT / "basemap.png").write_bytes(base64.b64decode(png))
     scenario_runs = strip_local_paths([r for r in replays if r["scenario_id"] == SCENARIO])
     page = build_viewer_html(scenario_runs, title=f"{base['metadata']['name']} · Pandion viewer",
-                             imagery={base["display_imagery_id"]: image})
+                             imagery={base["display_imagery_id"]: image},
+                             landscape_dirs=[landscape] if landscape else None)
     OUT.parent.joinpath("viewer.html").write_text(page, encoding="utf-8")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(*map(Path, sys.argv[1:3]))

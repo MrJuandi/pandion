@@ -293,31 +293,55 @@
   }
   /** Stylised amphibious tanker (CL-415 reference), nose along +X, unit length. */
   function buildAmphibian() {
-    const group = new T.Group(), yellow = std(0xf2c12e), red = std(0xd83a34), white = std(0xe9edf0), dark = std(0x1d2733, {roughness: 0.3}), grey = std(0x8d97a3);
-    const hull = part(new T.CylinderGeometry(0.062, 0.05, 0.86, 18), yellow); hull.rotation.z = Math.PI / 2; group.add(hull);
-    const nose = part(new T.SphereGeometry(0.062, 18, 12), yellow, 0.43, 0, 0); nose.scale.set(1.5, 1, 1); group.add(nose);
-    const keel = part(new T.BoxGeometry(0.78, 0.045, 0.085), white, 0.02, -0.048, 0); group.add(keel);
-    group.add(part(new T.BoxGeometry(0.84, 0.014, 0.128), red, 0, 0.004, 0));
-    group.add(part(new T.BoxGeometry(0.1, 0.03, 0.085), dark, 0.4, 0.045, 0));
-    group.add(part(new T.BoxGeometry(0.17, 0.022, 1.06), yellow, 0.06, 0.082, 0));
+    const paint = (hex, extra) => { const m = std(hex, {roughness: 0.42, metalness: 0.05, ...extra}); m.color.convertSRGBToLinear(); return m; };
+    const group = new T.Group(), yellow = paint(0xf4b81c), red = paint(0xc9281f), dark = paint(0x18222d, {roughness: 0.2, metalness: 0.4}), grey = paint(0x69737d);
+    // Lofted body: [x, half width, top, bottom]; the lower half narrows to a keel like a flying boat.
+    const loft = (sections, material, sides = 20) => {
+      const positions = [], index = [];
+      for (const [x, w, top, bottom] of sections) for (let i = 0; i < sides; i++) {
+        const a = i / sides * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), keel = s < 0 ? 1 - 0.45 * s * s : 1;
+        positions.push(x, (top + bottom) / 2 + s * (top - bottom) / 2, Math.sign(c) * Math.pow(Math.abs(c), 0.8) * w * keel);
+      }
+      for (let k = 0; k < sections.length - 1; k++) for (let i = 0; i < sides; i++) {
+        const a = k * sides + i, b = k * sides + (i + 1) % sides; index.push(a, b, a + sides, b, b + sides, a + sides);
+      }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(positions, 3)); g.setIndex(index); g.computeVertexNormals();
+      const m = part(g, material); material.side = T.DoubleSide; return m;
+    };
+    /** Tapered wing or tail surface; root and tip are [leading x, trailing x], spanning +/- span along z (or up when vertical). */
+    const surface = (root, tip, span, thickness, material, vertical = false) => {
+      const shape = new T.Shape();
+      if (vertical) { shape.moveTo(root[0], 0); shape.lineTo(tip[0], span); shape.lineTo(tip[1], span); shape.lineTo(root[1], 0); }
+      else { shape.moveTo(root[0], 0); shape.lineTo(tip[0], span); shape.lineTo(tip[1], span); shape.lineTo(root[1], 0); shape.lineTo(tip[1], -span); shape.lineTo(tip[0], -span); }
+      const g = new T.ExtrudeGeometry(shape, {depth: thickness, bevelEnabled: true, bevelThickness: thickness * 0.3, bevelSize: thickness * 0.4, bevelSegments: 2});
+      g.translate(0, 0, -thickness / 2); if (!vertical) g.rotateX(Math.PI / 2);
+      return part(g, material);
+    };
+    group.add(loft([[0.5, 0.004, 0.006, -0.006], [0.475, 0.026, 0.024, -0.03], [0.42, 0.045, 0.044, -0.055], [0.33, 0.056, 0.066, -0.068], [0.12, 0.058, 0.07, -0.074],
+      [0, 0.057, 0.07, -0.072], [-0.03, 0.055, 0.07, -0.05], [-0.2, 0.044, 0.066, -0.026], [-0.36, 0.027, 0.062, 0.006], [-0.49, 0.009, 0.056, 0.03], [-0.5, 0.002, 0.048, 0.04]], yellow));
+    group.add(loft([[0.405, 0.012, 0.052, 0.03], [0.375, 0.036, 0.076, 0.035], [0.31, 0.04, 0.086, 0.04], [0.27, 0.03, 0.078, 0.04]], dark));                      // cockpit glazing
+    group.add(loft([[0.33, 0.0575, -0.012, -0.03], [0.12, 0.0595, -0.012, -0.03], [-0.2, 0.0465, 0.008, -0.006], [-0.36, 0.029, 0.034, 0.024]], red));   // cheat line
+    group.add(loft([[0.2, 0.02, 0.09, 0.05], [0.12, 0.034, 0.104, 0.05], [0, 0.034, 0.1, 0.05], [-0.08, 0.012, 0.08, 0.05]], yellow));
+    const wing = surface([0.15, -0.02], [0.13, -0.015], 0.66, 0.018, yellow); wing.position.y = 0.106; group.add(wing);
     for (const s of [-1, 1]) {
-      group.add(part(new T.BoxGeometry(0.17, 0.024, 0.07), red, 0.06, 0.083, s * 0.5));
-      const nacelle = part(new T.CylinderGeometry(0.034, 0.03, 0.24, 14), grey, 0.14, 0.085, s * 0.19); nacelle.rotation.z = Math.PI / 2; group.add(nacelle);
-      group.add(part(new T.BoxGeometry(0.03, 0.09, 0.012), grey, 0.04, 0.03, s * 0.44));
-      const float = part(new T.CylinderGeometry(0.018, 0.012, 0.13, 10), white, 0.05, -0.02, s * 0.44); float.rotation.z = Math.PI / 2; group.add(float);
+      const tip = part(new T.BoxGeometry(0.155, 0.026, 0.075), red, 0.057, 0.106, s * 0.635); group.add(tip);
+      const nacelle = loft([[0.245, 0.018, 0.02, -0.022], [0.2, 0.032, 0.03, -0.036], [0.08, 0.03, 0.03, -0.034], [-0.05, 0.008, 0.012, -0.008]], yellow, 14); nacelle.position.set(0, 0.112, s * 0.2); group.add(nacelle);
+      const exhaust = part(new T.CylinderGeometry(0.008, 0.008, 0.06, 8), grey, 0.12, 0.128, s * 0.232); exhaust.rotation.z = Math.PI / 2; group.add(exhaust);
+      const strut = part(new T.BoxGeometry(0.05, 0.085, 0.008), grey, 0.05, 0.06, s * 0.52); group.add(strut);
+      const float = loft([[0.12, 0.002, 0.004, -0.004], [0.08, 0.015, 0.012, -0.016], [0, 0.015, 0.012, -0.014], [-0.05, 0.003, 0.008, 0]], yellow, 10); float.position.set(0.02, 0.012, s * 0.52); group.add(float);
     }
-    group.add(part(new T.BoxGeometry(0.15, 0.2, 0.016), yellow, -0.4, 0.12, 0));
-    group.add(part(new T.BoxGeometry(0.15, 0.04, 0.018), red, -0.41, 0.2, 0));
-    group.add(part(new T.BoxGeometry(0.1, 0.012, 0.36), yellow, -0.43, 0.22, 0));
+    const fin = surface([-0.33, -0.485], [-0.43, -0.52], 0.19, 0.012, yellow, true); fin.position.y = 0.05; group.add(fin);
+    const rudder = part(new T.BoxGeometry(0.035, 0.13, 0.015), red, -0.497, 0.155, 0); rudder.rotation.z = 0.16; group.add(rudder);
+    const tail = surface([-0.39, -0.5], [-0.42, -0.5], 0.2, 0.01, yellow); tail.position.y = 0.15; group.add(tail);
     const rotors = [];
     for (const s of [-1, 1]) {
-      const rotor = new T.Group(); rotor.position.set(0.265, 0.085, s * 0.19);
-      const spinner = part(new T.ConeGeometry(0.02, 0.05, 12), dark); spinner.rotation.z = -Math.PI / 2; rotor.add(spinner);
+      const rotor = new T.Group(); rotor.position.set(0.25, 0.111, s * 0.2);
+      const spinner = part(new T.ConeGeometry(0.014, 0.04, 14), dark, 0.018, 0, 0); spinner.rotation.z = -Math.PI / 2; rotor.add(spinner);
       for (let b = 0; b < 4; b++) {
         const arm = new T.Group(); arm.rotation.x = b * Math.PI / 2;
-        arm.add(part(new T.BoxGeometry(0.006, 0.13, 0.018), dark, 0, 0.07, 0)); rotor.add(arm);
+        arm.add(part(new T.BoxGeometry(0.004, 0.09, 0.011), dark, 0, 0.05, 0)); rotor.add(arm);
       }
-      const disc = new T.Mesh(new T.CircleGeometry(0.135, 28), new T.MeshBasicMaterial({color: 0xe8eef5, transparent: true, opacity: 0.16, side: T.DoubleSide, depthWrite: false}));
+      const disc = new T.Mesh(new T.CircleGeometry(0.098, 32), new T.MeshBasicMaterial({color: 0xe8eef5, transparent: true, opacity: 0.13, side: T.DoubleSide, depthWrite: false}));
       disc.rotation.y = Math.PI / 2; rotor.add(disc);
       group.add(rotor); rotors.push(rotor);
     }
@@ -425,11 +449,12 @@
       this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
 
       const scene = this.scene = new T.Scene();
-      scene.background = skyTexture(); scene.fog = new T.Fog(0x0a111a, 1e4, 4e4);
+      this.studioSky = scene.background = skyTexture(); this.studioFog = scene.fog = new T.Fog(0x0a111a, 1e4, 4e4);
+      this.openAirFog = new T.Fog(0xb3b9bb, 4e3, 4e4);
       this.persp = new T.PerspectiveCamera(40, 1, 1, 1e6);
       this.ortho = new T.OrthographicCamera(-1, 1, 1, -1, 1, 1e6);
       this.camera = this.persp;
-      scene.add(new T.HemisphereLight(0xc4d4ec, 0x1c1a15, 0.55));
+      this.skyLight = new T.HemisphereLight(0xc4d4ec, 0x1c1a15, 0.55); scene.add(this.skyLight);
       scene.add(new T.AmbientLight(0xffffff, 0.05));
       this.sun = new T.DirectionalLight(0xffe9cf, 1.85);
       this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 1.5;
@@ -504,6 +529,8 @@
     // ---- terrain -------------------------------------------------------------
     setReplay(r, exaggeration) {
       if (this.r === r && this.exaggeration === exaggeration) return;
+      const land = this.landscapeOf(r);
+      if (land) { this.setLandscapeReplay(r, exaggeration, land); return; }
       const previousKey = this.terrainKey, previousEx = this.lastExaggeration, previousTerrain = this.terrain;
       this.r = r; this.exaggeration = exaggeration; this.replayGen++;
       this.painter = r.__painter || (r.__painter = new TexturePainter(r));
@@ -514,6 +541,7 @@
         terrain = this.buildTerrain(r, exaggeration); this.terrainCache.set(key, terrain);
       }
       if (this.terrain !== terrain) { if (this.terrain) this.terrainGroup.remove(this.terrain.group); this.terrainGroup.add(terrain.group); this.terrain = terrain; }
+      this.setOpenAir(false);
       this.colorTexture?.dispose(); this.glowTexture?.dispose();
       this.colorTexture = new T.CanvasTexture(this.painter.color); this.glowTexture = new T.CanvasTexture(this.painter.glow);
       for (const t of [this.colorTexture, this.glowTexture]) { t.encoding = T.sRGBEncoding; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy()); }
@@ -547,6 +575,54 @@
       this.lastExaggeration = exaggeration;
       this.renderer.shadowMap.needsUpdate = true;
       this.state = null;
+    }
+
+    // ---- real surroundings ---------------------------------------------------
+    /** Landscape for this grid, built once per scene; null when the page embeds none. */
+    landscapeOf(r) {
+      const info = window.PandionLandscape?.info(r); if (!info) return null;
+      this.landscapes ??= new Map();
+      if (!this.landscapes.has(info.id)) this.landscapes.set(info.id, new window.PandionLandscape.Landscape(r, info, this.renderer));
+      return this.landscapes.get(info.id);
+    }
+    setLandscapeReplay(r, exaggeration, land) {
+      const key = `landscape:${land.info.id}`, sameGround = this.terrainKey === key, before = land.exaggeration;
+      this.r = r; this.exaggeration = exaggeration; this.replayGen++;
+      this.painter = r.__painter || (r.__painter = new TexturePainter(r)); this.painter.key = '';
+      this.colorTexture?.dispose(); this.glowTexture?.dispose();
+      this.colorTexture = new T.CanvasTexture(this.painter.color); this.glowTexture = new T.CanvasTexture(this.painter.glow);
+      if (this.terrain !== land) { if (this.terrain) this.terrainGroup.remove(this.terrain.group); this.terrainGroup.add(land.group); this.terrain = land; }
+      land.setExaggeration(exaggeration); this.setOpenAir(true);
+      const {W, H, extent, relief} = land;
+      Object.assign(this, {W, H, extent, relief, baseY: 0, symbol: clamp(extent * 0.017, 20, 200)});
+      const sun = window.PandionLandscape.SUN;
+      this.sun.position.copy(sun).multiplyScalar(extent * 2.5);
+      Object.assign(this.sun.shadow.camera, {left: -extent * 0.85, right: extent * 0.85, top: extent * 0.85, bottom: -extent * 0.85, near: 1, far: extent * 5});
+      this.sun.shadow.camera.updateProjectionMatrix();
+      for (const cam of [this.persp, this.ortho]) { cam.near = 4; cam.far = extent * 40; cam.updateProjectionMatrix(); }
+      this.controls.minDistance = 80; this.controls.maxDistance = extent * 1.9;
+      this.updateOrthoFrustum();
+      this.terrainKey = key;
+      if (!sameGround) this.resetCamera(true);
+      else if (before !== exaggeration && this.camera !== this.ortho) {
+        const lift = this.controls.target.y * (exaggeration / before - 1);
+        this.camera.position.y += lift; this.controls.target.y += lift;
+        if (this.transition) { this.transition.position.y += lift; this.transition.target.y += lift; }
+        this.controls.update();
+      }
+      this.lastExaggeration = exaggeration; this.renderer.shadowMap.needsUpdate = true; this.state = null;
+    }
+    /** Daylight for a landscape, or the dark table used for a cut-out terrain model. */
+    setOpenAir(on) {
+      if (this.openAir === on) return;
+      this.openAir = on;
+      this.scene.background = on ? this.openAirFog.color : this.studioSky; this.scene.fog = on ? this.openAirFog : this.studioFog;
+      this.sun.color.set(on ? 0xffe2ba : 0xffe9cf); this.sun.intensity = on ? 2.35 : 1.85;
+      this.sun.shadow.normalBias = on ? 6 : 1.5;
+      this.skyLight.color.set(on ? 0xb9cce6 : 0xc4d4ec); this.skyLight.groundColor.set(on ? 0x6b6354 : 0x1c1a15); this.skyLight.intensity = on ? 0.6 : 0.55;
+      this.smoke.material.uniforms.uOpacity.value = 0.11;
+      // The ground is static: its shadow is drawn once instead of every frame.
+      this.renderer.shadowMap.autoUpdate = !on; this.renderer.shadowMap.needsUpdate = true;
     }
 
     buildTerrain(r, exaggeration) {
@@ -647,7 +723,7 @@
     }
 
     /** Display-surface height (world y) at local metres; null outside the modelled grid. */
-    heightAt(x, y) { return heightIn(this.terrain, x, y); }
+    heightAt(x, y) { return this.terrain?.isLandscape ? this.terrain.heightAt(x, y) : heightIn(this.terrain, x, y); }
     world(x, y, lift = 0) {
       const g = this.heightAt(x, y);
       return new T.Vector3(x - this.W / 2, (g ?? this.baseY) + lift, this.H / 2 - y);
@@ -657,17 +733,19 @@
     setState(state, fire) {
       if (!this.r) return;
       this.state = state; this.fire = fire;
-      if (this.painter.paint(state, fire)) { this.colorTexture.needsUpdate = true; this.glowTexture.needsUpdate = true; }
+      const land = this.terrain.isLandscape ? this.terrain : null;
+      if (!(land && state.style === 'imagery') && this.painter.paint(state, fire)) { this.colorTexture.needsUpdate = true; this.glowTexture.needsUpdate = true; }
+      land?.setState(this.r, state, fire, this.colorTexture);
       const L = state.layers;
       this.terrain.contours.visible = L.contours;
       const frontOn = L.front && (state.style === 'fuel' || state.style === 'imagery') && state.mode !== 'observation' && fire.front.length > 0;
-      if (frontOn && fire.frontCentroid) {
+      if (frontOn && fire.frontCentroid && !land) {
         const c = this.world(...fire.frontCentroid, this.extent * 0.05);
         this.fireLight.position.copy(c); this.fireLight.distance = this.extent * 0.7;
         this.fireLight.userData.base = clamp(fire.front.length / 25, 0.5, 2.6) * (state.mode === 'historical' ? 0.4 : 1);
       } else this.fireLight.userData.base = 0;
       // Smoke sources: the most recently reached front cells (illustrative layer).
-      this.smokeSources = frontOn && L.smoke && state.mode !== 'historical'
+      this.smokeSources = !land && frontOn && L.smoke && state.mode !== 'historical'
         ? fire.front.slice().sort((a, b) => a.age - b.age).slice(0, 80).map(f => this.world((f.col + 0.5) * this.r.grid.cell_size_m, (f.row + 0.5) * this.r.grid.cell_size_m))
         : [];
       this.wind = state.wind;
@@ -714,11 +792,12 @@
       const pos = visual.trail.geometry.attributes.position, gpos = visual.groundTrack.geometry.attributes.position;
       const col = visual.trail.geometry.attributes.color;
       const n = Math.min(this.trailMax, trail.length);
+      visual.trail.material.opacity = this.openAir ? 0.4 : 0.95;
       for (let i = 0; i < n; i++) {
         const [x, y] = trail[trail.length - n + i], g = this.heightAt(x, y) ?? this.baseY;
         pos.setXYZ(i, x - this.W / 2, g + agl, this.H / 2 - y); gpos.setXYZ(i, x - this.W / 2, g + S * 0.04, this.H / 2 - y);
         // Brightness ramp over the last part of the track; earlier legs stay as a faint trace.
-        const recent = n > 1 ? i / (n - 1) : 1, k = 0.1 + 0.9 * Math.pow(clamp((recent - 0.55) / 0.45, 0, 1), 1.6);
+        const recent = n > 1 ? i / (n - 1) : 1, floor = this.openAir ? 0.6 : 0.1, k = floor + (1 - floor) * Math.pow(clamp((recent - 0.55) / 0.45, 0, 1), 1.6);
         col.setXYZ(i, k, k, k);
       }
       // The projected ground track only follows the recent leg.
@@ -743,7 +822,7 @@
       const visible = drops.filter(d => d.time_s <= state.now);
       const key = [this.replayGen, this.terrainKey, this.exaggeration, Boolean(state.layers.drops), visible.length, drops.length].join('|');
       if (key !== this.dropKey) {
-        this.dropKey = key; this.dropGroup.clear();
+        this.dropKey = key; this.dropGroup.clear(); this.dropGroup.visible = !this.openAir;   // a landscape shows the wetted ground instead
         for (const d of visible) {
           if (!Array.isArray(d.position_m)) continue;
           const g = this.world(d.position_m[0], d.position_m[1], this.symbol * 0.06);
@@ -797,7 +876,7 @@
         const target = c ? this.world(c[0], c[1]) : new T.Vector3(0, this.relief * 0.3, 0);
         const dir = this.persp.position.clone().sub(this.controls.target).normalize();
         if (dir.y < 0.35) { dir.y = 0.55; dir.normalize(); }
-        const position = target.clone().addScaledVector(dir, this.extent * 0.5);
+        const position = target.clone().addScaledVector(dir, this.extent * (this.terrain?.isLandscape ? 0.34 : 0.5));
         if (this.reducedMotion) { this.camera.position.copy(position); this.controls.target.copy(target); this.transition = null; this.controls.update(); }
         else this.transition = {position, target};
       }
@@ -828,6 +907,14 @@
       if (this.camera === this.ortho) {
         target = new T.Vector3(0, 0, 0); position = new T.Vector3(0, this.extent * 3, 0.001);
         this.ortho.zoom = 1; this.ortho.updateProjectionMatrix();
+      } else if (this.terrain?.isLandscape) {
+        // Low oblique view framed on the ground this fire covers in the compared episodes.
+        const f = this.frameBounds || {x: this.W / 2, y: this.H / 2, radius: this.extent * 0.4}, aspect = this.size ? this.size[0] / this.size[1] : 1.5;
+        const dist = clamp(f.radius * 2.15, this.extent * 0.35, this.extent * 1.1) * Math.max(1, 1.25 / aspect), polar = 75 * Math.PI / 180, az = -38 * Math.PI / 180;
+        target = this.world(f.x, f.y);
+        position = target.clone().add(new T.Vector3(Math.sin(az) * Math.sin(polar) * dist, Math.cos(polar) * dist, Math.cos(az) * Math.sin(polar) * dist));
+        const ground = this.heightAt(position.x + this.W / 2, this.H / 2 - position.z);
+        if (ground !== null) position.y = Math.max(position.y, ground + 120);
       } else {
         const aspect = this.size ? this.size[0] / this.size[1] : 1.5;
         const dist = this.extent * 1.85 * Math.max(1, 1.1 / aspect) + this.relief * 0.5;
@@ -882,7 +969,8 @@
       const box = this.canvas.getBoundingClientRect();
       const ndc = new T.Vector2((clientX - box.left) / box.width * 2 - 1, -(clientY - box.top) / box.height * 2 + 1);
       this.raycaster.setFromCamera(ndc, this.camera);
-      const hit = this.raycaster.intersectObject(this.terrain.mesh)[0];
+      const land = this.terrain.isLandscape ? this.terrain.pick(this.raycaster.ray, this.extent * 5) : null;
+      const hit = this.terrain.isLandscape ? land && {point: land} : this.raycaster.intersectObject(this.terrain.mesh)[0];
       if (!hit) return null;
       const x = hit.point.x + this.W / 2, y = this.H / 2 - hit.point.z, size = this.r.grid.cell_size_m;
       const row = Math.floor(y / size), col = Math.floor(x / size);
@@ -917,7 +1005,7 @@
         } else {
           const yaw = this.aircraft.rotation.y, back = new T.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
           const side = new T.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-          position = this.aircraft.position.clone().addScaledVector(back, S * 3).addScaledVector(side, S * 1.2).add(new T.Vector3(0, S * 1.1, 0));
+          position = this.aircraft.position.clone().addScaledVector(back, S * (this.openAir ? 4.4 : 3)).addScaledVector(side, S * 1.2).add(new T.Vector3(0, S * 1.3, 0));
           target = this.aircraft.position.clone().addScaledVector(back, -S * 1.5);
         }
         if (reduced) { this.camera.position.copy(position); this.controls.target.copy(target); }
@@ -931,9 +1019,13 @@
         this.onCameraChange?.(this);
       }
       this.controls.update();
+      if (this.camera === this.ortho) {   // straight down, north up, whatever view came before
+        this.camera.position.set(this.controls.target.x, this.camera.position.y, this.controls.target.z); this.camera.rotation.set(-Math.PI / 2, 0, 0);
+      }
+      if (this.terrain?.isLandscape) this.keepAboveGround();
       if (!reduced) for (const visual of this.aircraftVisuals.values()) for (const rotor of visual.aircraft.userData.rotors) rotor.rotation.x += 0.9;
       const flicker = reduced ? 1 : 0.92 + 0.08 * Math.sin(wall * 0.011) + 0.05 * Math.sin(wall * 0.027 + 1.3);
-      if (this.terrain) this.terrain.mesh.material.emissiveIntensity = flicker * 0.95;
+      if (this.terrain && !this.terrain.isLandscape) this.terrain.mesh.material.emissiveIntensity = flicker * 0.95;
       this.fireLight.intensity = (this.fireLight.userData.base || 0) * flicker;
       const ortho = this.camera === this.ortho;
       const pxPerUnit = ortho ? this.size[1] / ((this.ortho.top - this.ortho.bottom) / this.ortho.zoom) : this.size[1] / (2 * Math.tan(this.persp.fov * Math.PI / 360));
@@ -946,8 +1038,17 @@
         sprite.scale.set(h * (sprite.userData.aspect || 3.7), h, 1);
       }
       this.camera.updateMatrixWorld();
+      if (this.terrain?.isLandscape) this.terrain.frame(reduced ? 0 : wall, this.camera, ortho);
       this.declutterLabels();
       this.renderer.render(this.scene, this.camera);
+    }
+    /** Keep the view inside the real terrain: not under the ground and not out over its edge. */
+    keepAboveGround() {
+      const t = this.controls.target, reach = this.extent * 1.4, away = Math.hypot(t.x, t.z);
+      if (away > reach && this.mode !== 'chase') { const k = reach / away - 1, dx = t.x * k, dz = t.z * k; t.x += dx; t.z += dz; this.camera.position.x += dx; this.camera.position.z += dz; }
+      if (this.camera === this.ortho) return;
+      const c = this.camera.position, ground = this.heightAt(c.x + this.W / 2, this.H / 2 - c.z);
+      if (ground !== null && c.y < ground + 25) { c.y = ground + 25; this.camera.lookAt(t); }
     }
     animateSmoke(wall) {
       const n = this.smokeSources.length, geo = this.smoke.geometry;
@@ -993,11 +1094,13 @@
       this.motionQuery?.removeEventListener('change', this._onMotionChange);
       disposeObject(this.markerGroup); this.markerGroup.clear();
       this.dropGroup.clear(); this.dropGeometry.dispose(); this.dropMaterial.dispose();
-      this.colorTexture?.dispose(); this.glowTexture?.dispose(); this.scene.background?.dispose?.(); this.sun.shadow?.dispose?.();
+      this.colorTexture?.dispose(); this.glowTexture?.dispose(); this.sun.shadow?.dispose?.();
       for (const v of this.aircraftVisuals.values()) for (const o of [v.aircraft, v.label.sprite, v.leader, v.nadir, v.trail, v.groundTrack]) disposeObject(o);
       for (const p of [this.water, this.smoke]) disposeObject(p);
       for (const t of this.terrainCache.values()) disposeObject(t.group);
       this.terrainCache.clear();
+      for (const land of this.landscapes?.values() || []) land.dispose();
+      this.studioSky.dispose();
       this.renderer.dispose(); this.renderer.forceContextLoss?.(); this.canvas.remove();
     }
   }
