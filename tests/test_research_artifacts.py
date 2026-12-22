@@ -131,6 +131,15 @@ class PolicyArtifactTests(unittest.TestCase):
                 self.assertEqual(replay["outcomes"], replay_out[0]["outcomes"])
                 self.assertEqual(replay["decisions"], replay_out[0]["decisions"])
                 self.assertEqual(len(replay["aircraft_initial_state"]), fleet)
+                # The viewer explains the policy from what it was told: every decision keeps its observation.
+                for decision in replay["decisions"]:
+                    self.assertEqual(decision["observation"]["time_s"], decision["decision_time_s"])
+                    self.assertIn("cells", decision["observation"]["fire"])
+                unrecorded = GeographicTrainingEnv(parent)
+                unrecorded.reset()
+                while not unrecorded._terminated:
+                    unrecorded.step({"type": "HOLD"})
+                self.assertTrue(all("observation" not in d for d in unrecorded.replay["decisions"]))
 
     def test_eval_records_and_reloads_effective_action_and_input_configuration(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -262,6 +271,12 @@ class FoldWorkspaceTests(unittest.TestCase):
             self.assertEqual([t["checkpoint_name"] for t in manifest["training_runs"]], ["EMSR578.pt", "EMSR583.pt"])
             replays = [json.loads(p.read_text()) for p in (root / "out").glob("EMSR*.json")]
             self.assertTrue(all(len(r["aircraft_initial_state"]) == 2 for r in replays))
+            with patch("pandion.workspace.load_geographic_split", return_value=cases), \
+                 patch("pandion.workspace.load_policy") as loader:
+                with self.assertRaisesRegex(ValueError, "not held out by any fold: absent"):
+                    build_fold_workspace(family, folds, root / "other",
+                                         scenario_ids=[c["scenario_id"] for c in cases] + ["absent"])
+                loader.assert_not_called()
 
     def test_mismatched_holdout_is_rejected_before_loading_weights(self):
         with tempfile.TemporaryDirectory() as tmp:

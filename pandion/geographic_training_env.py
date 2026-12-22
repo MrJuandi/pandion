@@ -70,6 +70,9 @@ class GeographicTrainingEnv:
     ``reward_reference`` (D-81) the reward also adds the reference policy's
     area growth over the same interval, so a full episode sums to the
     reference's final area minus the policy's final area.
+
+    ``record_observations`` stores each delivered observation in the replay for
+    inspection. It is off by default because training never reads it back.
     """
 
     reward_units = "ha"
@@ -83,6 +86,7 @@ class GeographicTrainingEnv:
         action_mode: str = "tactical",
         drop_distances: Any = (0,),
         reward_reference: str | None = None,
+        record_observations: bool = False,
     ):
         if reward_reference is not None and reward_reference not in REWARD_REFERENCES:
             raise ValueError(f"reward_reference must be one of {REWARD_REFERENCES}, got {reward_reference!r}")
@@ -91,6 +95,7 @@ class GeographicTrainingEnv:
         self._drop_bonus_per_cell = float(drop_bonus_per_cell)
         self._action_mode = action_mode
         self._reward_reference = reward_reference
+        self._record_observations = bool(record_observations)
         self._burning_frontier = action_mode == "frontier" and bool(scenario.get("water_model", {}).get("burning_cells"))
         self.frontier_truncated_decisions = 0
         self._reference: Callable[[float], float] | None = None
@@ -154,7 +159,7 @@ class GeographicTrainingEnv:
         self._replay = None
         self.frontier_truncated_decisions = 0
         self._episode = geographic_episode(self._scenario, "heuristic", truncated=True,
-                                           record_observations=False)
+                                           record_observations=self._record_observations)
         observation, self._area_ha, drops = self._advance(None)
         self._drop_count = len(drops)
         self._terminated = observation is None

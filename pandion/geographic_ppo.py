@@ -439,7 +439,8 @@ def rollout_geographic(
         scenario = with_water_model([scenario], water_model)[0]
     env = GeographicTrainingEnv(scenario, drop_bonus_per_cell=drop_bonus_per_cell, action_mode=action_mode,
                                 drop_distances=getattr(model, "drop_distances", (0,)),
-                                reward_reference=reward_reference)
+                                reward_reference=reward_reference,
+                                record_observations=replay_out is not None)
     observation = env.reset(seed=scenario.get("seed"))
     mapper = env.action_mapper()
     tensorizer = make_input_tensorizer(scenario, input_mode=input_mode, imagery_dir=imagery_dir,
