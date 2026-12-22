@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from .aircraft import tank_capacity_l
 from .geographic_integrated import geographic_episode, run_geographic_integrated
+from .identity import content_hash
 from .parametric_actions import MAX_BURNING_FRONTIER, FrontierActionMapper
 from .policies import candidate_cells
 
@@ -22,10 +23,11 @@ _REFERENCE_CACHE: dict[tuple[str, str], tuple[list[float], float]] = {}
 
 def reference_area_curve(scenario: dict, policy: str) -> Callable[[float], float]:
     """Burned area (ha) of ``policy`` in this scenario as a function of time.
-    The reference episode never depends on the learner; cached per scenario hash."""
+    The reference episode never depends on the learner; cached per scenario content, because
+    ``scenario_id`` and ``scenario_hash`` are labels a caller may repeat or omit."""
     if policy not in REWARD_REFERENCES:
         raise ValueError(f"reward_reference must be one of {REWARD_REFERENCES}, got {policy!r}")
-    key = (str(scenario.get("scenario_hash") or scenario.get("scenario_id")), policy)
+    key = (content_hash(scenario), policy)
     if key not in _REFERENCE_CACHE:
         if len(_REFERENCE_CACHE) > 4096:
             _REFERENCE_CACHE.clear()

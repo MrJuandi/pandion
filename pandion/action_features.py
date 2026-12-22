@@ -224,6 +224,11 @@ def target_feature_array(observation: dict, mapper: ParametricActionMapper, fuel
         cell = cells[r][c] if 0 <= r < rows and 0 <= c < cols else None
         return int((cell or {}).get("thermal_byte") or 0)
 
+    def slope_wind(r: int, c: int, dr: int, dc: int, steps: int = 1) -> tuple[float, float]:
+        """Slope and wind along (dr, dc) from the cell ``steps`` behind (r, c) to it."""
+        rise = float(elevation[r][c]) - float(elevation[r - steps * dr][c - steps * dc])
+        return rise / (steps * hypot(dr, dc) * size), (dc * east + dr * north) / hypot(dr, dc) / 10.0
+
     keep = [1 + ACTION_FEATURE_NAMES.index(n) for n in TARGET_FEATURE_NAMES[:7]]
     hold_rows, hold_index = [], []
     if learned_hold:
@@ -242,7 +247,10 @@ def target_feature_array(observation: dict, mapper: ParametricActionMapper, fuel
         if d == 0:
             near = [(heat(nr - dr, nc - dc), dr, dc) for dr, dc in NEIGHBORS]
             lit = [h for h, _, _ in near if h]
-            hottest, dr, dc = max(near)
+            hottest = max(h for h, _, _ in near)
+            # Equally bright sources: by wind and slope towards the target, never by map position.
+            _, _, dr, dc = max((*slope_wind(nr, nc, dr, dc)[::-1], dr, dc) for h, dr, dc in near
+                               if h == hottest and 0 <= nr - dr < rows and 0 <= nc - dc < cols)
             mean = sum(lit) / len(lit) if lit else 0.0
             steps = 1
         else:
@@ -258,10 +266,9 @@ def target_feature_array(observation: dict, mapper: ParametricActionMapper, fuel
             dr, dc, steps = orow, ocol, 1
         row[8], row[9] = hottest / 255.0, mean / 255.0
         sr, sc = nr - steps * dr, nc - steps * dc
-        length = steps * hypot(dr, dc) * size
-        if 0 <= sr < rows and 0 <= sc < cols and length:
-            row[10] = max(-1.0, min(1.0, (float(elevation[nr][nc]) - float(elevation[sr][sc])) / length))
-            row[11] = max(-1.5, min(1.5, (dc * east + dr * north) / hypot(dr, dc) / 10.0))
+        if 0 <= sr < rows and 0 <= sc < cols and (dr or dc):
+            slope, wind = slope_wind(nr, nc, dr, dc, steps)
+            row[10], row[11] = max(-1.0, min(1.0, slope)), max(-1.5, min(1.5, wind))
         family = fuel_family(int(fuel[nr][nc]))
         row[12 + family] = 1.0
         if learned_hold and hottest and d == 0:

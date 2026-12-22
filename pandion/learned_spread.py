@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from .environment import MOISTURE_KEYS
+from .policies import NONBURNABLE_CODES
 
 _DIRS = np.array(((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)))
 _UNIT = _DIRS / np.linalg.norm(_DIRS, axis=1, keepdims=True)
@@ -35,12 +36,14 @@ def _forward(net: dict[str, np.ndarray], x: np.ndarray) -> np.ndarray:
 
 
 def learned_head_speed(observation: dict, path: str | Path) -> np.ndarray:
-    """[rows, cols] m/s: fastest learned speed leaving each cell in any direction (0 on fuel 0)."""
+    """[rows, cols] m/s: fastest learned speed leaving each cell in any direction (0 on nonburnable fuel)."""
+    from .policy_inputs import elevation_gradient
     nets = load_weights(str(path))
     fuel = np.asarray([[int(v) for v in row] for row in observation["fuel_model"]])
     elevation = np.asarray(observation["elevation_m"], dtype=np.float64)
     cell = float(observation["cell_size_m"])
-    gx, gy = np.gradient(elevation, cell, axis=1), np.gradient(elevation, cell, axis=0)
+    gx, gy = elevation_gradient(elevation, cell)
+    burnable = (fuel > 0) & ~np.isin(fuel, NONBURNABLE_CODES)
     rows, cols = fuel.shape
     wx, wy = (float(v) for v in observation["midflame_wind_to_m_s"])
     moisture = np.array([float(observation["fuel_moisture"][k]) for k in MOISTURE_KEYS])
@@ -55,7 +58,7 @@ def learned_head_speed(observation: dict, path: str | Path) -> np.ndarray:
     for a, b in ((r, c), (rr, cc)):
         feats += [(gx[a, b] * ux + gy[a, b] * uy) * 3, (-gx[a, b] * uy + gy[a, b] * ux) * sign * 3]
     diag = d >= 4
-    sides = ((fuel[rr, c] > 0) & (fuel[r, cc] > 0)) | ~diag
+    sides = (burnable[rr, c] & burnable[r, cc]) | ~diag
     feats += [diag.astype(float), sides.astype(float), (along > 0) * along ** 2 / 9, np.zeros_like(along)]
     base = np.column_stack(feats).astype(np.float32)
     moist = np.broadcast_to(((moisture - 0.3) * 3).astype(np.float32), (len(r), len(moisture)))
@@ -64,10 +67,10 @@ def learned_head_speed(observation: dict, path: str | Path) -> np.ndarray:
         idx = net["idx"]
         x = np.concatenate([net["emb"][idx[fuel[r, c]]], net["emb"][idx[fuel[rr, cc]]], base, moist], axis=1)
         logs.append(np.clip(_forward(net, x), -16, 2))
-    speed = np.exp(np.mean(logs, axis=0)) * (fuel[rr, cc] > 0)
+    speed = np.exp(np.mean(logs, axis=0)) * burnable[rr, cc]
     out = np.zeros((rows, cols))
     np.maximum.at(out, (r, c), speed)
-    return np.where(fuel > 0, out, 0.0)
+    return np.where(burnable, out, 0.0)
 
 
 _SPEED_CACHE: dict[tuple, np.ndarray] = {}
@@ -75,11 +78,11 @@ _SPEED_CACHE_LIMIT = 8192
 
 
 def cached_head_speed(observation: dict, path: str | Path) -> np.ndarray:
-    """``learned_head_speed`` memoised across episodes of a process (map, wind, moisture)."""
+    """``learned_head_speed`` memoised across episodes of a process (map, cell size, wind, moisture)."""
     digest = blake2b(digest_size=12)
     digest.update(str(observation["fuel_model"]).encode())
-    digest.update(np.asarray(observation["elevation_m"], dtype=np.float32).tobytes())
-    key = (digest.digest(), tuple(observation["midflame_wind_to_m_s"]),
+    digest.update(np.asarray(observation["elevation_m"], dtype=np.float64).tobytes())
+    key = (digest.digest(), float(observation["cell_size_m"]), tuple(observation["midflame_wind_to_m_s"]),
            tuple(float(observation["fuel_moisture"][k]) for k in MOISTURE_KEYS), str(path))
     if key not in _SPEED_CACHE:
         if len(_SPEED_CACHE) >= _SPEED_CACHE_LIMIT:
