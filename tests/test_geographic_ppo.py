@@ -1,5 +1,6 @@
 """Unit tests for geographic PPO training and evaluation."""
 
+import hashlib
 import json
 import math
 import random
@@ -151,6 +152,56 @@ class TestGeographicLoader(unittest.TestCase):
             self.assertEqual(report["seed"], 123)
             self.assertEqual([candidate["seed"] for candidate in report["candidates"]], [123, 124])
             self.assertEqual(observed_torch_seeds, [123, 124])
+
+    def _select(self, root, *extra, scores, trained):
+        """Run ``--select`` with a stub trainer: candidate k has weight k and burns ``scores[k]`` ha."""
+        from pandion.geographic_ppo import main, save_checkpoint
+        family = self._write_development_family(root)
+        checkpoint, output = root / "policy.pt", root / "selection.json"
+
+        def fake_train(*_args, checkpoint_path, history, **_kwargs):
+            model = torch.nn.Linear(1, 1)
+            torch.nn.init.constant_(model.weight, float(len(trained)))
+            trained.append(Path(checkpoint_path))
+            if "--eval-every" in extra:
+                save_checkpoint(model.state_dict(), Path(f"{checkpoint_path}.best"))
+                history.append({"update": 1, "best": True})
+            return model, [0.0]
+        with patch("sys.argv", ["geographic_ppo", "--select", "--synthetic", "--scenarios-dir", str(root), "--output", str(output),
+                                "--checkpoint", str(checkpoint), "--candidates", str(len(scores)), "--seed", "42", *extra]), \
+             patch("pandion.geographic_ppo.load_geographic_split", side_effect=lambda split, *_a, **_k: family["scenarios"][split]), \
+             patch("pandion.geographic_ppo.train_geographic_ppo", side_effect=fake_train), \
+             patch("pandion.geographic_ppo.evaluate_geographic_policy",
+                   side_effect=[[{"final_burned_ha": score, "drops_count": 0}] for score in scores]):
+            main()
+        return checkpoint, json.loads(output.read_text())
+
+    def test_the_selected_candidate_owns_the_best_checkpoint(self):
+        """RL-03: a later, worse candidate used to overwrite the ``.best`` file bound to the report."""
+        if not HAS_TORCH:
+            self.skipTest("PyTorch not installed")
+        for scores, winner in (((1.0, 2.0), 0), ((2.0, 1.0), 1), ((1.0,), 0)):
+            with self.subTest(scores=scores), tempfile.TemporaryDirectory() as temp:
+                trained = []
+                checkpoint, report = self._select(Path(temp), "--eval-every", "1", scores=scores, trained=trained)
+                best = Path(f"{checkpoint}.best")
+                self.assertEqual(report["selected_seed"], 42 + winner)
+                for path in (checkpoint, best):
+                    self.assertEqual(torch.load(path, weights_only=True)["weight"].item(), float(winner))
+                self.assertEqual(report["artifact"]["best_checkpoint_sha256"], hashlib.sha256(best.read_bytes()).hexdigest())
+                self.assertEqual(len(set(trained)), len(scores))
+                if len(scores) == 1:
+                    self.assertEqual(trained, [checkpoint])
+
+    def test_a_best_checkpoint_of_an_earlier_run_is_not_bound(self):
+        if not HAS_TORCH:
+            self.skipTest("PyTorch not installed")
+        with tempfile.TemporaryDirectory() as temp:
+            stale = Path(temp) / "policy.pt.best"
+            stale.write_bytes(b"earlier run")
+            _, report = self._select(Path(temp), scores=(1.0,), trained=[])
+            self.assertNotIn("best_checkpoint_sha256", report["artifact"])
+            self.assertEqual(stale.read_bytes(), b"earlier run")
 
     def test_dataset_errors_are_visible(self):
         with tempfile.TemporaryDirectory() as temp:

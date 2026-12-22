@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import random
+import shutil
 import time
 from typing import Any
 
@@ -155,6 +156,20 @@ def save_checkpoint(state: dict, path: Path | str) -> None:
     tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
     torch.save(state, tmp)
     os.replace(tmp, path)
+
+
+def candidate_checkpoint(checkpoint: Path | None, seed: int, candidates: int) -> Path | None:
+    """Where one ``--select`` candidate writes its intermediate weights: its own file when there are several."""
+    return checkpoint if checkpoint is None or candidates == 1 else Path(f"{checkpoint}.seed{seed}")
+
+
+def publish_best(source: Path, target: Path) -> None:
+    """Copy the selected candidate's ``.best`` weights over ``target`` atomically."""
+    if source == target:
+        return
+    tmp = target.with_name(f".{target.name}.tmp-{os.getpid()}")
+    shutil.copyfile(source, tmp)
+    os.replace(tmp, target)
 
 
 def with_fleet(scenarios: list[dict[str, Any]], fleet_size: int) -> list[dict[str, Any]]:
@@ -1295,7 +1310,7 @@ def main() -> None:
         rendered = json.dumps(report, indent=2)
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
-            write_report(report, args.output, args.checkpoint)
+            write_report(report, args.output, args.checkpoint, bind_best=False)
             print(f"Wrote smoke artifact -> {args.output}")
         else:
             print(rendered)
@@ -1337,7 +1352,7 @@ def main() -> None:
             report["training_frontier_truncated_decisions"] = model.training_frontier_truncated_decisions
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
-            write_report(report, args.output, args.checkpoint)
+            write_report(report, args.output, args.checkpoint, bind_best=False)
             print(f"Wrote training report -> {args.output}")
         return
 
@@ -1350,6 +1365,7 @@ def main() -> None:
         best_candidate = None
         best_mean_burned = float("inf")
         selected_seed = None
+        selected_best: Path | None = None
         candidate_reports = []
 
         for c_idx in range(args.candidates):
@@ -1360,6 +1376,7 @@ def main() -> None:
 
             selection_history: list[dict[str, Any]] = []
             update_diagnostics = []
+            candidate_path = candidate_checkpoint(args.checkpoint, c_seed, args.candidates)
             cand_model, c_losses = train_geographic_ppo(
                 dev_scenarios,
                 updates=args.updates,
@@ -1371,7 +1388,7 @@ def main() -> None:
                 history=selection_history,
                 update_diagnostics=update_diagnostics,
                 resume_checkpoint=args.resume,
-                **train_options,
+                **{**train_options, "checkpoint_path": candidate_path},
             )
 
             # Evaluate candidate on validation scenarios
@@ -1400,11 +1417,14 @@ def main() -> None:
                 best_mean_burned = mean_burned
                 best_candidate = cand_model
                 selected_seed = c_seed
+                selected_best = Path(f"{candidate_path}.best") if candidate_path and selection_history else None
 
         if args.checkpoint and best_candidate is not None:
             args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
             save_checkpoint(best_candidate.state_dict(), args.checkpoint)
             print(f"\nSaved best candidate checkpoint -> {args.checkpoint}")
+            if selected_best is not None:
+                publish_best(selected_best, Path(f"{args.checkpoint}.best"))
 
         holdout_report = None
         if holdout_scenarios and best_candidate is not None:
@@ -1429,7 +1449,7 @@ def main() -> None:
         }
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
-            write_report(report, args.output, args.checkpoint)
+            write_report(report, args.output, args.checkpoint, bind_best=selected_best is not None)
             print(f"Wrote selection report -> {args.output}")
         return
 

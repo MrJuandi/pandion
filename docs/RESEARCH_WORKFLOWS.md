@@ -64,8 +64,10 @@ inference settings, source-file fingerprint, package versions and dataset
 identity. `<checkpoint>.artifact.json` also binds the exact report bytes. Raw
 tensor checkpoint format is preserved; loading uses `weights_only=True`.
 Evaluation outputs bind the checkpoint without replacing its training sidecar.
-Intermediate `.partial` and `.best` files are not automatically bound to the
-final report unless their bytes match a registered checkpoint hash.
+A selection report also records the hash of the `.best` weights its own run
+selected. With several candidates, each one keeps its intermediate files at
+`<checkpoint>.seed<S>.best` and `.partial`, and only the selected candidate's
+weights are copied to `<checkpoint>.best` (D-115). `.partial` files are never bound.
 
 Legacy weights remain usable with a compatible, dataset-bound report. Their
 association is explicitly labelled caller-supplied. Missing raw slot features
