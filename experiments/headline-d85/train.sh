@@ -24,6 +24,14 @@ WORKERS=${WORKERS:-9}
 VINE=${VINE:-1}
 mkdir -p "$OUT"
 if [ "$VINE" = 1 ]; then VINE_ARGS="--vine-states 4 --vine-actions 4"; else VINE_ARGS=""; fi
+LOG="$OUT/seed$SEED.log"
+FIFO="$OUT/seed$SEED.pipe.$$"
+trap 'rm -f "$FIFO"' EXIT
+rm -f "$FIFO"
+mkfifo "$FIFO"
+tee "$LOG" < "$FIFO" &
+TEE_PID=$!
+set +e
 # shellcheck disable=SC2086
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 "$PYTHON" -u -m pandion.geographic_ppo --select --candidates 1 \
   --scenarios-dir "$RUNS/geographic-multi-ignition-family-d73-20261006" \
@@ -35,4 +43,8 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 "$PYTHON" -u -m pandion.geographic_ppo --sel
   --holdout-activation EMSR837_AOI06 --selection-activations EMSR719 EMSR892 EMSR632 EMSR457 \
   --updates 250 --episodes-per-update 32 --checkpoint-every 25 --eval-every 25 \
   --rollout-workers "$WORKERS" $VINE_ARGS --seed "$SEED" \
-  --checkpoint "$OUT/seed$SEED.pt" --output "$OUT/seed$SEED.json" 2>&1 | tee "$OUT/seed$SEED.log"
+  --checkpoint "$OUT/seed$SEED.pt" --output "$OUT/seed$SEED.json" > "$FIFO" 2>&1
+STATUS=$?
+set -e
+wait "$TEE_PID" || true
+exit "$STATUS"

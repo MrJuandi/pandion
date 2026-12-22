@@ -88,7 +88,7 @@ class IdentityTests(unittest.TestCase):
 class PolicyArtifactTests(unittest.TestCase):
     def _write(self, root, *, input_mode="legacy", action_mode="tactical", fleet=1, slot_features=False,
                thermal=False, skip_forced=False, drop_distances=(0,), action_features=False, action_skip=False,
-               measured_intensity=False):
+               measured_intensity=False, learned_speed=None):
         import torch
         from test_policy_inputs import write_imagery
         parent = scenario()
@@ -99,7 +99,8 @@ class PolicyArtifactTests(unittest.TestCase):
         options = dict(input_mode=input_mode, action_mode=action_mode, recurrent=True,
                        imagery_dir=imagery if input_mode == "image" else None,
                        slot_features=slot_features, include_thermal=thermal, include_ros=False,
-                       measured_intensity=measured_intensity)
+                       measured_intensity=measured_intensity,
+                       learned_speed=str(learned_speed) if learned_speed else None)
         model = build_policy_model(items[0], **options, drop_distances=drop_distances,
                                    action_features=action_features, action_skip=action_skip)
         checkpoint, report_path = root / "model.pt", root / "report.json"
@@ -110,6 +111,7 @@ class PolicyArtifactTests(unittest.TestCase):
                   "skip_forced": skip_forced, "imagery_dir": str(imagery) if input_mode == "image" else None,
                   "drop_distances": list(drop_distances), "action_features": action_features,
                   "action_skip": action_skip, "measured_intensity": measured_intensity,
+                  "learned_speed": str(learned_speed) if learned_speed else None,
                   "dataset": _dataset_report(root, {"development": items})}
         write_report(report, report_path, checkpoint)
         return parent, model, checkpoint, report_path, options
@@ -227,6 +229,47 @@ class PolicyArtifactTests(unittest.TestCase):
             checkpoint.unlink()
             experiment = next(e for e in scan_catalog([root])["entries"] if e["kind"] == "experiment")
             self.assertEqual(experiment["binding"], "missing_checkpoint")
+
+    def test_auxiliary_weights_are_bound_by_digest_and_legacy_paths_warn(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plain_dir = root / "plain"
+            plain_dir.mkdir()
+            _, _, plain_ckpt, plain_report, _ = self._write(plain_dir)
+            self.assertNotIn("auxiliary_sha256", json.loads(plain_report.read_text())["artifact"])
+            _, plain_info = load_policy_artifact(plain_ckpt, plain_report, [scenario()])
+            self.assertIsNone(plain_info["auxiliary_inputs"])
+
+            aux_dir = root / "aux"
+            aux_dir.mkdir()
+            aux_path = aux_dir / "speed.npz"
+            aux_path.write_bytes(b"original auxiliary weights")
+            parent, _, checkpoint, report, _ = self._write(
+                aux_dir, input_mode="cells", action_mode="parametric", learned_speed=aux_path,
+            )
+            recorded = json.loads(report.read_text())
+            self.assertEqual(recorded["artifact"]["auxiliary_sha256"], {"learned_speed": file_hash(aux_path)})
+            _, info = load_policy_artifact(checkpoint, report, [parent])
+            self.assertEqual(info["auxiliary_inputs"], "verified")
+            self.assertEqual(info["checkpoint_report_binding"], "verified")
+
+            aux_path.write_bytes(b"replaced auxiliary weights")
+            with self.assertRaisesRegex(ValueError, "learned_speed|binding mismatch"):
+                load_policy_artifact(checkpoint, report, [parent])
+
+            aux_path.unlink()
+            with self.assertRaisesRegex(ValueError, "learned_speed|binding mismatch"):
+                load_policy_artifact(checkpoint, report, [parent])
+
+            # Historical report with learned_speed path but no recorded auxiliary_sha256 still loads with a warning.
+            aux_path.write_bytes(b"original auxiliary weights")
+            del recorded["artifact"]["auxiliary_sha256"]
+            report.write_text(json.dumps(recorded))
+            Path(f"{checkpoint}.artifact.json").unlink()
+            _, legacy_info = load_policy_artifact(checkpoint, report, [parent])
+            self.assertEqual(legacy_info["checkpoint_report_binding"], "verified")
+            self.assertEqual(legacy_info["auxiliary_inputs"], "unverified")
+            self.assertTrue(any("auxiliary" in w.lower() for w in legacy_info["warnings"]))
 
 
 class FoldWorkspaceTests(unittest.TestCase):
