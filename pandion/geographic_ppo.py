@@ -564,6 +564,7 @@ def ppo_update_geographic(
     target_kl: float | None = None,
     value_coef: float = 0.5,
     entropy_coef: float = 0.01,
+    diagnostics: dict[str, Any] | None = None,
 ) -> float:
     """Clipped PPO over rollout episodes, with BPTT if recurrent.
 
@@ -574,9 +575,11 @@ def ppo_update_geographic(
     activations in memory. Minibatches are groups of whole episodes, so
     recurrent sequences stay intact; ``epochs`` passes reuse the same rollouts.
     ``normalize_advantages`` standardizes advantages over the whole batch.
-    ``target_kl`` stops further epochs once the mean approximate KL of an epoch
-    exceeds 1.5 × target. The defaults (1 epoch, 1 minibatch) are the original
-    single-step update. Returns the mean loss over optimizer steps.
+    ``target_kl`` stops further epochs once the mean approximate KL over all
+    samples of an epoch exceeds 1.5 × target. ``diagnostics`` receives the last
+    epoch's KL and sample count, epochs run, and whether training stopped early.
+    The defaults (1 epoch, 1 minibatch) are the original single-step update.
+    Returns the mean loss over optimizer steps.
 
     Branched mode (D-85): when any record carries ``"vine"`` (sampled actions, their
     log-probabilities at collection and branched advantages), the policy term is the
@@ -584,6 +587,8 @@ def ppo_update_geographic(
     the minibatch; the value and entropy terms still cover every step.
     """
     _require_torch()
+    if diagnostics is not None:
+        diagnostics.update(approx_kl=None, kl_samples=0, epochs_run=0, stopped_early=False)
     if not records:
         return 0.0
 
@@ -600,10 +605,12 @@ def ppo_update_geographic(
     minibatches = max(1, min(minibatches, len(episodes)))
     packed = [_pack_episode(ep) for ep in episodes]
     losses = []
-    for _ in range(max(1, epochs)):
+    max_epochs = max(1, epochs)
+    for epoch in range(1, max_epochs + 1):
         order = torch.randperm(len(episodes)).tolist() if minibatches > 1 else list(range(len(episodes)))
         groups = [order[i::minibatches] for i in range(minibatches)]
-        epoch_kl = []
+        kl_sum = 0.0
+        kl_samples = 0
         for group in groups:
             group_steps = sum(len(episodes[i]) for i in group)
             group_samples = (sum(packed[i]["vine_action"].numel() for i in group if "vine_action" in packed[i])
@@ -636,14 +643,21 @@ def ppo_update_geographic(
                         + (value_coef * value_sum - entropy_coef * entropy.sum()) / group_steps)
                 loss.backward()
                 group_loss += float(loss.item())
-                if log_ratio.numel():
+                samples = log_ratio.numel()
+                if samples:
                     with torch.no_grad():
-                        epoch_kl.append(float(((ratio - 1.0) - log_ratio).mean()))
+                        kl_sum += float(((ratio - 1.0) - log_ratio).mean()) * samples
+                    kl_samples += samples
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=0.5)
             optimizer.step()
             losses.append(group_loss)
-        if target_kl is not None and epoch_kl and sum(epoch_kl) / len(epoch_kl) > 1.5 * target_kl:
+        approx_kl = kl_sum / kl_samples if kl_samples else None
+        stopped_early = (epoch < max_epochs and target_kl is not None
+                         and approx_kl is not None and approx_kl > 1.5 * target_kl)
+        if stopped_early:
             break
+    if diagnostics is not None:
+        diagnostics.update(approx_kl=approx_kl, kl_samples=kl_samples, epochs_run=epoch, stopped_early=stopped_early)
     return sum(losses) / len(losses)
 
 
@@ -795,6 +809,7 @@ def train_geographic_ppo(
     selection_scenarios: list[dict[str, Any]] | None = None,
     eval_every: int = 0,
     history: list[dict[str, Any]] | None = None,
+    update_diagnostics: list[dict[str, Any]] | None = None,
     rollout_envs: int = 1,
     gamma: float = 1.0,
     reward_reference: str | None = None,
@@ -814,7 +829,8 @@ def train_geographic_ppo(
     evaluated deterministically every ``eval_every`` updates and at the end; the
     weights with the lowest mean final burned area are restored before
     returning and saved to ``<checkpoint_path>.best``. Each evaluation is appended
-    to ``history`` when given. With ``augment`` (D-65) each episode uses one of the eight rotations/mirrors
+    to ``history`` when given. Each PPO update appends its KL and epoch details
+    to ``update_diagnostics`` when given. With ``augment`` (D-65) each episode uses one of the eight rotations/mirrors
     of its scenario, chosen at random. With ``rollout_envs == 1`` and
     ``rollout_workers > 1`` the existing CPU model-copy collector is retained.
     With ``rollout_envs > 1`` only the parent owns the model/device; workers own
@@ -1028,17 +1044,24 @@ def train_geographic_ppo(
             progress = update_idx / max(updates - 1, 1)
             current_entropy = (entropy_coef if entropy_coef_final is None
                                else entropy_coef + (entropy_coef_final - entropy_coef) * progress)
+            diagnostics: dict[str, Any] = {}
             loss = ppo_update_geographic(model, optimizer, batch_records, epochs=ppo_epochs,
                                          minibatches=minibatches, normalize_advantages=batch_normalized,
-                                         target_kl=target_kl, entropy_coef=current_entropy)
+                                         target_kl=target_kl, entropy_coef=current_entropy, diagnostics=diagnostics)
             losses.append(loss)
+            if update_diagnostics is not None:
+                update_diagnostics.append(diagnostics)
             elapsed = time.monotonic() - started
             suffix = ""
             if burning_frontier:
                 truncated = sum(m["frontier_truncated_decisions"] for m in batch_metrics)
                 model.training_frontier_truncated_decisions += truncated
                 suffix = f" [frontier truncated decisions: {truncated}]"
+            kl = diagnostics["approx_kl"]
+            kl_text = f"{kl:.6g}" if kl is not None else "n/a"
             print(f"  [Update {update_idx + 1:2d}/{updates}] PPO Loss: {loss:9.4f} "
+                  f"[KL {kl_text}, samples {diagnostics['kl_samples']}, "
+                  f"epochs {diagnostics['epochs_run']}, stopped early {diagnostics['stopped_early']}] "
                   f"(episodes: {len(batch_records)}, {elapsed:.1f} s) "
                   f"[rollout {rollout_seconds:.2f} s; "
                   f"{f'vine {vine_seconds:.2f} s; ' if vine_states else ''}"
@@ -1238,6 +1261,7 @@ def main() -> None:
     if args.smoke or (not args.train and not args.select and not args.eval):
         print(f"Running Geographic PPO smoke test (recurrent={recurrent})...")
         smoke_scenarios = dev_scenarios[:2]
+        update_diagnostics = []
         model, losses = train_geographic_ppo(
             smoke_scenarios,
             updates=1,
@@ -1245,6 +1269,7 @@ def main() -> None:
             recurrent=recurrent,
             device=device,
             resume_checkpoint=args.resume,
+            update_diagnostics=update_diagnostics,
             **train_options,
         )
         if args.checkpoint:
@@ -1261,6 +1286,7 @@ def main() -> None:
             **config_report, "device": str(device),
             "updates": 1, "episodes_per_update": 1,
             "loss": losses[0],
+            "update_diagnostics": update_diagnostics,
             "evaluation_metrics": metrics,
         }
         if burning_frontier:
@@ -1276,6 +1302,7 @@ def main() -> None:
 
     if args.train:
         print(f"Training Geographic PPO (updates={args.updates}, episodes_per_update={args.episodes_per_update}, recurrent={recurrent})...")
+        update_diagnostics = []
         model, losses = train_geographic_ppo(
             dev_scenarios,
             updates=args.updates,
@@ -1284,6 +1311,7 @@ def main() -> None:
             recurrent=recurrent,
             device=device,
             resume_checkpoint=args.resume,
+            update_diagnostics=update_diagnostics,
             **train_options,
         )
         if args.checkpoint:
@@ -1301,6 +1329,7 @@ def main() -> None:
             **config_report, "device": str(device),
             "updates": args.updates,
             "final_loss": losses[-1] if losses else 0.0,
+            "update_diagnostics": update_diagnostics,
             "evaluation": eval_m,
         }
         if burning_frontier:
@@ -1329,6 +1358,7 @@ def main() -> None:
             print(f"\n--- Candidate {c_idx + 1}/{args.candidates} (seed={c_seed}) ---")
 
             selection_history: list[dict[str, Any]] = []
+            update_diagnostics = []
             cand_model, c_losses = train_geographic_ppo(
                 dev_scenarios,
                 updates=args.updates,
@@ -1338,6 +1368,7 @@ def main() -> None:
                 device=device,
                 selection_scenarios=val_scenarios,
                 history=selection_history,
+                update_diagnostics=update_diagnostics,
                 resume_checkpoint=args.resume,
                 **train_options,
             )
@@ -1354,6 +1385,7 @@ def main() -> None:
                 "mean_burned_ha": round(mean_burned, 2),
                 "total_drops": total_drops,
                 "losses": c_losses,
+                "update_diagnostics": update_diagnostics,
                 "selection_history": selection_history,
             })
             if burning_frontier:

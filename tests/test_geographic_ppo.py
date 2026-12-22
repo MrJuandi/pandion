@@ -315,6 +315,45 @@ class TestGeographicPPO(unittest.TestCase):
             for a, b in zip(accumulated.parameters(), batched.parameters()):
                 torch.testing.assert_close(a.grad, b.grad, atol=1e-6, rtol=1e-5)
 
+    def kl_test_update(self, episode_lengths, **kwargs):
+        # A fixed log ratio of 1 in the first episode and 0 in the second.
+        model = torch.nn.Linear(1, 1, bias=False)
+        torch.nn.init.zeros_(model.weight)
+
+        def evaluate_actions(inputs, masks, actions):
+            zeros = model(inputs).squeeze(-1)
+            return zeros, zeros, zeros
+
+        model.evaluate_actions = evaluate_actions
+        optimizer = torch.optim.SGD(model.parameters(), lr=0.0)
+        episodes = [[{
+            "inputs": (torch.zeros(1),), "mask": torch.tensor([True]), "action": torch.tensor(0),
+            "log_prob": torch.tensor(old), "return": torch.tensor(0.0), "advantage": torch.tensor(0.0),
+        } for _ in range(length)] for length, old in zip(episode_lengths, (-1.0, 0.0))]
+        with patch.object(optimizer, "step", wraps=optimizer.step) as step:
+            ppo_update_geographic(model, optimizer, episodes, epochs=3, target_kl=0.1, **kwargs)
+        return step.call_count
+
+    def test_kl_early_stop_weights_samples_from_unequal_episodes(self):
+        # Per-episode averaging would give (e - 2) / 2 > 0.15 and stop after one epoch.
+        self.assertEqual(self.kl_test_update((1, 60)), 3)
+
+    def test_kl_early_stop_unchanged_for_equal_episode_lengths(self):
+        self.assertEqual(self.kl_test_update((2, 2)), 1)
+
+    def test_kl_diagnostics_report_the_last_epoch(self):
+        for lengths, samples, epochs, stopped, kl in (
+            ((1, 60), 61, 3, False, (math.e - 2) / 61),
+            ((2, 2), 4, 1, True, (math.e - 2) / 2),
+        ):
+            with self.subTest(lengths=lengths):
+                diagnostics = {}
+                self.kl_test_update(lengths, diagnostics=diagnostics)
+                self.assertAlmostEqual(diagnostics["approx_kl"], kl)
+                self.assertEqual(diagnostics["kl_samples"], samples)
+                self.assertEqual(diagnostics["epochs_run"], epochs)
+                self.assertIs(diagnostics["stopped_early"], stopped)
+
     def test_gae_limits_match_monte_carlo_and_td(self):
         rewards, values, gamma = [1.0, -2.0, 0.5], [0.3, -0.1, 0.2], 0.9
         mc_ret, mc_adv = returns_and_advantages(rewards, values, gamma, normalize=False)
@@ -559,6 +598,11 @@ class TestGeographicPPO(unittest.TestCase):
                     [scenario["scenario_id"] for scenario in scenarios],
                 )
                 self.assertTrue(math.isfinite(report["loss"]))
+                (diagnostics,) = report["update_diagnostics"]
+                self.assertGreater(diagnostics["kl_samples"], 0)
+                self.assertAlmostEqual(diagnostics["approx_kl"], 0.0)
+                self.assertEqual(diagnostics["epochs_run"], 1)
+                self.assertFalse(diagnostics["stopped_early"])
                 self.assertEqual(report["evaluation_metrics"]["rejected_orders"], 0)
                 self.assertTrue(checkpoint.is_file())
                 state = torch.load(checkpoint, weights_only=True, map_location="cpu")
