@@ -17,12 +17,18 @@ import subprocess
 from tempfile import TemporaryDirectory
 import zlib
 
+from .annaburroo_compare import EXPECTED_SHA256
+
 
 ARCHIVE_URL = "https://data.csiro.au/dap/ws/v2/collections/58746/data/64873323"
 ARCHIVE_SIZE = 593_231_549
 MEMBERS = {
     "Plot_Average_Data.csv": "Annaburroo experimental fire data/Plot_Average_Data.csv",
     "Burn_Period_Data.csv": "Annaburroo experimental fire data/Burn_Period_Data.csv",
+}
+TABLE_SHA256 = {
+    "Plot_Average_Data.csv": EXPECTED_SHA256,
+    "Burn_Period_Data.csv": "bdd5bc1354b7b9e72e17616aa733b5bc869fa3b86686ea102dcb73846761ca0d",
 }
 
 
@@ -31,23 +37,37 @@ def _range(specification: str) -> tuple[bytes, int]:
         output = Path(temporary) / "content"
         headers = Path(temporary) / "headers"
         command = ["curl", "--location", "--fail", "--silent", "--show-error",
+                   "--connect-timeout", "10", "--max-time", "50",
                    "--header", f"Range: bytes={specification}", "--dump-header", str(headers),
                    "--output", str(output), ARCHIVE_URL]
-        completed = subprocess.run(command, capture_output=True, text=True)
+        try:
+            completed = subprocess.run(command, capture_output=True, text=True, timeout=55)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"CSIRO ranged download timed out for bytes={specification}") from exc
         if completed.returncode:
+            if completed.returncode == 28:
+                raise RuntimeError(f"CSIRO ranged download timed out for bytes={specification}")
             raise RuntimeError("CSIRO ranged download failed; verify public source access")
-        matches = re.findall(r"Content-Range:\s*bytes (\d+)-(\d+)/(\d+)", headers.read_text(), re.IGNORECASE)
-        if not matches:
+        final_headers = headers.read_text().strip().split("\n\n")[-1]
+        match = re.search(r"^Content-Range:[ \t]*bytes (\d+)-(\d+)/(\d+)[ \t]*$",
+                          final_headers, re.IGNORECASE | re.MULTILINE)
+        if not match:
             raise ValueError("CSIRO server did not honor the HTTP Range request")
-        start, end, total = map(int, matches[-1])
+        start, end, total = map(int, match.groups())
         content = output.read_bytes()
         if total != ARCHIVE_SIZE or len(content) != end - start + 1:
             raise ValueError("CSIRO archive size or response length changed; review the source version")
+        if specification.startswith("-"):
+            expected_start, expected_end = max(0, total - int(specification[1:])), total - 1
+        else:
+            expected_start, expected_end = map(int, specification.split("-"))
+        if (start, end) != (expected_start, expected_end) or not 0 <= start <= end < total:
+            raise ValueError(f"CSIRO response did not match the requested range bytes={specification}")
         return content, start
 
 
-def _central_members() -> dict[str, tuple[int, int, int, int]]:
-    tail, tail_start = _range("-65536")
+def _central_members() -> dict[str, tuple[int, int, int, int, int]]:
+    tail, _ = _range("-65536")
     eocd = tail.rfind(b"PK\x05\x06")
     if eocd < 0:
         raise ValueError("ZIP end-of-central-directory not found")
@@ -66,7 +86,7 @@ def _central_members() -> dict[str, tuple[int, int, int, int]]:
             raise ValueError("invalid ZIP central directory")
         name_length, extra_length, comment_length = fields[10:13]
         name = central[cursor + 46:cursor + 46 + name_length].decode("utf-8")
-        members[name] = (fields[4], fields[8], fields[9], fields[-1])
+        members[name] = (fields[4], fields[7], fields[8], fields[9], fields[-1])
         cursor += 46 + name_length + extra_length + comment_length
     if cursor != len(central):
         raise ValueError("central directory length mismatch")
@@ -77,8 +97,9 @@ def fetch_tables(directory: Path) -> dict:
     directory.mkdir(parents=True, exist_ok=True)
     members = _central_members()
     records = []
+    tables = {}
     for output_name, archive_name in MEMBERS.items():
-        method, compressed_size, uncompressed_size, local_offset = members[archive_name]
+        method, crc, compressed_size, uncompressed_size, local_offset = members[archive_name]
         local, start = _range(f"{local_offset}-{local_offset + 29}")
         if start != local_offset or local[:4] != b"PK\x03\x04":
             raise ValueError(f"{archive_name}: invalid local ZIP header")
@@ -98,10 +119,16 @@ def fetch_tables(directory: Path) -> dict:
             raise ValueError(f"{archive_name}: unsupported ZIP compression method {method}")
         if len(content) != uncompressed_size or not content.startswith(b"FireID"):
             raise ValueError(f"{archive_name}: unexpected table content")
-        target = directory / output_name
-        target.write_bytes(content)
+        if zlib.crc32(content) != crc:
+            raise ValueError(f"{archive_name}: ZIP member CRC-32 mismatch")
+        digest = sha256(content).hexdigest()
+        if digest != TABLE_SHA256[output_name]:
+            raise ValueError(f"{archive_name}: SHA-256 differs from the audited table")
+        tables[output_name] = content
         records.append({"filename": output_name, "archive_member": archive_name,
-                        "sha256": sha256(content).hexdigest(), "size_bytes": len(content)})
+                        "sha256": digest, "size_bytes": len(content)})
+    for output_name, content in tables.items():
+        (directory / output_name).write_bytes(content)
     return {"schema_version": "annaburroo-source-0.1", "collection": "csiro:58746",
             "collection_version": 1, "archive_file_id": 64873323, "archive_size_bytes": ARCHIVE_SIZE,
             "source_url": ARCHIVE_URL, "licence": "CC BY 4.0", "tables": records}

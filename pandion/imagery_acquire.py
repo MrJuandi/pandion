@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path
 from typing import Any
@@ -302,6 +303,25 @@ def acquire_imagery(scenarios_dir: Path, output_dir: Path, *, px_per_cell: int =
     return sources
 
 
+def _read_activation_image(directory: Path, activation: str, source: dict) -> tuple[np.ndarray, str]:
+    path = directory / source["array"]
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise ValueError(f"cannot read imagery for {activation}: {path}") from exc
+    digest = sha256(raw).hexdigest()
+    if digest != source["array_sha256"]:
+        raise ValueError(f"imagery hash mismatch for {activation}")
+    image = np.lib.format.read_array(BytesIO(raw), allow_pickle=False)
+    grid, px = source["grid"], int(source["px_per_cell"])
+    expected_shape = (grid["rows"] * px, grid["cols"] * px, 3)
+    if image.shape != expected_shape or source.get("array_shape", list(expected_shape)) != list(image.shape):
+        raise ValueError(f"imagery array shape disagrees with manifest for {activation}")
+    if image.dtype != np.uint8 or source.get("array_dtype", "uint8") != image.dtype.name:
+        raise ValueError(f"imagery array dtype disagrees with manifest for {activation}")
+    return image, digest
+
+
 def downsample_imagery(source_dir: Path | str, output_dir: Path | str, factor: int = 2) -> dict:
     """Write a copy of an imagery directory with ``factor`` x ``factor`` mean-pooled pixels.
 
@@ -314,11 +334,17 @@ def downsample_imagery(source_dir: Path | str, output_dir: Path | str, factor: i
     manifest = json.loads((source_dir / "sources.json").read_text())
     if manifest.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("unsupported imagery manifest")
-    output_dir.mkdir(parents=True, exist_ok=True)
+    if factor <= 0:
+        raise ValueError("downsample factor must be positive")
+    checked = {}
     for activation, source in manifest["activations"].items():
         if source["px_per_cell"] % factor:
             raise ValueError(f"{activation}: {source['px_per_cell']} px per cell is not divisible by {factor}")
-        image = np.load(source_dir / source["array"]).astype(np.float32)
+        checked[activation] = _read_activation_image(source_dir, activation, source)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for activation, source in manifest["activations"].items():
+        validated, digest = checked[activation]
+        image = validated.astype(np.float32)
         h, w, _ = image.shape
         small = np.rint(image.reshape(h // factor, factor, w // factor, factor, 3).mean(axis=(1, 3))).astype(np.uint8)
         np.save(output_dir / source["array"], small)
@@ -331,7 +357,7 @@ def downsample_imagery(source_dir: Path | str, output_dir: Path | str, factor: i
                       array_shape=list(small.shape), **({"transform": transform} if transform is not None else {}),
                       array_sha256=sha256((output_dir / source["array"]).read_bytes()).hexdigest(),
                       derived_from={"imagery_dir": str(source_dir), "pooling": f"{factor}x{factor} mean",
-                                    "source_sha256": source["array_sha256"]})
+                                    "source_sha256": digest})
     manifest["created_at_utc"] = _iso(datetime.now(timezone.utc))
     (output_dir / "sources.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
     return manifest
@@ -355,13 +381,7 @@ def load_activation_image(imagery_dir: Path | str, scenario: dict) -> np.ndarray
         for k in ("cell_size_m", "origin_utm_easting_m", "origin_utm_northing_m")
     ) or scenario["crs"]["code"] != source["crs"]:
         raise ValueError(f"imagery grid disagrees with scenario {scenario.get('scenario_id')}")
-    path = imagery_dir / source["array"]
-    if sha256(path.read_bytes()).hexdigest() != source["array_sha256"]:
-        raise ValueError(f"imagery hash mismatch for {scenario['activation_id']}")
-    image = np.load(path)
-    px = int(source["px_per_cell"])
-    if image.shape != (expected["rows"] * px, expected["cols"] * px, 3) or image.dtype != np.uint8:
-        raise ValueError("imagery array shape or dtype disagrees with manifest")
+    image, _ = _read_activation_image(imagery_dir, scenario["activation_id"], source)
     return image
 
 
@@ -371,8 +391,10 @@ def main() -> None:
     parser.add_argument("output_dir", type=Path)
     parser.add_argument("--downsample", type=int, help="mean-pool an existing imagery dir by this factor instead")
     parser.add_argument("--px-per-cell", type=int, default=DEFAULT_PX_PER_CELL)
-    parser.add_argument("--margin-days", type=int, default=DEFAULT_MARGIN_DAYS)
-    parser.add_argument("--window-days", type=int, default=DEFAULT_WINDOW_DAYS)
+    parser.add_argument("--margin-days", type=int, default=DEFAULT_MARGIN_DAYS,
+                        help="days from the cutoff to activation (the window ends 14 days before activation by default)")
+    parser.add_argument("--window-days", type=int, default=DEFAULT_WINDOW_DAYS,
+                        help="days of imagery before the cutoff, default 75 days (89 to 14 days before activation by default)")
     parser.add_argument("--activations", nargs="+", help="acquire only these incidents (default: all in the family)")
     args = parser.parse_args()
     if args.downsample:

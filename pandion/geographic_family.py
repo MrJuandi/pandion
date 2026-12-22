@@ -16,6 +16,7 @@ and controlled environmental ensembles (wind, moisture, observation delay).
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -44,6 +45,8 @@ SPLIT_BASE_SEEDS = {
     "validation": 200000,
     "reserved": 300000,
 }
+OTHER_SPLIT_BASE_SEED = 400000
+DEVELOPMENT_SEED_STRIDE = 1000
 
 # Plausible synoptic midflame wind regimes for summer Iberian heatwaves (east, north in m/s)
 WIND_ENSEMBLES = [
@@ -172,7 +175,7 @@ def generate_geographic_scenario(
     seed_offset: int = 0,
 ) -> dict[str, Any]:
     """Generate a single deterministic decision scenario from a CEMS base scenario."""
-    base_seed = SPLIT_BASE_SEEDS.get(split, 400000)
+    base_seed = SPLIT_BASE_SEEDS.get(split, OTHER_SPLIT_BASE_SEED)
     seed = base_seed + seed_offset + index
     rng = random.Random(seed)
 
@@ -376,6 +379,21 @@ def build_geographic_family(
     if num_res < 2:
         raise ValueError("num_res must be at least 2 to include EMSR592 and EMSR600")
 
+    duplicates = sorted(activation for activation, count in Counter(extra_development).items() if count > 1)
+    if duplicates:
+        raise ValueError("Duplicate extra development incidents: " + ", ".join(duplicates))
+    if extra_development and num_dev > DEVELOPMENT_SEED_STRIDE:
+        raise ValueError(f"Development seed bands allow at most {DEVELOPMENT_SEED_STRIDE} scenarios per incident")
+    split_ends = {
+        "development": SPLIT_BASE_SEEDS["development"] + len(extra_development) * DEVELOPMENT_SEED_STRIDE + num_dev,
+        "validation": SPLIT_BASE_SEEDS["validation"] + num_val,
+        "reserved": SPLIT_BASE_SEEDS["reserved"] + num_res,
+    }
+    next_bases = (SPLIT_BASE_SEEDS["validation"], SPLIT_BASE_SEEDS["reserved"], OTHER_SPLIT_BASE_SEED)
+    for (split, end), next_base in zip(split_ends.items(), next_bases):
+        if end > next_base:
+            raise ValueError(f"{split} scenario count would overlap the next seed band starting at {next_base}")
+
     allowed_extra = set(incidents_for_split("development")) - {"EMSR578"}
     unknown_extra = set(extra_development) - allowed_extra
     if unknown_extra:
@@ -401,7 +419,7 @@ def build_geographic_family(
                 )
         for activation_id in required:
             if activation_id not in bases:
-                zone = 31 if activation_id == "EMSR578" else 30
+                zone = ACTIVATIONS[activation_id]["utm_zone"]
                 bases[activation_id] = build_synthetic_cems_fixture(activation_id, utm_zone=zone)
     else:
         missing = [activation_id for activation_id in required if activation_id not in bases]
@@ -438,7 +456,7 @@ def build_geographic_family(
     for position, activation_id in enumerate(extra_development, start=1):
         # Distinct seeds per incident so weather/cadence draws differ between maps.
         dev_scenarios.extend(generate_geographic_scenario(bases[activation_id], i, "development",
-                                                          seed_offset=1000 * position) for i in range(num_dev))
+                                                          seed_offset=DEVELOPMENT_SEED_STRIDE * position) for i in range(num_dev))
     val_scenarios = [generate_geographic_scenario(val_base, i, "validation") for i in range(num_val)]
     res_scenarios = [
         generate_geographic_scenario(reserved_bases[i % 2], i, "reserved") for i in range(num_res)
@@ -449,6 +467,10 @@ def build_geographic_family(
         "validation": val_scenarios,
         "reserved": res_scenarios,
     }
+    ids = Counter(s["scenario_id"] for scenarios in all_scenarios.values() for s in scenarios)
+    duplicate_ids = sorted(scenario_id for scenario_id, count in ids.items() if count > 1)
+    if duplicate_ids:
+        raise ValueError("Duplicate scenario IDs in geographic family: " + ", ".join(duplicate_ids))
 
     manifest = {
         "schema_version": FAMILY_SCHEMA_VERSION,

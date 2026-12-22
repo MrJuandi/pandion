@@ -34,6 +34,7 @@ SPLITS = ("development", "validation", "reserved")
 IGNITION_RADII_CELLS = (2, 3)
 EDGE_MARGIN_CELLS = 8
 DEFAULT_IGNITIONS = {"development": 6, "validation": 3, "reserved": 3}
+IGNITION_SEED_BAND_SIZE = 50
 
 
 def ignition_candidates(fire: dict[str, Any], margin: int = EDGE_MARGIN_CELLS) -> list[tuple[int, int]]:
@@ -78,6 +79,8 @@ def ignite(parent: dict[str, Any], index: int, centre: tuple[int, int], radius: 
 
 
 def derive_split(parents: list[dict[str, Any]], ignitions_per_parent: int, *, seed: int = 0) -> list[dict[str, Any]]:
+    if ignitions_per_parent > IGNITION_SEED_BAND_SIZE:
+        raise ValueError(f"At most {IGNITION_SEED_BAND_SIZE} ignitions per parent fit in the ignition seed band")
     children = []
     for parent in parents:
         candidates = ignition_candidates(parent["fire"])
@@ -109,6 +112,8 @@ def build_ignition_family(
     counts = {**DEFAULT_IGNITIONS, **(ignitions or {})}
     if any(counts[split] <= 0 for split in SPLITS):
         raise ValueError("ignitions per parent must be positive for every split")
+    if any(counts[split] > IGNITION_SEED_BAND_SIZE for split in SPLITS):
+        raise ValueError(f"At most {IGNITION_SEED_BAND_SIZE} ignitions per parent fit in the ignition seed band")
 
     parent_manifest = json.loads((scenarios_dir / "manifest.json").read_text(encoding="utf-8"))
     derived = {split: derive_split(load_geographic_split(split, scenarios_dir, synthetic=synthetic), counts[split], seed=seed) for split in SPLITS}

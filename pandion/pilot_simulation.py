@@ -178,6 +178,16 @@ def simulate_pilot_spread(
     simulated_mask = [[(v <= horizon_s) for v in row] for row in arrival]
     simulated_cells = sum(sum(row) for row in simulated_mask)
     simulated_area_ha = simulated_cells * cell_area_ha
+    spatial_reference = scenario.get("spatial_reference", {})
+    bounds = spatial_reference.get("bounds_utm31n", {})
+    grid = {
+        "rows": rows,
+        "cols": cols,
+        "cell_size_m": cell_size_m,
+        "cell_area_ha": cell_area_ha,
+    }
+    if "min_x" in bounds and "min_y" in bounds:
+        grid.update(origin_utm_easting_m=bounds["min_x"], origin_utm_northing_m=bounds["min_y"])
 
     return {
         "schema_version": SIMULATION_SCHEMA_VERSION,
@@ -187,13 +197,8 @@ def simulate_pilot_spread(
         "units": {"time": "s", "length": "m", "area": "ha", "wind": "m/s", "moisture": "fraction"},
         "observation_timestamps": scenario.get("observation_timestamps"),
         "scenario_id": scenario.get("scenario_id", "unknown"),
-        "scenario_crs": scenario.get("spatial_reference", {}).get("crs", "EPSG:25831"),
-        "grid": {
-            "rows": rows,
-            "cols": cols,
-            "cell_size_m": cell_size_m,
-            "cell_area_ha": cell_area_ha,
-        },
+        "scenario_crs": spatial_reference.get("crs", "EPSG:25831"),
+        "grid": grid,
         "engine": {
             "name": "pyretechnics",
             "version": version("pyretechnics"),
@@ -228,18 +233,24 @@ def evaluate_simulation_vs_satellite(
 ) -> dict[str, Any]:
     """Evaluate simulated burn mask against a Copernicus vector ZIP product (e.g. monit01.zip)."""
     sim_mask = np.array(simulation["simulated_burn_mask"], dtype=bool)
-    rows = simulation["grid"]["rows"]
-    cols = simulation["grid"]["cols"]
-    cell_size = simulation["grid"]["cell_size_m"]
-    cell_area_ha = simulation["grid"]["cell_area_ha"]
+    grid = simulation["grid"]
+    rows = grid["rows"]
+    cols = grid["cols"]
+    cell_size = grid["cell_size_m"]
+    cell_area_ha = grid["cell_area_ha"]
 
     if scenario is not None:
+        if any(scenario["grid"][key] != grid[key] for key in ("rows", "cols", "cell_size_m")):
+            raise ValueError("comparison scenario grid dimensions or cell size do not match simulation")
         if simulation.get("scenario_sha256") is not None and simulation["scenario_sha256"] != scenario_sha256(scenario):
             raise ValueError("simulation scenario_sha256 does not match comparison scenario")
         bounds = scenario["spatial_reference"]["bounds_utm31n"]
+        timestamps = scenario.get("observation_timestamps")
     else:
-        # Default bounds of EMSR578 AOI01
-        bounds = {"min_x": 326636.4, "max_x": 342209.4, "min_y": 4636071.6, "max_y": 4651196.9}
+        if "origin_utm_easting_m" not in grid or "origin_utm_northing_m" not in grid:
+            raise ValueError("simulation has no grid origin; supply the original scenario with --scenario")
+        bounds = {"min_x": grid["origin_utm_easting_m"], "min_y": grid["origin_utm_northing_m"]}
+        timestamps = simulation.get("observation_timestamps")
 
     obs_mask = extract_observed_mask(comparison_zip, bounds, rows, cols, cell_size)
     metrics = evaluate_spatial_overlap(sim_mask, obs_mask, cell_area_ha)
@@ -261,7 +272,7 @@ def evaluate_simulation_vs_satellite(
 
     digest = sha256(comparison_zip.read_bytes()).hexdigest()
     acquired_at = next((stamp for _, _, stamp, expected in PRODUCTS if digest == expected), None)
-    start_at = scenario.get("observation_timestamps", {}).get("t0_initial_utc") if scenario else None
+    start_at = (timestamps or {}).get("t0_initial_utc")
     elapsed = None
     if acquired_at and start_at:
         end = datetime.fromisoformat(acquired_at.replace("Z", "+00:00"))
@@ -304,7 +315,7 @@ def main() -> None:
     parser_eval = subparsers.add_parser("evaluate", help="Evaluate simulation against satellite observed perimeter")
     parser_eval.add_argument("--simulation", type=Path, required=True)
     parser_eval.add_argument("--comparison-zip", type=Path, default=Path("data/raw/emsr578/monit01.zip"))
-    parser_eval.add_argument("--scenario", type=Path)
+    parser_eval.add_argument("--scenario", type=Path, help="Original scenario, required for simulations without a grid origin")
     parser_eval.add_argument("--output", type=Path)
 
     args = parser.parse_args()
