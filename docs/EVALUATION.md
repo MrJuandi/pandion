@@ -1099,3 +1099,27 @@ Unseen incidents for the free-water seeds (`UNSEEN_CRITERION.md`, written before
 | No intervention | 46.13 | |
 
 Every seed beats the fair rule on its own (−3.56 to −3.81). Against the burning-only rule the margin is small: −0.28, −0.22, −0.47 for seeds 42, 43, 44, with only seed 44's interval below zero; on EMSR837 alone the three-seed interval reaches zero (−0.25 [−0.58, +0.05]); on EMSR590 the policy is 1.21 ha better (no interval). So on unseen incidents the learned policy clearly beats the fair rule and is about as good as the simplest direct-attack rule, a little better on average. Two activations only.
+
+### Displaced elevations (D-113, 2026-12-22)
+
+The heights of the 43 areas with IGN terrain do not belong to the centres of their cells. Compared with the same IGN model on its native 25 m grid:
+
+- **28 areas in UTM zone 30:** all 1,600 cells of each area equal the 25 m model at points of a fixed 100 m lattice. The displacement is constant within an area and runs from 8 to 95 m between areas (median 42 m).
+- **15 areas in zones 29 and 31:** the displacement varies from cell to cell; its exact rule was not identified.
+- **Size:** mean absolute height error of 7.7 m over the areas, 25 m at worst (EMSR837 AOI07, Plasencia); median turn of the slope direction of 8°. An independent model (Copernicus GLO-30) confirms at Plasencia that the scenario heights are the displaced ones: standard deviation of the difference 29.1 m as stored, 2.2 m once moved.
+
+**Effect on the headline result.** The three D-85 checkpoints were scored again with `pandion.headline_eval` on a temporary copy of the development family whose only change is the corrected heights. The run on the original family reproduced the published summary exactly. No retraining.
+
+| Final burned area, 3 seeds | Held out (288), published heights | Held out, corrected | Development sample (120), published | Development sample, corrected |
+|---|---|---|---|---|
+| Policy | 38.67 | 38.68 | 43.37 | 43.39 |
+| − heuristic | −3.09 [−4.52, −1.88] | −3.05 [−4.36, −1.93] | −2.96 [−4.75, −1.49] | −2.83 [−4.68, −1.33] |
+| − hold-aware | −0.03 [−0.44, +0.35] | 0.00 [−0.43, +0.42] | +0.16 [−0.78, +1.14] | +0.11 [−0.82, +1.06] |
+
+On the held-out scenarios the advantage over the heuristic changes by +0.04 ha [−0.59, +0.72]. The three-seed mean area is unchanged in 75 % of them, but single scenarios can change a lot (77 ha at most), so individual replays of the published family should not be compared with replays on corrected heights.
+
+On 672 development scenarios (16 per area) the corrected heights change the mean burned area by −0.05 ha without aircraft [−0.18, +0.06] and by 0.00 ha with the heuristic [−0.13, +0.13] (bootstrap over areas).
+
+The corrected `terrain_acquire` was run against the live service for one area per UTM zone (EMSR837 AOI07, EMSR602 AOI02, EMSR578). At Plasencia it gives the heights used above; in the other two it differs from them by a standard deviation of 4.5 and 3.3 m, because it avoids the reprojection of the service.
+
+Limits: later policies (D-91 to D-107) were not scored again; EMSR592 and EMSR600 use Copernicus terrain through another path and were not checked; for zones 29 and 31 the corrected heights come from the service's own reprojection of the 25 m grid; that 25 m grid itself lies about 9 m from the 5 m model and GLO-30 at Plasencia.

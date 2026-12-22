@@ -1,7 +1,11 @@
 """Acquire aligned real heights for the reviewed geographic incident family.
 
 Uses IGN/CNIG WCS in Spain and Copernicus GLO-30 DSM outside Spain. Rasterio
-is optional until DSM acquisition is requested; no interpolated/fabricated gaps.
+is optional until DSM acquisition is requested; gaps are rejected, never filled.
+
+The IGN heights are downloaded on the service's own 25 m grid and read here at every
+cell centre (D-113). Asking the service for one value per 100 m cell returns heights
+from points up to about 100 m away.
 """
 from __future__ import annotations
 import argparse
@@ -11,12 +15,57 @@ import json
 import math
 from pathlib import Path
 import subprocess
+from urllib.parse import urlencode
+
+import numpy as np
 
 from .cems_catalog import ACTIVATIONS
-from .environment_family import _assert_family_grids, _dem_url, terrain_filename
+from .environment_family import WCS_BASE, _assert_family_grids, terrain_filename
 from .geographic_ppo import load_geographic_split
-from .geodesy import utm_to_wgs84
-from .pilot_terrain import _parse_ascii
+from .geodesy import utm_to_wgs84, wgs84_to_utm
+from .landscape import read_ascii_grid
+
+NATIVE_COVERAGE, NATIVE_CRS, NATIVE_ZONE, NATIVE_STEP_M = 'Elevacion25830_25', 'EPSG:25830', 30, 25
+
+
+def native_cell_centres(grid) -> tuple[np.ndarray, np.ndarray]:
+    """(x, y) of every cell centre in the CRS of the IGN grid; row 0 is the southern row."""
+    rows,cols,size,x0,y0,crs=grid
+    xs,ys=np.meshgrid(x0+(np.arange(cols)+.5)*size,y0+(np.arange(rows)+.5)*size)
+    if crs==NATIVE_CRS:
+        return xs,ys
+    zone=int(crs[-2:])
+    points=[wgs84_to_utm(*utm_to_wgs84(x,y,zone=zone),zone=NATIVE_ZONE) for x,y in zip(xs.flat,ys.flat)]
+    east,north=np.array(points).T
+    return east.reshape(xs.shape),north.reshape(ys.shape)
+
+
+def native_dem_url(xs: np.ndarray, ys: np.ndarray) -> str:
+    """Request for the unresampled IGN heights around the given points."""
+    def subset(axis,values):
+        low=math.floor(values.min()/NATIVE_STEP_M-3)*NATIVE_STEP_M
+        high=math.ceil(values.max()/NATIVE_STEP_M+3)*NATIVE_STEP_M
+        return ('SUBSET',f'{axis}({low},{high})')
+    return WCS_BASE+'?'+urlencode([('SERVICE','WCS'),('VERSION','2.0.1'),('REQUEST','GetCoverage'),
+        ('COVERAGEID',NATIVE_COVERAGE),('FORMAT','application/asc'),subset('x',xs),subset('y',ys)])
+
+
+def sample_points(native, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """Bilinear heights of a ``read_ascii_grid`` result at the given points, which it must surround."""
+    heights,west,south,size=native
+    u,v=(xs-west)/size-.5,(ys-south)/size-.5
+    j,i=np.floor(u).astype(int),np.floor(v).astype(int)
+    if min(i.min(),j.min())<0 or i.max()+1>=heights.shape[0] or j.max()+1>=heights.shape[1]:
+        raise ValueError('the elevation grid does not cover every cell centre')
+    fu,fv=u-j,v-i
+    return (heights[i,j]*(1-fu)+heights[i,j+1]*fu)*(1-fv)+(heights[i+1,j]*(1-fu)+heights[i+1,j+1]*fu)*fv
+
+
+def _write_aligned(path: Path, grid, heights: np.ndarray) -> None:
+    rows,cols,size,x0,y0,_=grid
+    lines=[f'ncols {cols}',f'nrows {rows}',f'xllcorner {x0}',f'yllcorner {y0}',f'cellsize {size}']
+    lines.extend(' '.join(f'{v:.2f}' for v in row) for row in heights[::-1])
+    path.write_text('\n'.join(lines)+'\n',encoding='ascii')
 
 
 def acquire_terrain(scenarios_dir: Path, output_dir: Path, activations=None) -> dict:
@@ -40,15 +89,20 @@ def acquire_terrain(scenarios_dir: Path, output_dir: Path, activations=None) -> 
         rows,cols,size,x0,y0,crs=grid
         path=output_dir/terrain_filename(activation)
         if ACTIVATIONS[activation]['country']=='Spain':
-            url=_dem_url(activation,grid)
-            subprocess.run(['curl','--fail','--silent','--show-error','--max-time','50',url,'-o',str(path)],check=True)
-            header,values=_parse_ascii(path)
-            if (header['nrows'],header['ncols'])!=(rows,cols) or any(v is None for row in values for v in row):
-                raise ValueError('IGN WCS did not return a complete aligned elevation grid')
-            source={'provider':'IGN/CNIG','dataset':'Elevacion25830_25','native_resolution_m':25,
+            xs,ys=native_cell_centres(grid)
+            url=native_dem_url(xs,ys)
+            native_path=path.with_name(path.stem+'-native.asc')
+            subprocess.run(['curl','--fail','--silent','--show-error','--max-time','50',url,'-o',str(native_path)],check=True)
+            native=read_ascii_grid(native_path)
+            if abs(native[3]-NATIVE_STEP_M)>1e-6:
+                raise ValueError(f'IGN WCS returned {native[3]} m cells instead of {NATIVE_STEP_M} m')
+            _write_aligned(path,grid,sample_points(native,xs,ys))
+            source={'provider':'IGN/CNIG','dataset':NATIVE_COVERAGE,'native_resolution_m':NATIVE_STEP_M,
                     'vertical_reference':'orthometric','acquisition_epoch':None,'url':url,
-                    'source_footprint':'unknown' if 'nodata_value' not in header else 'nodata_encoded',
-                    'resampling':'WCS service default; not specified in request','surface':'terrain',
+                    'source_footprint':'unknown; encoded gaps are rejected',
+                    'native_file':native_path.name,'native_sha256':sha256(native_path.read_bytes()).hexdigest(),
+                    'native_crs':NATIVE_CRS,
+                    'resampling':'bilinear at cell centres from the native grid','surface':'terrain',
                     'license_url':'https://www.ign.es/web/ign/portal/politica-datos'}
         else:
             import rasterio
