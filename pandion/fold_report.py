@@ -25,6 +25,7 @@ from typing import Any, Iterable
 import numpy as np
 
 from .identity import audit_independence, content_hash, incident_group
+from .policy_artifact import inference_config
 
 SCHEMA_VERSION = "nightjar-fold-report-0.2"
 SELECTION_SCHEMA = "nightjar-geographic-ppo-selection-0.1"
@@ -32,9 +33,7 @@ BASELINES = ("heuristic", "containment_heuristic", "no_intervention")
 # Optional baseline, compared only when every loaded report scored it (older reports lack it).
 HOLD_AWARE = "hold_aware_heuristic"
 # Fields that define the experiment; reports that differ in any of them are not comparable.
-CONFIG_FIELDS = ("recurrent", "ppo", "input_mode", "action_mode", "include_ros", "include_thermal",
-                 "fleet_size", "imagery_dir", "candidates_count", "slot_features", "skip_forced", "updates", "episodes_per_update",
-                 "training_settings", "device")
+CONFIG_FIELDS = ("ppo", "candidates_count", "updates", "episodes_per_update", "training_settings", "device")
 
 
 def load_reports(paths: Iterable[Path | str]) -> list[dict[str, Any]]:
@@ -55,7 +54,21 @@ def load_reports(paths: Iterable[Path | str]) -> list[dict[str, Any]]:
 
 
 def _config(report: dict[str, Any]) -> dict[str, Any]:
+    inf = inference_config(report)
     config = {field: report.get(field) for field in CONFIG_FIELDS}
+    for field in ("recurrent", "input_mode", "action_mode", "include_ros", "include_thermal",
+                  "fleet_size", "imagery_dir", "slot_features", "skip_forced", "drop_distances"):
+        config[field] = inf[field]
+    for flag in ("action_features", "action_skip", "measured_intensity"):
+        config[flag] = bool(inf.get(flag, False))
+    config["water_model"] = inf.get("water_model")
+    config["frontier_ceiling"] = inf.get("frontier_ceiling")
+    aux_hashes = (report.get("artifact") or {}).get("auxiliary_sha256") or {}
+    for key, path in inf.items():
+        if key.startswith("learned_"):
+            config[key] = aux_hashes.get(key, path)
+    # rollout_workers only affects speed; rollout_envs changes RNG consumption.
+    config["collection"] = {"rollout_envs": (report.get("collection") or {}).get("rollout_envs", 1)}
     dataset = report.get("dataset", {})
     config["scenarios_dir"] = dataset.get("scenarios_dir")
     splits = dataset.get("splits", {})
@@ -84,9 +97,21 @@ def _baseline_names(reports: list[dict[str, Any]]) -> tuple[str, ...]:
 def check_comparable(reports: list[dict[str, Any]]) -> dict[str, Any]:
     """The shared configuration; raises if reports differ in anything but fold and seed."""
     reference = _config(reports[0])
+    ref_inf = inference_config(reports[0])
+    ref_aux = (reports[0].get("artifact") or {}).get("auxiliary_sha256") or {}
     for report in reports[1:]:
         config = _config(report)
-        differing = sorted(key for key in reference if config[key] != reference[key])
+        inf = inference_config(report)
+        aux = (report.get("artifact") or {}).get("auxiliary_sha256") or {}
+        keys = sorted(set(reference) | set(config))
+        differing = []
+        for key in keys:
+            if key.startswith("learned_"):
+                same = (ref_aux[key] == aux[key]) if (key in ref_aux and key in aux) else (ref_inf.get(key) == inf.get(key))
+                if not same:
+                    differing.append(key)
+            elif config.get(key) != reference.get(key):
+                differing.append(key)
         if differing:
             raise ValueError(f"{report['_path']} differs from {reports[0]['_path']} in: {', '.join(differing)}")
     seen: set[tuple[str, int]] = set()
@@ -177,6 +202,8 @@ def summarise(reports: list[dict[str, Any]], *, resamples: int = 10000, seed: in
             warnings.append("Some execution settings are absent from the legacy report.")
         if not report.get("training_settings"):
             warnings.append("Training budget/reward/selection settings are incomplete.")
+        if not report.get("collection"):
+            warnings.append("Collection settings are absent from the legacy report.")
         holdout_entries = {e["scenario_id"]: e for e in splits.get("holdout", [])}
         if holdout_entries:
             rows = report["holdout"]["rows"]
