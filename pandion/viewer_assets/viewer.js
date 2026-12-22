@@ -153,8 +153,8 @@
     $('cam-chase').addEventListener('click', () => setCamMode('chase'));
     $('cam-front').addEventListener('click', () => setCamMode('front'));
     $('camera-reset').addEventListener('click', resetCamera);
-    $('zoom-in').addEventListener('click', () => views.forEach((v) => v.renderer.zoomBy(1.25)));
-    $('zoom-out').addEventListener('click', () => views.forEach((v) => v.renderer.zoomBy(1 / 1.25)));
+    $('zoom-in').addEventListener('click', () => moveCameras((r) => r.zoomBy(1.25)));
+    $('zoom-out').addEventListener('click', () => moveCameras((r) => r.zoomBy(1 / 1.25)));
     $('export-png').addEventListener('click', exportPng);
     document.querySelectorAll('.nav-link,.brand').forEach((link) => link.addEventListener('click', (e) => { e.preventDefault(); setView(link.hash.slice(1)); }));
     document.addEventListener('keydown', globalKey);
@@ -295,6 +295,11 @@
     }
     $('camera-hint').textContent = `${mode === '2d' || rendererFailed ? 'Drag to pan' : 'Drag to orbit · Right-drag or Shift-drag to pan'} · Wheel to zoom · Double-click to center · Arrow keys to pan · Space to play`;
   }
+  // Every panel moves once: with syncing off, each move would also be copied to the panels still to move.
+  function moveCameras(move) {
+    syncing = true;
+    try { for (const v of views) move(v.renderer); } finally { syncing = false; }
+  }
   function resetCamera() {
     if (camMode === 'chase' || camMode === 'front') markCamMode('3d');
     for (const v of views) { v.renderer.setCameraMode(camMode); v.renderer.resetCamera(false, true); }
@@ -392,9 +397,9 @@
   function canvasKey(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;   // leave browser shortcuts alone
     const map = {ArrowLeft: [-0.06, 0], ArrowRight: [0.06, 0], ArrowUp: [0, 0.06], ArrowDown: [0, -0.06], a: [-0.06, 0], d: [0.06, 0], w: [0, 0.06], s: [0, -0.06]};
-    if (map[e.key]) { e.preventDefault(); views.forEach((v) => v.renderer.panBy(...map[e.key])); }
-    else if (e.key === '+' || e.key === '=') { e.preventDefault(); views.forEach((v) => v.renderer.zoomBy(1.2)); }
-    else if (e.key === '-') { e.preventDefault(); views.forEach((v) => v.renderer.zoomBy(1 / 1.2)); }
+    if (map[e.key]) { e.preventDefault(); moveCameras((r) => r.panBy(...map[e.key])); }
+    else if (e.key === '+' || e.key === '=') { e.preventDefault(); moveCameras((r) => r.zoomBy(1.2)); }
+    else if (e.key === '-') { e.preventDefault(); moveCameras((r) => r.zoomBy(1 / 1.2)); }
     else if (e.key === 'Home' || e.key === '0') { e.preventDefault(); resetCamera(); }
     else if (e.key === ' ') { e.preventDefault(); e.stopPropagation(); if (!ui.play.disabled) togglePlay(); }
   }

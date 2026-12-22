@@ -110,6 +110,7 @@ write_viewer_html([base, alt_drops, curtains, outside], Path(sys.argv[1]))
     await page.goto(pathToFileURL(target).href);
 
     const slider = page.locator('#time-slider');
+    await page.locator('#legend summary').click();   // layers and relief start folded
 
     // 1. Switching replays with identical drop counts must update drop ring positions.
     await slider.fill('60');
@@ -165,7 +166,7 @@ write_viewer_html([base, alt_drops, curtains, outside], Path(sys.argv[1]))
       const s = new window.PandionScene3D(host);
       const r = PandionViewer.views[0].replay;
       s.setReplay(r, 1.5);
-      s.setState({now: 60, mode: 'combined', style: 'fuel', layers: {front: true, burn: true, reports: false, drops: true, track: true, contours: true, labels: true, grid: false, smoke: false}, allDrops: r.drops, drops: r.drops, refills: [[150, 150]], waterLabel: [250, 250], fleet: [{index: 0, position: [250, 250], heading: [1, 0], trail: [[50, 50], [250, 250]], labelLines: ['NJ-01', 'Standby'], accent: '#7dd3fc'}]}, window.PandionFire.fireState(r, 60));
+      s.setState({now: 60, mode: 'combined', style: 'fuel', layers: {front: true, burn: true, reports: false, drops: true, track: true, contours: true, labels: true, grid: false, smoke: false}, allDrops: r.drops, drops: r.drops, refills: [[150, 150]], waterLabel: [250, 250], fleet: [{index: 0, position: [250, 250], heading: [1, 0], trail: [[50, 50], [250, 250]], labelLines: ['PN-01', 'Standby'], accent: '#7dd3fc'}]}, window.PandionFire.fireState(r, 60));
       s.frame(100);
       const before = {...s.renderer.info.memory};
       s.dispose();
@@ -266,12 +267,29 @@ write_viewer_html([base, alt_drops, curtains, outside], Path(sys.argv[1]))
       return {outside: r.chaseOutside, mode: r.mode, centerIn: inView(center), edgeIn: inView(edge), center: center.toArray(), edge: edge.toArray()};
     });
     assert.equal(chaseOut.outside, true, 'Defect 7: chaseOutside must be true outside grid');
+    await page.waitForFunction(() => !document.getElementById('off-map').hidden);
+    await page.evaluate(() => { document.getElementById('camera-hint').hidden = false; });
+    assert.equal(await page.locator('#camera-hint').isVisible(), false, 'controls hint overlaps the off-map notice');
     assert.equal(chaseOut.mode, 'chase');
     assert.ok(chaseOut.centerIn || chaseOut.edgeIn, `Defect 7: neither terrain center nor nearest edge in view (${JSON.stringify(chaseOut)})`);
     await slider.fill('120');
     await settle(page, 120);
     assert.equal(await page.evaluate(() => PandionViewer.views[0].renderer.chaseOutside), false, 'Defect 7: chaseOutside must reset when returning');
     await page.locator('#view-3d').click();
+
+    // One zoom click moves every comparison panel exactly once.
+    await page.selectOption('#scenario-select', 'scene-test');
+    await page.locator('.nav-link[href="#comparacion"]').click();
+    await settle(page, 90);
+    const distances = () => page.evaluate(() => PandionViewer.views.map(v => {
+      const s = v.renderer.cameraState(); return s.position.distanceTo(s.target);
+    }));
+    const farther = await distances();
+    await page.locator('#zoom-in').click();
+    const closer = await distances();
+    assert.ok(farther.length >= 2);
+    farther.forEach((d, i) => assert.ok(Math.abs(d / closer[i] - 1.25) < 0.01, `zoom applied more than once (panel ${i}: ${d / closer[i]})`));
+    await page.locator('.nav-link[href="#mapa"]').click();
 
     // 9. prefers-reduced-motion: freeze smoke, flicker, rotors, immediate transitions, keep water/playback.
     await page.selectOption('#scenario-select', 'scene-test');
@@ -352,7 +370,7 @@ write_viewer_html([base, alt_drops, curtains, outside], Path(sys.argv[1]))
       assert.deepEqual(centerCell, targetCell, 'Defect 8: dblclick did not center clicked point');
 
       // Comparison panels sync on flat map mouse interactions.
-      await flatPage.locator('#compare-toggle').click();
+      await flatPage.locator('.nav-link[href="#comparacion"]').click();
       const cbox = await flatPage.locator('#map-canvas').boundingBox();
       await flatPage.mouse.move(cbox.x + cbox.width / 2, cbox.y + cbox.height / 2);
       await flatPage.mouse.down();
@@ -364,6 +382,9 @@ write_viewer_html([base, alt_drops, curtains, outside], Path(sys.argv[1]))
         b: PandionViewer.views[1].renderer.cameraState(),
       }));
       assert.deepEqual(synced.a, synced.b, 'Defect 8: comparison panels out of sync on flat map');
+      await flatPage.locator('#zoom-in').click();
+      const zoomed = await flatPage.evaluate(() => PandionViewer.views.map(v => v.renderer.cameraState().zoom));
+      zoomed.forEach(z => assert.ok(Math.abs(z / synced.a.zoom - 1.25) < 0.01, `flat zoom applied more than once (${z / synced.a.zoom})`));
       assert.deepEqual(flatErrors, []);
     } finally { await flatBrowser.close(); }
 

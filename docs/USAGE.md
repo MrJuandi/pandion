@@ -163,6 +163,7 @@ With Node, Playwright and its Chromium browser installed and resolvable, the opt
 
 ```sh
 PANDION_PYTHON=.venv/bin/python node tests/viewer_browser.cjs
+PANDION_PYTHON=.venv/bin/python node tests/scene_browser.cjs
 ```
 
 The browser check generates a deterministic five-replay fixture and covers the WebGL scene, live fire and aircraft state, height-datum invariance, camera zoom/reset/keyboard/orthographic/chase/orbit controls, layer and colour changes, the causal decision inspector, observation-only rendering, strict two-policy comparison with a synchronized camera, static cartography, playback, view navigation and deep links, the 390 px layout, and a forced WebGL-disabled fallback. It forces SwiftShader so it runs headless. These checks establish interface behavior, not physical or PPO performance; pixel comparisons are not cross-platform rendering guarantees.

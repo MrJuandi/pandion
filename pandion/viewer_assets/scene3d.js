@@ -475,7 +475,7 @@
           this.transition = null; this.controls.update(); this.onCameraChange?.(this);
         }
       };
-      this.motionQuery?.addEventListener?.('change', this._onMotionChange) ?? this.motionQuery?.addListener?.(this._onMotionChange);
+      this.motionQuery?.addEventListener('change', this._onMotionChange);
       this.raycaster = new T.Raycaster();
       this.mode = '3d'; this.transition = null; this.state = null; this.r = null; this.terrainCache = new Map(); this.replayGen = 0;
       this.resizeObserver = new ResizeObserver(() => this.resize()); this.resizeObserver.observe(host);
@@ -990,7 +990,7 @@
     }
     dispose() {
       this.resizeObserver.disconnect(); this.controls.dispose();
-      this.motionQuery?.removeEventListener?.('change', this._onMotionChange) ?? this.motionQuery?.removeListener?.(this._onMotionChange);
+      this.motionQuery?.removeEventListener('change', this._onMotionChange);
       disposeObject(this.markerGroup); this.markerGroup.clear();
       this.dropGroup.clear(); this.dropGeometry.dispose(); this.dropMaterial.dispose();
       this.colorTexture?.dispose(); this.glowTexture?.dispose(); this.scene.background?.dispose?.(); this.sun.shadow?.dispose?.();
