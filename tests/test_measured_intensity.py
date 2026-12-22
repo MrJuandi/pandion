@@ -70,6 +70,43 @@ class BlindRuleTests(unittest.TestCase):
         self.assertEqual(choose_order("blind_hold_aware_heuristic", everywhere, candidates=options)["type"], "DROP")
 
 
+class SameInformationTests(unittest.TestCase):
+    def test_hold_limits_never_reach_the_measured_inputs_before_the_fire_shows_them(self):
+        """Fly the same episode under other hold limits: while arrivals, drops and aircraft agree,
+        the measured inputs must agree too, with and without the image (SIM-04)."""
+        import pandion.geographic_integrated as g
+        from pandion.policy_inputs import GeographicInputTensorizer
+        scenario = with_weather(growing_fire_scenario(), (0.08, 0.09, 0.10, 0.08, 0.6, 0.9), (0.7, 0.7))
+        rows, cols = scenario["grid"]["rows"], scenario["grid"]["cols"]
+        flights, keep = [], g.DROP_HOLD_LIMITS_KW_M
+        try:
+            for limits in (keep, ((1, 0.001), (3, 0.002))):
+                g.DROP_HOLD_LIMITS_KW_M = limits
+                flights.append([d["observation"] for d in run_geographic_integrated(scenario, policy="heuristic")["decisions"]])
+        finally:
+            g.DROP_HOLD_LIMITS_KW_M = keep
+        options = {"measured_intensity": True, "focus_slots": True, "action_features": True}
+        image = np.zeros((rows * 4, cols * 4, 3), dtype=np.uint8)
+        inputs = {"cells": lambda: GeographicInputTensorizer(scenario, None, explicit_fire=True, **options),
+                  "image": lambda: GeographicInputTensorizer(scenario, image, include_thermal=True, **options)}
+
+        def seen(obs):
+            fire = [[(c["fire_detected"], c["arrival_time_s"], c["visible_state"], c["thermal_byte"]) for c in line]
+                    for line in obs["fire"]["cells"]]
+            return obs["time_s"], fire, obs["aircraft"], obs["known_treated_cells"]
+        held = 0
+        for a, b in zip(*flights):
+            if seen(a) != seen(b):
+                break
+            held += any(x["fire_state"] != y["fire_state"] for p, q in zip(a["fire"]["cells"], b["fire"]["cells"])
+                        for x, y in zip(p, q))
+            for name, build in inputs.items():
+                with self.subTest(name, time_s=a["time_s"]):
+                    for left, right in zip(build().extract(a), build().extract(b), strict=True):
+                        np.testing.assert_array_equal(left, right)
+        self.assertGreater(held, 0)  # the simulator did know something the camera did not show
+
+
 class BlindOrderTests(unittest.TestCase):
     def test_untreated_cells_come_first_and_then_the_dimmer_fire(self):
         from pandion.policies import choose_order

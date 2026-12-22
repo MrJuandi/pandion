@@ -214,14 +214,20 @@ class GeographicInputTensorizer:
             self._ros_cache[key] = np.minimum(np.log1p(ros) / log1p(ROS_SCALE_M_MIN), 1.0).astype(np.float32)
         return self._ros_cache[key]
 
+    def _state_key(self, observation: dict) -> str:
+        """Fire label every input draws. With the measured sensor or water on burning cells it is the
+        camera's, which does not tell whether water holds the front (D-95)."""
+        return ("visible_state" if self.measured_intensity or observation.get("water_on_burning", False)
+                else "fire_state")
+
     def fire_channels(self, observation: dict) -> np.ndarray:
         """Explicit [3, H, W] burning, burned and time-since-arrival / horizon."""
+        state_key = self._state_key(observation)
         out = np.zeros((self.FIRE_CHANNELS, self.rows, self.cols), dtype=np.float32)
         now = float(observation.get("time_s", 0.0))
         for r, line in enumerate(observation["fire"]["cells"]):
             for c, cell in enumerate(line):
-                state = (cell.get("visible_state", cell["fire_state"])
-                         if observation.get("water_on_burning") else cell["fire_state"])
+                state = cell[state_key]
                 out[0, r, c] = state == "burning"
                 out[1, r, c] = state == "burned"
                 if cell.get("arrival_time_s") is not None:
@@ -248,9 +254,9 @@ class GeographicInputTensorizer:
         burning_enabled = observation.get("water_on_burning", False)
         rgb = None
         if self.base_image is not None:
-            use_visible = self.measured_intensity or burning_enabled
-            state_key = "visible_state" if use_visible else "fire_state"
-            masks = state_masks(observation, state_key) if self.include_thermal or use_visible else None
+            state_key = self._state_key(observation)
+            masks = (state_masks(observation, state_key)
+                     if self.include_thermal or state_key == "visible_state" else None)
             view = compose_view(self.base_image, observation, self.px_per_cell, masks=masks)
             rgb = np.moveaxis(view, -1, 0)
             if self.include_thermal:
