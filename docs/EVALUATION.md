@@ -1120,4 +1120,6 @@ On the held-out scenarios the advantage over the heuristic changes by +0.04 ha [
 
 On 672 development scenarios (16 per area) the corrected heights change the mean burned area by −0.05 ha without aircraft [−0.18, +0.06] and by 0.00 ha with the heuristic [−0.13, +0.13] (bootstrap over areas).
 
+The corrected `terrain_acquire` was run against the live service for one area per UTM zone (EMSR837 AOI07, EMSR602 AOI02, EMSR578). At Plasencia it gives the heights used above; in the other two it differs from them by a standard deviation of 4.5 and 3.3 m, because it avoids the reprojection of the service.
+
 Limits: later policies (D-91 to D-107) were not scored again; EMSR592 and EMSR600 use Copernicus terrain through another path and were not checked; for zones 29 and 31 the corrected heights come from the service's own reprojection of the 25 m grid; that 25 m grid itself lies about 9 m from the 5 m model and GLO-30 at Plasencia.
