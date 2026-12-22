@@ -278,10 +278,10 @@ python3 -m pandion.workspace --scenarios-dir runs/geographic-multi-ignition-fami
 
 ### Rebuilding the project page
 
-`site/` shows one held-out scenario of the D-85 policy, seed 43. Put `seed43.json`, `seed43.pt` and `seed43.pt.artifact.json` of `runs/geographic-vine-d85-20261117` in their own folder (`runs/site-fold` below), then:
+`site/` shows one held-out scenario of the D-85 policy, seed 43. Put `seed43.json`, `seed43.pt` and `seed43.pt.artifact.json` of `runs/geographic-vine-d85-20261117` in their own folder (`runs/folds-vine` below), then:
 
 ```sh
-python3 -m pandion.workspace --scenarios-dir runs/geographic-multi-ignition-family-d73-20261006 --folds-dir runs/site-fold --output-dir runs/workspace-site --imagery-dir runs/geographic-imagery-s2-d73-px4-20261006 --display-imagery-dir runs/geographic-imagery-s2-d73-new-20261006 --scenario geographic-dev-emsr837_aoi07-06-mf00
+python3 -m pandion.workspace --scenarios-dir runs/geographic-multi-ignition-family-d73-20261006 --folds-dir runs/folds-vine --output-dir runs/workspace-site --imagery-dir runs/geographic-imagery-s2-d73-px4-20261006 --display-imagery-dir runs/geographic-imagery-s2-d73-new-20261006 --scenario geographic-dev-emsr837_aoi07-06-mf00
 python3 site/extract_episode.py runs/workspace-site/index.html
 ```
 

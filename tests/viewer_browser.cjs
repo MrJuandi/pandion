@@ -133,6 +133,7 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     // Three readouts by default; layers and the remaining panels open on request.
     assert.equal(await page.locator('#legend').getAttribute('open'), null);
     assert.equal(await page.locator('.readout').count(), 3);
+    assert.match(await page.locator('#camera-hint').textContent(), /Drag to orbit/);
     assert.equal(await page.locator('#details').isVisible(), false);
     await page.locator('#details-toggle').click();
     assert.equal(await page.locator('#details-toggle').getAttribute('aria-expanded'), 'true');

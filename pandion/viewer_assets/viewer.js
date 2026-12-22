@@ -170,7 +170,7 @@
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     window.addEventListener('load', () => requestAnimationFrame(toTop), {once: true});
     if ('ResizeObserver' in window) new ResizeObserver(() => drawTimelineGrowth()).observe($('timeline-growth'));
-    fillPolicies(); updateCompare(); setView(activeView); toTop();
+    markCamMode(camMode); fillPolicies(); updateCompare(); setView(activeView); toTop();
     requestAnimationFrame(loop);
   }
   function fillPolicies() {
@@ -725,7 +725,7 @@
     $('environment-mode').textContent = modeName; ui.environment.classList.toggle('is-empty', !env.weather_mode && !stat); ui.environment.classList.toggle('is-static', stat);
     const t = Math.min(now, r.horizon_s);
     const origin = env.time_origin_utc || r.time_origin_utc || r.metadata?.acquired_at_utc, date = origin ? new Date(Date.parse(origin) + (t * 1000)) : null;
-    $('environment-time').textContent = `UTC time ${date && !Number.isNaN(date.valueOf()) ? date.toISOString().replace('.000Z', 'Z') : '—'} · t = ${fmt(t, 0)} s`;
+    $('environment-time').textContent = `${clock(t)} into the episode${date && !Number.isNaN(date.valueOf()) ? ` · ${date.toISOString().replace('.000Z', 'Z')}` : ''}`;
     let active = null;
     if (env.weather_mode === 'station_intervals' || env.weather_mode === 'synthetic_intervals') active = activeForcing(r, t);
     else if (env.weather_mode === 'constant_synthetic') active = {midflame_wind_to_m_s: r.metadata?.wind_to_m_s || r.wind_to_m_s || null, moisture: null, station_weather: null};
