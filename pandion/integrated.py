@@ -77,7 +77,7 @@ def run_integrated(
 
     arrival: list[list[float | None]] = [[None] * cols for _ in range(rows)]
     barrier = [[False] * cols for _ in range(rows)]
-    queue: list[tuple[float, int, int]] = [(0.0, r, c) for r, c in fire["ignitions"]]
+    queue = sorted((0.0, r, c, -1, -1) for r, c in fire["ignitions"])
     best = [[float("inf")] * cols for _ in range(rows)]
     for r, c in fire["ignitions"]:
         best[r][c] = 0.0
@@ -94,26 +94,45 @@ def run_integrated(
     schedule_index = 0
     pending_observation = None
 
+    def open_cell(r: int, c: int) -> bool:
+        return burnable(r, c) and not barrier[r][c]
+
+    def can_spread(r: int, c: int, nr: int, nc: int) -> bool:
+        return (0 <= nr < rows and 0 <= nc < cols and open_cell(nr, nc)
+                and (r == nr or c == nc or (open_cell(nr, c) and open_cell(r, nc))))
+
+    def relax(time: float, r: int, c: int, nr: int, nc: int) -> None:
+        if not can_spread(r, c, nr, nc) or arrival[nr][nc] is not None:
+            return
+        direction = (nc - c, nr - r)
+        source_rate = fm1_directional_rate(fire["moisture"][r][c], fire["wind"], gradients[r][c], direction)
+        target_rate = fm1_directional_rate(fire["moisture"][nr][nc], fire["wind"], gradients[nr][nc], direction)
+        distance = hypot(*direction) * cell
+        candidate = time + distance / (2 * source_rate) + distance / (2 * target_rate)
+        if candidate < best[nr][nc]:
+            best[nr][nc] = candidate
+            heappush(queue, (candidate, nr, nc, r, c))
+
     def advance_fire(until_s: float) -> None:
         while queue and queue[0][0] <= until_s + 1e-9:
-            time, r, c = heappop(queue)
-            if time != best[r][c] or arrival[r][c] is not None or barrier[r][c] or not burnable(r, c):
+            time, r, c, sr, sc = heappop(queue)
+            if time != best[r][c] or arrival[r][c] is not None or not open_cell(r, c):
+                continue
+            if sr >= 0 and not can_spread(sr, sc, r, c):
+                # Barriers can only close steps, and travel times are fixed.
+                # A still-open step was already considered when its source
+                # was reached, so it cannot produce an arrival before time.
+                best[r][c] = float("inf")
+                for dr, dc in NEIGHBORS:
+                    pr, pc = r - dr, c - dc
+                    if 0 <= pr < rows and 0 <= pc < cols:
+                        previous = arrival[pr][pc]
+                        if previous is not None:
+                            relax(previous, pr, pc, r, c)
                 continue
             arrival[r][c] = time
             for dr, dc in NEIGHBORS:
-                nr, nc = r + dr, c + dc
-                if not (0 <= nr < rows and 0 <= nc < cols) or not burnable(nr, nc) or barrier[nr][nc]:
-                    continue
-                if dr and dc and (not burnable(r + dr, c) or not burnable(r, c + dc) or barrier[r + dr][c] or barrier[r][c + dc]):
-                    continue
-                direction = (dc, dr)
-                source_rate = fm1_directional_rate(fire["moisture"][r][c], fire["wind"], gradients[r][c], direction)
-                target_rate = fm1_directional_rate(fire["moisture"][nr][nc], fire["wind"], gradients[nr][nc], direction)
-                distance = hypot(dc, dr) * cell
-                candidate = time + distance / (2 * source_rate) + distance / (2 * target_rate)
-                if candidate < best[nr][nc]:
-                    best[nr][nc] = candidate
-                    heappush(queue, (candidate, nr, nc))
+                relax(time, r, c, r + dr, c + dc)
 
     def apply_drop(event: dict) -> None:
         x, y = event["position_m"]
