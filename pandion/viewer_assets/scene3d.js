@@ -125,8 +125,8 @@
       const e = (rr, cc) => this.elevation(clamp(rr, 0, this.rows - 1), clamp(cc, 0, this.cols - 1)) ?? this.elevation(row, col) ?? 0;
       const dzdx = (e(row, col + 1) - e(row, col - 1)) / (2 * this.size), dzdy = (e(row + 1, col) - e(row - 1, col)) / (2 * this.size);
       const slope = Math.atan(Math.hypot(dzdx, dzdy)), aspect = Math.atan2(dzdy, -dzdx);
-      const zenith = Math.PI / 4, azimuth = (360 - 315 + 90) * Math.PI / 180;   // NW sun, 45° altitude
-      return Math.cos(zenith) * Math.cos(slope) + Math.sin(zenith) * Math.sin(slope) * Math.cos(azimuth - aspect);
+      const zenith = Math.PI / 4, az = 315 * Math.PI / 180;   // NW sun, 45° altitude
+      return Math.cos(zenith) * Math.cos(slope) + Math.sin(zenith) * Math.sin(slope) * Math.cos(az - Math.PI / 2 - aspect);
     }
     slopeDeg(row, col) {
       const e = (rr, cc) => this.elevation(clamp(rr, 0, this.rows - 1), clamp(cc, 0, this.cols - 1)) ?? 0;
@@ -392,6 +392,21 @@
     const t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; t.anisotropy = 8; return t;
   }
 
+  function disposeObject(root) {
+    root.traverse(o => {
+      if (o.geometry && !o.isSprite) o.geometry.dispose();
+      if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) { m.map?.dispose?.(); m.emissiveMap?.dispose?.(); m.dispose?.(); }
+    });
+  }
+  function heightIn(t, x, y) {
+    if (!t) return null;
+    const u = x / t.size * t.s, v = y / t.size * t.s;
+    if (!(u >= 0 && v >= 0 && u <= t.NC && v <= t.NR)) return null;
+    const j = Math.min(t.NC - 1, Math.floor(u)), i = Math.min(t.NR - 1, Math.floor(v)), fu = u - j, fv = v - i, w = t.NC + 1;
+    const h = (a, b) => t.heights[a * w + b];
+    return (h(i, j) * (1 - fu) + h(i, j + 1) * fu) * (1 - fv) + (h(i + 1, j) * (1 - fu) + h(i + 1, j + 1) * fu) * fv;
+  }
+
   // ---------------------------------------------------------------------------
   // Interactive scene
   // ---------------------------------------------------------------------------
@@ -441,19 +456,35 @@
       this.aircraftVisuals = new Map([[0, {aircraft: this.aircraft, label: this.label, leader: this.leader,
         nadir: this.nadir, trail: this.trail, groundTrack: this.groundTrack}]]);
       this.dropGroup = new T.Group(); scene.add(this.dropGroup);
+      this.dropGeometry = new T.RingGeometry(0.22, 0.3, 36);
+      this.dropMaterial = new T.MeshBasicMaterial({color: 0x38bdf8, transparent: true, opacity: 0.85, side: T.DoubleSide, depthWrite: false});
       this.markerGroup = new T.Group(); scene.add(this.markerGroup);
       this.water = makeParticles(420, 0xd8f3ff, 0.9); scene.add(this.water);
       this.smoke = makeParticles(640, 0xb3aba1, 0.11); scene.add(this.smoke);
-      this.smokeSources = [];
+      this.smokeSources = []; this.activeDrops = [];
 
+      this.motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
       this.controls = new T.OrbitControls(this.persp, this.canvas);
-      Object.assign(this.controls, {enableDamping: true, dampingFactor: 0.09, screenSpacePanning: true, maxPolarAngle: Math.PI / 2 - 0.05, minPolarAngle: 0.02, panSpeed: 1, zoomSpeed: 1.1, rotateSpeed: 0.8});
+      Object.assign(this.controls, {enableDamping: !this.reducedMotion, dampingFactor: 0.09, screenSpacePanning: true, maxPolarAngle: Math.PI / 2 - 0.05, minPolarAngle: 0.02, panSpeed: 1, zoomSpeed: 1.1, rotateSpeed: 0.8});
       this.controls.addEventListener('change', () => { if (!this.syncing && this.onCameraChange) this.onCameraChange(this); });
       this.controls.addEventListener('start', () => { this.transition = null; if (this.mode === 'chase' || this.mode === 'front') { this.mode = '3d'; this.onModeChange?.(this.mode); } });
+      this._onMotionChange = () => {
+        this.controls.enableDamping = !this.reducedMotion;
+        if (this.reducedMotion && this.transition) {
+          this.camera.position.copy(this.transition.position); this.controls.target.copy(this.transition.target);
+          this.transition = null; this.controls.update(); this.onCameraChange?.(this);
+        }
+      };
+      this.motionQuery?.addEventListener?.('change', this._onMotionChange) ?? this.motionQuery?.addListener?.(this._onMotionChange);
       this.raycaster = new T.Raycaster();
-      this.mode = '3d'; this.transition = null; this.state = null; this.r = null; this.terrainCache = new Map();
+      this.mode = '3d'; this.transition = null; this.state = null; this.r = null; this.terrainCache = new Map(); this.replayGen = 0;
       this.resizeObserver = new ResizeObserver(() => this.resize()); this.resizeObserver.observe(host);
       this.resize();
+    }
+    get reducedMotion() { return Boolean(this.motionQuery?.matches); }
+    get chaseOutside() {
+      return this.mode === 'chase' && !!this.aircraft?.visible && !!this.terrain
+        && this.heightAt(this.aircraft.position.x + this.W / 2, this.H / 2 - this.aircraft.position.z) === null;
     }
 
     resize() {
@@ -473,12 +504,15 @@
     // ---- terrain -------------------------------------------------------------
     setReplay(r, exaggeration) {
       if (this.r === r && this.exaggeration === exaggeration) return;
-      const previousKey = this.terrainKey;
-      this.r = r; this.exaggeration = exaggeration;
+      const previousKey = this.terrainKey, previousEx = this.lastExaggeration, previousTerrain = this.terrain;
+      this.r = r; this.exaggeration = exaggeration; this.replayGen++;
       this.painter = r.__painter || (r.__painter = new TexturePainter(r));
       const key = terrainKey(r) + '|' + exaggeration;
       let terrain = this.terrainCache.get(key);
-      if (!terrain) { terrain = this.buildTerrain(r, exaggeration); this.terrainCache.set(key, terrain); }
+      if (!terrain) {
+        if (this.terrainCache.size >= 12) for (const [k, v] of this.terrainCache) if (v !== previousTerrain) { disposeObject(v.group); this.terrainCache.delete(k); break; }
+        terrain = this.buildTerrain(r, exaggeration); this.terrainCache.set(key, terrain);
+      }
       if (this.terrain !== terrain) { if (this.terrain) this.terrainGroup.remove(this.terrain.group); this.terrainGroup.add(terrain.group); this.terrain = terrain; }
       this.colorTexture?.dispose(); this.glowTexture?.dispose();
       this.colorTexture = new T.CanvasTexture(this.painter.color); this.glowTexture = new T.CanvasTexture(this.painter.glow);
@@ -502,7 +536,14 @@
       this.updateOrthoFrustum();
       this.terrainKey = terrainKey(r);
       if (previousKey !== this.terrainKey) this.resetCamera(true);
-      else if (this.lastExaggeration !== exaggeration) this.resetCamera(false);
+      else if (previousEx !== exaggeration && previousTerrain && this.camera !== this.ortho) {
+        const tx = this.controls.target.x + this.W / 2, ty = this.H / 2 - this.controls.target.z;
+        const oldH = heightIn(previousTerrain, tx, ty), newH = this.heightAt(tx, ty);
+        const dh = oldH !== null && newH !== null ? newH - oldH : (this.relief - previousTerrain.relief) * 0.28;
+        this.camera.position.y += dh; this.controls.target.y += dh;
+        if (this.transition) { this.transition.position.y += dh; this.transition.target.y += dh; }
+        this.controls.update();
+      }
       this.lastExaggeration = exaggeration;
       this.renderer.shadowMap.needsUpdate = true;
       this.state = null;
@@ -606,14 +647,7 @@
     }
 
     /** Display-surface height (world y) at local metres; null outside the modelled grid. */
-    heightAt(x, y) {
-      const t = this.terrain; if (!t) return null;
-      const u = x / t.size * t.s, v = y / t.size * t.s;
-      if (!(u >= 0 && v >= 0 && u <= t.NC && v <= t.NR)) return null;
-      const j = Math.min(t.NC - 1, Math.floor(u)), i = Math.min(t.NR - 1, Math.floor(v)), fu = u - j, fv = v - i, w = t.NC + 1;
-      const h = (a, b) => t.heights[a * w + b];
-      return (h(i, j) * (1 - fu) + h(i, j + 1) * fu) * (1 - fv) + (h(i + 1, j) * (1 - fu) + h(i + 1, j + 1) * fu) * fv;
-    }
+    heightAt(x, y) { return heightIn(this.terrain, x, y); }
     world(x, y, lift = 0) {
       const g = this.heightAt(x, y);
       return new T.Vector3(x - this.W / 2, (g ?? this.baseY) + lift, this.H / 2 - y);
@@ -706,25 +740,29 @@
 
     updateDrops(state) {
       const drops = state.layers.drops ? state.allDrops || [] : [];
-      const key = drops.filter(d => d.time_s <= state.now).length + ':' + drops.length;
+      const visible = drops.filter(d => d.time_s <= state.now);
+      const key = [this.replayGen, this.terrainKey, this.exaggeration, Boolean(state.layers.drops), visible.length, drops.length].join('|');
       if (key !== this.dropKey) {
         this.dropKey = key; this.dropGroup.clear();
-        for (const d of drops) {
-          if (d.time_s > state.now || !Array.isArray(d.position_m)) continue;
+        for (const d of visible) {
+          if (!Array.isArray(d.position_m)) continue;
           const g = this.world(d.position_m[0], d.position_m[1], this.symbol * 0.06);
-          const ring = new T.Mesh(new T.RingGeometry(this.symbol * 0.22, this.symbol * 0.3, 36), new T.MeshBasicMaterial({color: 0x38bdf8, transparent: true, opacity: 0.85, side: T.DoubleSide, depthWrite: false}));
-          ring.rotation.x = -Math.PI / 2; ring.position.copy(g); this.dropGroup.add(ring);
+          const ring = new T.Mesh(this.dropGeometry, this.dropMaterial);
+          ring.scale.setScalar(this.symbol); ring.rotation.x = -Math.PI / 2; ring.position.copy(g); this.dropGroup.add(ring);
         }
       }
       // Water curtain for 45 s of simulation time after each recorded drop (display effect).
-      const active = drops.find(d => state.now >= d.time_s && state.now - d.time_s < 45 && Array.isArray(d.position_m));
-      this.activeDrop = active ? {drop: active, age: state.now - active.time_s, heading: state.fleet?.find(a => a.index === (active.aircraft_index ?? 0))?.heading || state.aircraft?.heading || [1, 0]} : null;
+      this.activeDrops = drops.filter(d => state.now >= d.time_s && state.now - d.time_s < 45 && Array.isArray(d.position_m)).map(d => {
+        const idx = d.aircraft_index ?? 0;
+        const craft = state.fleet?.find(a => a.index === idx) || (state.aircraft && (state.aircraft.index ?? 0) === idx ? state.aircraft : null);
+        return {drop: d, age: state.now - d.time_s, heading: craft?.heading || [1, 0]};
+      });
     }
 
     updateMarkers(state) {
-      const key = JSON.stringify([state.refills, state.waterLabel, state.layers.labels]);
+      const key = JSON.stringify([this.replayGen, this.terrainKey, this.exaggeration, state.refills, state.waterLabel, state.layers.labels]);
       if (key === this.markerKey) return;
-      this.markerKey = key; this.markerGroup.clear();
+      this.markerKey = key; disposeObject(this.markerGroup); this.markerGroup.clear();
       if (!state.layers.labels) return;
       const add = (position, lines, accent) => {
         const label = makeLabel(); label.set(lines, accent);
@@ -741,6 +779,7 @@
 
     // ---- camera ----------------------------------------------------------------
     setCameraMode(mode) {
+      const changed = this.mode !== mode;
       this.mode = mode;
       const ortho = mode === '2d';
       if (ortho !== (this.camera === this.ortho)) {
@@ -751,13 +790,16 @@
         this.controls.minPolarAngle = ortho ? 0 : 0.02; this.controls.maxPolarAngle = ortho ? 0 : Math.PI / 2 - 0.05;
         this.controls.target.copy(target);
       }
+      if (changed && !this.syncing) this.onModeChange?.(this.mode);
       if (mode === '3d' || mode === '2d') this.resetCamera(false, true);
       else if (mode === 'front') {
         const c = this.fire?.frontCentroid || this.fire?.burnedCentroid;
         const target = c ? this.world(c[0], c[1]) : new T.Vector3(0, this.relief * 0.3, 0);
         const dir = this.persp.position.clone().sub(this.controls.target).normalize();
         if (dir.y < 0.35) { dir.y = 0.55; dir.normalize(); }
-        this.transition = {position: target.clone().addScaledVector(dir, this.extent * 0.5), target};
+        const position = target.clone().addScaledVector(dir, this.extent * 0.5);
+        if (this.reducedMotion) { this.camera.position.copy(position); this.controls.target.copy(target); this.transition = null; this.controls.update(); }
+        else this.transition = {position, target};
       }
     }
     aircraftSprites() { return [...this.aircraftVisuals.values()].map(v => v.label.sprite); }
@@ -781,7 +823,7 @@
     }
     resetCamera(immediate = false, keepMode = false) {
       if (!this.extent) return;
-      if (!keepMode && this.mode !== '2d') this.mode = '3d';
+      if (!keepMode && this.mode !== '2d' && this.mode !== '3d') { this.mode = '3d'; this.onModeChange?.(this.mode); }
       let position, target;
       if (this.camera === this.ortho) {
         target = new T.Vector3(0, 0, 0); position = new T.Vector3(0, this.extent * 3, 0.001);
@@ -793,7 +835,7 @@
         target = new T.Vector3(0, this.relief * 0.28, 0);
         position = target.clone().add(new T.Vector3(Math.sin(az) * Math.sin(polar) * dist, Math.cos(polar) * dist, Math.cos(az) * Math.sin(polar) * dist));
       }
-      if (immediate) { this.camera.position.copy(position); this.controls.target.copy(target); this.transition = null; this.controls.update(); }
+      if (immediate || this.reducedMotion) { this.camera.position.copy(position); this.controls.target.copy(target); this.transition = null; this.controls.update(); }
       else this.transition = {position, target};
     }
     zoomBy(factor) {
@@ -850,28 +892,47 @@
     focusAt(clientX, clientY) {
       const hit = this.pick(clientX, clientY); if (!hit) return;
       const delta = hit.point.clone().sub(this.controls.target);
-      this.transition = {position: this.camera.position.clone().add(delta), target: hit.point.clone()};
+      const position = this.camera.position.clone().add(delta), target = hit.point.clone();
+      if (this.reducedMotion) { this.camera.position.copy(position); this.controls.target.copy(target); this.transition = null; this.controls.update(); this.onCameraChange?.(this); }
+      else this.transition = {position, target};
     }
 
     // ---- per-frame animation and rendering ---------------------------------------
     frame(wall) {
       if (this.lost) throw new Error('WebGL context lost');
       this.resize();
-      const S = this.symbol || 1;
+      const S = this.symbol || 1, reduced = this.reducedMotion;
+      this.controls.enableDamping = !reduced;
       if (this.mode === 'chase' && this.aircraft.visible) {
-        const yaw = this.aircraft.rotation.y, back = new T.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
-        const side = new T.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-        const position = this.aircraft.position.clone().addScaledVector(back, S * 3).addScaledVector(side, S * 1.2).add(new T.Vector3(0, S * 1.1, 0));
-        const target = this.aircraft.position.clone().addScaledVector(back, -S * 1.5);
-        this.camera.position.lerp(position, 0.08); this.controls.target.lerp(target, 0.12);
+        let position, target;
+        if (this.chaseOutside) {
+          const ax = this.aircraft.position.x, az = this.aircraft.position.z;
+          const ex = clamp(ax, -this.W / 2, this.W / 2), ez = clamp(az, -this.H / 2, this.H / 2);
+          const ey = this.heightAt(clamp(ex + this.W / 2, 0, this.W), clamp(this.H / 2 - ez, 0, this.H)) ?? this.relief * 0.28;
+          target = new T.Vector3(ex, ey, ez);
+          let dx = ax - ex, dz = az - ez, len = Math.hypot(dx, dz);
+          if (len <= 1e-6) { dx = ex; dz = ez; len = Math.hypot(dx, dz) || 1; }
+          const out = new T.Vector3(dx / len, 0, dz / len);
+          position = target.clone().addScaledVector(out, this.extent * 0.65).add(new T.Vector3(0, this.extent * 0.45 + this.relief * 0.25, 0));
+        } else {
+          const yaw = this.aircraft.rotation.y, back = new T.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
+          const side = new T.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+          position = this.aircraft.position.clone().addScaledVector(back, S * 3).addScaledVector(side, S * 1.2).add(new T.Vector3(0, S * 1.1, 0));
+          target = this.aircraft.position.clone().addScaledVector(back, -S * 1.5);
+        }
+        if (reduced) { this.camera.position.copy(position); this.controls.target.copy(target); }
+        else { this.camera.position.lerp(position, 0.08); this.controls.target.lerp(target, 0.12); }
       } else if (this.transition) {
-        this.camera.position.lerp(this.transition.position, 0.12); this.controls.target.lerp(this.transition.target, 0.12);
-        if (this.camera.position.distanceTo(this.transition.position) < this.extent * 0.002) { this.camera.position.copy(this.transition.position); this.controls.target.copy(this.transition.target); this.transition = null; }
+        if (reduced) { this.camera.position.copy(this.transition.position); this.controls.target.copy(this.transition.target); this.transition = null; }
+        else {
+          this.camera.position.lerp(this.transition.position, 0.12); this.controls.target.lerp(this.transition.target, 0.12);
+          if (this.camera.position.distanceTo(this.transition.position) < this.extent * 0.002) { this.camera.position.copy(this.transition.position); this.controls.target.copy(this.transition.target); this.transition = null; }
+        }
         this.onCameraChange?.(this);
       }
       this.controls.update();
-      for (const visual of this.aircraftVisuals.values()) for (const rotor of visual.aircraft.userData.rotors) rotor.rotation.x += 0.9;
-      const flicker = 0.92 + 0.08 * Math.sin(wall * 0.011) + 0.05 * Math.sin(wall * 0.027 + 1.3);
+      if (!reduced) for (const visual of this.aircraftVisuals.values()) for (const rotor of visual.aircraft.userData.rotors) rotor.rotation.x += 0.9;
+      const flicker = reduced ? 1 : 0.92 + 0.08 * Math.sin(wall * 0.011) + 0.05 * Math.sin(wall * 0.027 + 1.3);
       if (this.terrain) this.terrain.mesh.material.emissiveIntensity = flicker * 0.95;
       this.fireLight.intensity = (this.fireLight.userData.base || 0) * flicker;
       const ortho = this.camera === this.ortho;
@@ -896,7 +957,7 @@
       const wl = Math.hypot(w.east, w.north) || 1, drift = clamp(wl / 6, 0.25, 1.5);
       // Soft plumes: puffs are born small and faint at the front, then rise, widen and bend downwind.
       const height = this.extent * 0.2, spread = this.extent * 0.26 * drift, S = this.extent * 0.018;
-      const t = wall * 0.00004;
+      const t = this.reducedMotion ? 0 : wall * 0.00004;
       for (let i = 0; i < pos.count; i++) {
         const src = this.smokeSources[i % n], age = (hash(i) + t * (0.8 + hash(i + 7) * 0.6)) % 1;
         const jitter = (hash(i + 3) - 0.5) * S * (1 + age * 5), jz = (hash(i + 5) - 0.5) * S * (1 + age * 5);
@@ -907,23 +968,36 @@
       pos.needsUpdate = alpha.needsUpdate = size.needsUpdate = true;
     }
     animateWater() {
-      const d = this.activeDrop, geo = this.water.geometry;
-      this.water.visible = !!d; if (!d) return;
+      const list = this.activeDrops || [], geo = this.water.geometry;
+      this.water.visible = list.length > 0; if (!list.length) return;
       const pos = geo.attributes.position, alpha = geo.attributes.aAlpha, size = geo.attributes.aSize, S = this.symbol;
-      const ground = this.world(d.drop.position_m[0], d.drop.position_m[1]), drop = S * 1.35;
-      const hx = d.heading[0], hz = -d.heading[1], hl = Math.hypot(hx, hz) || 1;
-      for (let i = 0; i < pos.count; i++) {
-        const along = (hash(i) - 0.5) * S * 2.4, lateral = (hash(i + 11) - 0.5) * S * 0.5;
-        const fall = clamp(d.age / 6 + hash(i + 2) * 0.35, 0, 1);
-        const spreadMul = 1 + fall * 1.8;
-        pos.setXYZ(i, ground.x + hx / hl * along + (-hz / hl) * lateral * spreadMul, ground.y + drop * (1 - fall), ground.z + hz / hl * along + (hx / hl) * lateral * spreadMul);
-        alpha.setX(i, (1 - clamp((d.age - 8) / 37, 0, 1)) * (fall < 1 ? 0.85 : 0.4));
-        size.setX(i, S * (0.07 + fall * 0.12));
+      const count = pos.count, active = list.slice(-count), per = Math.floor(count / active.length);
+      let idx = 0;
+      for (const d of active) {
+        const ground = this.world(d.drop.position_m[0], d.drop.position_m[1]), drop = S * 1.35;
+        const hx = d.heading[0], hz = -d.heading[1], hl = Math.hypot(hx, hz) || 1;
+        for (let i = 0; i < per; i++, idx++) {
+          const along = (hash(i) - 0.5) * S * 2.4, lateral = (hash(i + 11) - 0.5) * S * 0.5;
+          const fall = clamp(d.age / 6 + hash(i + 2) * 0.35, 0, 1);
+          const spreadMul = 1 + fall * 1.8;
+          pos.setXYZ(idx, ground.x + hx / hl * along + (-hz / hl) * lateral * spreadMul, ground.y + drop * (1 - fall), ground.z + hz / hl * along + (hx / hl) * lateral * spreadMul);
+          alpha.setX(idx, (1 - clamp((d.age - 8) / 37, 0, 1)) * (fall < 1 ? 0.85 : 0.4));
+          size.setX(idx, S * (0.07 + fall * 0.12));
+        }
       }
+      geo.setDrawRange(0, idx);
       pos.needsUpdate = alpha.needsUpdate = size.needsUpdate = true;
     }
     dispose() {
       this.resizeObserver.disconnect(); this.controls.dispose();
+      this.motionQuery?.removeEventListener?.('change', this._onMotionChange) ?? this.motionQuery?.removeListener?.(this._onMotionChange);
+      disposeObject(this.markerGroup); this.markerGroup.clear();
+      this.dropGroup.clear(); this.dropGeometry.dispose(); this.dropMaterial.dispose();
+      this.colorTexture?.dispose(); this.glowTexture?.dispose(); this.scene.background?.dispose?.(); this.sun.shadow?.dispose?.();
+      for (const v of this.aircraftVisuals.values()) for (const o of [v.aircraft, v.label.sprite, v.leader, v.nadir, v.trail, v.groundTrack]) disposeObject(o);
+      for (const p of [this.water, this.smoke]) disposeObject(p);
+      for (const t of this.terrainCache.values()) disposeObject(t.group);
+      this.terrainCache.clear();
       this.renderer.dispose(); this.renderer.forceContextLoss?.(); this.canvas.remove();
     }
   }
@@ -938,15 +1012,42 @@
   class PandionFlatMap {
     constructor(host) {
       this.host = host; this.canvas = document.createElement('canvas'); this.canvas.tabIndex = 0; this.canvas.dataset.renderer = 'canvas-fallback';
-      this.canvas.style.width = '100%'; this.canvas.style.height = '100%'; host.append(this.canvas);
+      this.canvas.style.width = '100%'; this.canvas.style.height = '100%'; this.canvas.style.touchAction = 'none'; host.append(this.canvas);
       this.zoom = 1; this.pan = [0, 0]; this.mode = '2d';
+      this.terrain = null; this.aircraft = null; this.aircraftVisuals = new Map();
+      this.onCameraChange = null; this.onModeChange = null;
+      let drag = null;
+      this._onPointerDown = (e) => { if (e.button === 0 || e.button === 1) drag = {id: e.pointerId, x: e.clientX, y: e.clientY}; };
+      this._onPointerMove = (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const box = this.canvas.getBoundingClientRect(); if (!box.width || !box.height) return;
+        this.pan[0] += (e.clientX - drag.x) / box.width; this.pan[1] += (e.clientY - drag.y) / box.height;
+        drag.x = e.clientX; drag.y = e.clientY; this.onCameraChange?.(this);
+      };
+      this._onPointerUp = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+      this._onWheel = (e) => {
+        if (!this.r) return;
+        e.preventDefault();
+        const box = this.canvas.getBoundingClientRect(); if (!box.width || !box.height) return;
+        const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+        const oldZoom = this.zoom, newZoom = clamp(oldZoom * Math.exp(-dy * 0.0015), 0.4, 8);
+        if (newZoom === oldZoom) return;
+        const fx = (e.clientX - box.left) / box.width - 0.5, fy = (e.clientY - box.top) / box.height - 0.5, k = newZoom / oldZoom;
+        this.pan[0] = fx - (fx - this.pan[0]) * k; this.pan[1] = fy - (fy - this.pan[1]) * k; this.zoom = newZoom;
+        this.onCameraChange?.(this);
+      };
+      this.canvas.addEventListener('pointerdown', this._onPointerDown);
+      window.addEventListener('pointermove', this._onPointerMove);
+      window.addEventListener('pointerup', this._onPointerUp);
+      window.addEventListener('pointercancel', this._onPointerUp);
+      this.canvas.addEventListener('wheel', this._onWheel, {passive: false});
     }
     setReplay(r) { if (this.r === r) return; this.r = r; this.painter = r.__painter || (r.__painter = new TexturePainter(r)); this.painter.key = ''; }
     setState(state, fire) { this.state = state; this.fire = fire; this.painter.paint(state, fire); }
-    setCameraMode(mode) { this.mode = mode; }
-    resetCamera() { this.zoom = 1; this.pan = [0, 0]; }
-    zoomBy(f) { this.zoom = clamp(this.zoom * f, 0.4, 8); }
-    panBy(dx, dy) { this.pan[0] -= dx; this.pan[1] += dy; }
+    setCameraMode(mode) { const changed = this.mode !== mode; this.mode = mode; if (changed) this.onModeChange?.(mode); }
+    resetCamera() { this.zoom = 1; this.pan = [0, 0]; this.onCameraChange?.(this); }
+    zoomBy(f) { this.zoom = clamp(this.zoom * f, 0.4, 8); this.onCameraChange?.(this); }
+    panBy(dx, dy) { this.pan[0] -= dx; this.pan[1] += dy; this.onCameraChange?.(this); }
     cameraState() { return {zoom: this.zoom, pan: [...this.pan]}; }
     applyCameraState(s) { if (s && s.pan) { this.zoom = s.zoom; this.pan = [...s.pan]; } }
     layout() {
@@ -964,7 +1065,14 @@
       const col = Math.floor(x), row = this.r.grid.rows - 1 - Math.floor(y);
       return row >= 0 && col >= 0 && row < this.r.grid.rows && col < this.r.grid.cols ? {row, col} : null;
     }
-    focusAt() {}
+    focusAt(clientX, clientY) {
+      if (!this.r) return;
+      const box = this.canvas.getBoundingClientRect();
+      if (!box.width || !box.height || !this.pick(clientX, clientY)) return;
+      this.pan[0] -= (clientX - box.left) / box.width - 0.5;
+      this.pan[1] -= (clientY - box.top) / box.height - 0.5;
+      this.onCameraChange?.(this);
+    }
     frame() {
       if (!this.r) return;
       const L = this.layout(), ctx = this.canvas.getContext('2d');
@@ -990,7 +1098,14 @@
         ctx.beginPath(); ctx.arc(x, y, 6 * L.dpr, 0, Math.PI * 2); ctx.fillStyle = craft.accent || '#f2c12e'; ctx.fill(); ctx.strokeStyle = '#0b1220'; ctx.lineWidth = 2 * L.dpr; ctx.stroke();
       }
     }
-    dispose() { this.canvas.remove(); }
+    dispose() {
+      this.canvas.removeEventListener('pointerdown', this._onPointerDown);
+      window.removeEventListener('pointermove', this._onPointerMove);
+      window.removeEventListener('pointerup', this._onPointerUp);
+      window.removeEventListener('pointercancel', this._onPointerUp);
+      this.canvas.removeEventListener('wheel', this._onWheel);
+      this.canvas.remove();
+    }
   }
 
   window.PandionFire = {fireState, isBurnable, imageryFor};
