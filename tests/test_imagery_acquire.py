@@ -1,13 +1,17 @@
 """Offline tests for Sentinel-2 imagery selection, compositing and loading."""
 
+from contextlib import redirect_stdout
 from hashlib import sha256
+from io import StringIO
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
+from pandion import imagery_acquire
 from pandion.imagery_acquire import (
     SCHEMA_VERSION,
     acquire_imagery,
@@ -154,6 +158,39 @@ class ImageryAcquireTests(unittest.TestCase):
             np.save(directory / "emsr578.npy", image[::-1])
             with self.assertRaises(ValueError):
                 load_activation_image(directory, scenario())
+
+    def test_downsample_checks_every_source_before_writing(self):
+        image = np.zeros((4, 6, 3), dtype=np.uint8)
+        for error in ("hash", "shape", "dtype"):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as tmp:
+                src, dst = Path(tmp) / "src", Path(tmp) / "dst"
+                src.mkdir()
+                self._write_imagery(src, image)
+                manifest_path = src / "sources.json"
+                manifest = json.loads(manifest_path.read_text())
+                first = manifest["activations"]["EMSR578"]
+                first.update(pixel_size_m=50, array_shape=list(image.shape), array_dtype="uint8")
+                second_path = src / "emsr590.npy"
+                np.save(second_path, image + 1)
+                second = {**first, "array": second_path.name}
+                if error != "hash":
+                    second["array_sha256"] = sha256(second_path.read_bytes()).hexdigest()
+                    second.update({"array_shape": [4, 4, 3]} if error == "shape" else {"array_dtype": "int8"})
+                manifest["activations"]["EMSR590"] = second
+                manifest_path.write_text(json.dumps(manifest))
+                with self.assertRaisesRegex(ValueError, error):
+                    downsample_imagery(src, dst)
+                self.assertEqual(list(dst.glob("*")), [])
+
+    def test_cli_help_explains_default_window(self):
+        output = StringIO()
+        with patch("sys.argv", ["imagery_acquire", "--help"]), redirect_stdout(output):
+            with self.assertRaises(SystemExit) as result:
+                imagery_acquire.main()
+        self.assertEqual(result.exception.code, 0)
+        help_text = " ".join(output.getvalue().split())
+        self.assertIn("ends 14 days before activation", help_text)
+        self.assertIn("75 days (89 to 14 days before activation by default)", help_text)
 
     def test_downsample_imagery_mean_pools_and_stays_loadable(self):
         with tempfile.TemporaryDirectory() as tmp:

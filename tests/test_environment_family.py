@@ -261,6 +261,28 @@ class TestEnvironmentFamily(unittest.TestCase):
         self.assertEqual(elevation[-1], [float(c) for c in range(40)])
         self.assertIn("crs=EPSG%3A25831", source["url"])
 
+    def test_requires_terrain_only_for_incidents_present(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            incidents = {"development": "EMSR578", "validation": "EMSR590", "reserved": "EMSR592"}
+            manifest = {"source_kind": "synthetic_fixture", "scenarios": {}}
+            for split, activation in incidents.items():
+                scenario = _scenario(activation, split)
+                scenario["source_kind"] = "synthetic_fixture"
+                scenario["provenance"].pop("source_zip_sha256")
+                scenario.pop("scenario_hash")
+                scenario["scenario_hash"] = canonical_hash(scenario)
+                sid = scenario["scenario_id"]
+                (root / split).mkdir()
+                (root / split / f"{sid}.json").write_text(json.dumps(scenario))
+                manifest["scenarios"][split] = [{"scenario_id": sid, "activation_id": activation,
+                                                "source_kind": "synthetic_fixture", "hash": scenario["scenario_hash"]}]
+                _write_ascii(root / f"{activation.lower()}.asc", [[4, 5, 6], [1, 2, 3]])
+            (root / "manifest.json").write_text(json.dumps(manifest))
+            family = build_environment_family(root, root, root / "out", synthetic=True)
+            self.assertEqual(set(family["manifest"]["environment"]["terrain_sources"]), set(incidents.values()))
+            self.assertEqual([len(scenarios) for scenarios in family["scenarios"].values()], [1, 1, 1])
+
     def test_output_must_be_new_or_empty(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
