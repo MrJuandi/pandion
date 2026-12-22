@@ -165,6 +165,7 @@ With Node, Playwright and its Chromium browser installed and resolvable, the opt
 PANDION_PYTHON=.venv/bin/python node tests/viewer_browser.cjs
 PANDION_PYTHON=.venv/bin/python node tests/scene_browser.cjs
 PANDION_PYTHON=.venv/bin/python node tests/landscape_browser.cjs
+node tests/site_browser.cjs
 ```
 
 The browser check generates a deterministic five-replay fixture and covers the WebGL scene, live fire and aircraft state, height-datum invariance, camera zoom/reset/keyboard/orthographic/chase/orbit controls, layer and colour changes, the causal decision inspector, observation-only rendering, strict two-policy comparison with a synchronized camera, static cartography, playback, view navigation and deep links, the 390 px layout, and a forced WebGL-disabled fallback. It forces SwiftShader so it runs headless. These checks establish interface behavior, not physical or PPO performance; pixel comparisons are not cross-platform rendering guarantees.
@@ -298,9 +299,12 @@ The landscape is for display only. The simulator keeps its 100 m cells and its o
 ```sh
 python3 -m pandion.workspace --scenarios-dir runs/geographic-multi-ignition-family-d73-20261006 --folds-dir runs/folds-vine --output-dir runs/workspace-site --imagery-dir runs/geographic-imagery-s2-d73-px4-20261006 --display-imagery-dir runs/geographic-imagery-s2-d73-new-20261006 --scenario geographic-dev-emsr837_aoi07-06-mf00
 python3 site/extract_episode.py runs/workspace-site/index.html data/raw/ign-context-plasencia-20261222
+node site/render_media.cjs
 ```
 
 The run is inference only. It must give 166 ha for the policy, 279 ha for the downwind rule and 336 ha without aircraft.
+
+The last command records the page's videos and posters (`site/media/`, about 7 MB) from `site/viewer.html`. It needs Playwright, ffmpeg and a computer with a graphics card; `--still SECONDS` writes one picture to check a camera. Each video position stands for one episode time, so the hectares on the page are counted from the recorded cells at the frame shown. If a clip's times change, change them in `site/landing.js` too; `tests/site_browser.cjs` compares both.
 
 ### Notes on fold workspaces
 

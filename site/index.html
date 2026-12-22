@@ -24,9 +24,7 @@
 
   <main id="top">
     <section class="hero" aria-labelledby="hero-title">
-      <div class="hero-scene" aria-hidden="true">
-        <div class="hero-plane"><canvas id="hero-map"></canvas></div>
-      </div>
+      <video class="hero-scene" id="hero-video" poster="media/hero.jpg" muted playsinline preload="none" tabindex="-1" aria-hidden="true"></video>
       <div class="hero-shade" aria-hidden="true"></div>
 
       <div class="hero-copy">
@@ -54,15 +52,15 @@
 
       <div class="panels">
         <figure class="panel panel-learned">
-          <canvas data-run="learned" role="img" aria-label="Fire under the learned policy"></canvas>
+          <video data-run="learned" poster="media/learned.jpg" muted playsinline preload="none" tabindex="-1" role="img" aria-label="Fire under the learned policy"></video>
           <figcaption><span class="who">Learned policy</span><span class="live"><b data-live="learned">0</b> ha</span></figcaption>
         </figure>
         <figure class="panel">
-          <canvas data-run="heuristic" role="img" aria-label="Fire under the downwind rule"></canvas>
+          <video data-run="heuristic" poster="media/heuristic.jpg" muted playsinline preload="none" tabindex="-1" role="img" aria-label="Fire under the downwind rule"></video>
           <figcaption><span class="who">Downwind rule</span><span class="live"><b data-live="heuristic">0</b> ha</span></figcaption>
         </figure>
         <figure class="panel panel-none">
-          <canvas data-run="none" role="img" aria-label="Fire with no aircraft"></canvas>
+          <video data-run="none" poster="media/none.jpg" muted playsinline preload="none" tabindex="-1" role="img" aria-label="Fire with no aircraft"></video>
           <figcaption><span class="who">No aircraft</span><span class="live"><b data-live="none">0</b> ha</span></figcaption>
         </figure>
       </div>
@@ -75,6 +73,7 @@
         </div>
         <span class="clock mono" id="clock">00:00</span>
       </div>
+      <p class="scene-note">Real terrain and aerial photography from before the fire. The simulator decides where the fire is and every figure; the smooth outline, flames, smoke and trees are illustrative.</p>
       <a class="viewer-link" href="viewer.html">Explore this fire in the 3D viewer <span aria-hidden="true">→</span></a>
     </section>
 
@@ -94,7 +93,7 @@
         <p>Open research on aerial wildfire response. A simulator, not an operational tool.</p>
         <a class="btn btn-water" href="https://github.com/MrJuandi/pandion">GitHub</a>
       </div>
-      <p class="credits">Contains modified Copernicus Sentinel data 2025 and Copernicus EMS products. Elevation © IGN/CNIG. Fuel from CORINE Land Cover 2018. Wind and ignitions are synthetic.</p>
+      <p class="credits">Aerial photography and landscape: PNOA, MDT CC BY 4.0 <a href="https://www.scne.es/">scne.es</a> © IGN España. Contains modified Copernicus Sentinel data 2025 and Copernicus EMS products. Simulation elevation © IGN/CNIG. Fuel from CORINE Land Cover 2018. Wind and ignitions are synthetic.</p>
     </section>
   </main>
 
