@@ -292,7 +292,16 @@ python3 -m pandion.landscape runs/geographic-multi-ignition-family-d73-20261006/
 python3 -m pandion.viewer REPLAY.json --landscape data/raw/ign-context-plasencia-20261222
 ```
 
-If Python reports a certificate error on macOS, set `SSL_CERT_FILE=/etc/ssl/cert.pem`. Replays on exactly that grid are then drawn inside the real landscape, at true scale, with daylight, haze, trees, flames and smoke. This adds about 11 MB to the page per place. Check the flight dates printed by the command: a photograph taken after the fire already shows the burn.
+The heights always come in UTM zone 30, the only one the service offers; for fires in zones 29 and 31 they are read at the exact position of each point. An area with sea or another country inside it can have gaps, and is then rejected.
+
+If Python reports a certificate error on macOS, use the certificates that macOS itself trusts (`/etc/ssl/cert.pem` lacks the one of the terrain service):
+
+```sh
+security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain > runs/macos-roots.pem
+export SSL_CERT_FILE=runs/macos-roots.pem
+```
+
+Repeat `--landscape` to put several places in one page. Replays on exactly that grid are then drawn inside the real landscape, at true scale, with daylight, haze, trees, flames and smoke. This adds about 11 MB to the page per place. Check the flight dates printed by the command: a photograph taken after the fire already shows the burn.
 
 The landscape is for display only. The simulator keeps its 100 m cells and its own elevations, and the fire cannot leave the dashed **Simulated area**. The recorded cells decide where the fire is; the smooth outline, flames, smoke and trees are illustrative. For the four published Plasencia episodes the drawn outline covers within 3 % of the recorded area from 29 ha upwards, and about 1 ha more than recorded when the fire is 8 to 10 ha. **Exact cells** in **Layers** draws the simulated cells, and every figure on the page comes from them.
 

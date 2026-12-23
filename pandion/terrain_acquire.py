@@ -24,7 +24,7 @@ from .cems_catalog import ACTIVATIONS
 from .environment_family import WCS_BASE, _assert_family_grids, _read_dem, terrain_filename
 from .geographic_ppo import load_geographic_split
 from .geodesy import utm_to_wgs84, wgs84_to_utm
-from .landscape import read_ascii_grid
+from .landscape import read_ascii_grid, sample_points
 
 NATIVE_COVERAGE, NATIVE_CRS, NATIVE_ZONE, NATIVE_STEP_M = 'Elevacion25830_25', 'EPSG:25830', 30, 25
 
@@ -49,17 +49,6 @@ def native_dem_url(xs: np.ndarray, ys: np.ndarray) -> str:
         return ('SUBSET',f'{axis}({low},{high})')
     return WCS_BASE+'?'+urlencode([('SERVICE','WCS'),('VERSION','2.0.1'),('REQUEST','GetCoverage'),
         ('COVERAGEID',NATIVE_COVERAGE),('FORMAT','application/asc'),subset('x',xs),subset('y',ys)])
-
-
-def sample_points(native, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
-    """Bilinear heights of a ``read_ascii_grid`` result at the given points, which it must surround."""
-    heights,west,south,size=native
-    u,v=(xs-west)/size-.5,(ys-south)/size-.5
-    j,i=np.floor(u).astype(int),np.floor(v).astype(int)
-    if min(i.min(),j.min())<0 or i.max()+1>=heights.shape[0] or j.max()+1>=heights.shape[1]:
-        raise ValueError('the elevation grid does not cover every cell centre')
-    fu,fv=u-j,v-i
-    return (heights[i,j]*(1-fu)+heights[i,j+1]*fu)*(1-fv)+(heights[i+1,j]*(1-fu)+heights[i+1,j+1]*fu)*fv
 
 
 def _write_aligned(path: Path, grid, heights: np.ndarray) -> None:
