@@ -6,10 +6,14 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+from unittest import mock
+from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
-from pandion.landscape import SCHEMA_VERSION, _boxes, landscape_payload, read_ascii_grid, sample_grid
+from pandion.geodesy import utm_to_wgs84, wgs84_to_utm
+from pandion.landscape import (SCHEMA_VERSION, TERRAIN_CRS, _boxes, _terrain_subset, acquire_landscape, landscape_payload,
+                               read_ascii_grid, reproject_axes, sample_grid)
 from pandion.viewer import build_viewer_html
 
 JPEG = base64.b64decode(
@@ -100,6 +104,49 @@ class LandscapeTests(unittest.TestCase):
         near, far = heights(payload["near"]), heights(payload["far"])
         first = int((payload["near"]["x0"] - payload["far"]["x0"]) / payload["far"]["step_m"])
         np.testing.assert_allclose(near[0, ::5], far[first, first:first + 51], atol=0.11)
+
+    def test_zones_29_and_31_read_zone_30_heights_at_the_right_place(self):
+        for zone, grid in ((29, {**GRID, "origin_utm_easting_m": 642233.21, "origin_utm_northing_m": 4713606.66}), (31, GRID)):
+            crs, requests = f"EPSG:258{zone}", []
+            # The service holds a slope defined in zone 30 coordinates.
+            cx, cy = wgs84_to_utm(*utm_to_wgs84(grid["origin_utm_easting_m"], grid["origin_utm_northing_m"], zone=zone), zone=30)
+            plane = lambda x, y: 900 + 0.02 * (x - cx) + 0.01 * (y - cy)
+
+            def service(url):
+                query = parse_qs(urlsplit(url).query)
+                if query["REQUEST"][0] == "GetMap":
+                    self.assertEqual(query["CRS"], [crs])
+                    return JPEG
+                if query["REQUEST"][0] == "GetFeatureInfo":
+                    return b"FECHA = '2024-06'"
+                requests.append(query["COVERAGEID"][0])
+                west, east, south, north = (float(v) for part in query["SUBSET"] for v in part[2:-1].split(","))
+                size = 50.0 if requests[-1].endswith("_5") else 200.0
+                cols, rows = int((east - west) / size) + 1, int((north - south) / size) + 1
+                xs, ys = west + (np.arange(cols) + .5) * size, south + (np.arange(rows) + .5) * size
+                body = "\n".join(" ".join(f"{v:.3f}" for v in row) for row in plane(xs[None, :], ys[:, None])[::-1])
+                return f"ncols {cols}\nnrows {rows}\nxllcorner {west}\nyllcorner {south}\ncellsize {size}\n{body}\n".encode()
+
+            directory = self.directory.parent / str(zone)
+            with self.subTest(zone=zone), mock.patch("pandion.landscape._get", service), \
+                    mock.patch("pandion.landscape._terrain_subset", lambda box, crs, step: _terrain_subset(box, crs, 200)):
+                manifest = acquire_landscape({"grid": grid, "crs": {"code": crs}}, directory, "z")
+                self.assertEqual((requests, manifest["terrain_crs"]), (["Elevacion25830_5", "Elevacion25830_25"], TERRAIN_CRS))
+                payload = landscape_payload(directory, manifest)
+                for part in (payload["near"], payload["far"]):
+                    drawn = heights(part)
+                    for row, col in ((0, 0), (0, part["n"] - 1), (part["n"] // 2, part["n"] // 3), (part["n"] - 1, part["n"] - 1)):
+                        x = grid["origin_utm_easting_m"] + part["x0"] + col * part["step_m"]
+                        y = grid["origin_utm_northing_m"] + part["y0"] + row * part["step_m"]
+                        expected = plane(*wgs84_to_utm(*utm_to_wgs84(x, y, zone=zone), zone=30))
+                        self.assertAlmostEqual(drawn[row, col], expected, delta=0.11)
+
+    def test_reprojected_nodes_match_the_exact_conversion(self):
+        xs, ys = 630000 + np.arange(0, 24001, 370.0), 4700000 + np.arange(0, 24001, 410.0)
+        east, north = reproject_axes(xs, ys, "EPSG:25829", TERRAIN_CRS)
+        for i, j in ((0, 0), (17, 23), (40, 51), (len(ys) - 1, len(xs) - 1)):
+            exact = wgs84_to_utm(*utm_to_wgs84(xs[j], ys[i], zone=29), zone=30)
+            np.testing.assert_allclose((east[i, j], north[i, j]), exact, atol=0.05)
 
     def test_changed_files_are_rejected(self):
         (self.directory / "x-near.jpg").write_bytes(JPEG + b"x")
