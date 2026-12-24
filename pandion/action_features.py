@@ -122,12 +122,13 @@ class ObservedFireBehavior:
 
 
 def action_feature_array(observation: dict, mapper: ParametricActionMapper,
-                         behavior: ObservedFireBehavior | None) -> np.ndarray:
+                         behavior: ObservedFireBehavior | None, details: dict | None = None) -> np.ndarray:
     """float32 [mapper.num_actions - 2, 1 + NUM_ACTION_FEATURES]; row i describes action i + 2.
 
     Column 0 is the flat target cell index; the rest follow ``ACTION_FEATURE_NAMES``.
     Rows of invalid actions are zero, matching ``mapper.compute_mask``. With ``behavior`` None
     the five drop-need columns are zero (D-94): the policy must judge the fire from the image.
+    ``details`` is ``mapper.target_details(observation)`` when the caller already has it.
     """
     burning_enabled = observation.get("water_on_burning", False)
     extra = len(BURNING_FEATURE_NAMES) if burning_enabled else 0
@@ -148,7 +149,8 @@ def action_feature_array(observation: dict, mapper: ParametricActionMapper,
     diagonal = hypot(rows * size, cols * size)
     east, north = (float(v) for v in observation.get("midflame_wind_to_m_s", [0.0, 0.0]))
     wind_len = hypot(east, north)
-    for index, (r, c, orow, ocol, d) in mapper.target_details(observation).items():
+    details = mapper.target_details(observation) if details is None else details
+    for index, (r, c, orow, ocol, d) in details.items():
         row = out[index - 2]
         direct = burning_enabled and _observed_burning(cells[r][c])
         nr, nc = (r + orow, c + ocol) if direct else (r, c)
@@ -188,7 +190,8 @@ NUM_TARGET_FEATURES = len(TARGET_FEATURE_NAMES)
 
 
 def target_feature_array(observation: dict, mapper: ParametricActionMapper, fuel_family: Any,
-                        learned_hold: Any = None, horizon_s: float = 3600.0, arrival: Any = None) -> np.ndarray:
+                        learned_hold: Any = None, horizon_s: float = 3600.0, arrival: Any = None,
+                        details: dict | None = None) -> np.ndarray:
     """float32 [mapper.num_actions - 2, 1 + NUM_TARGET_FEATURES]; row i describes action i + 2 (D-97).
 
     Same layout as ``action_feature_array`` (column 0 the flat target cell, column 1 ``valid``), with the
@@ -208,7 +211,8 @@ def target_feature_array(observation: dict, mapper: ParametricActionMapper, fuel
     extra = (4 if learned_hold else 0) + (2 if arrival is not None else 0) + (
         len(BURNING_FEATURE_NAMES) if burning_enabled else 0)
     out = np.zeros((mapper.num_actions - 2, 1 + NUM_TARGET_FEATURES + extra), dtype=np.float32)
-    base = action_feature_array(observation, mapper, None)
+    details = mapper.target_details(observation) if details is None else details
+    base = action_feature_array(observation, mapper, None, details)
     if not base[:, 1].any():
         return out
     cells, fuel, elevation = observation["fire"]["cells"], observation["fuel_model"], observation["elevation_m"]
@@ -236,7 +240,7 @@ def target_feature_array(observation: dict, mapper: ParametricActionMapper, fuel
         moisture = [float(observation["fuel_moisture"][k]) for k in MOISTURE_KEYS]
         left = 1.0 - float(observation.get("time_s", 0.0)) / horizon_s
         counts = treated_counts(observation)
-    for index, (r, c, orow, ocol, d) in mapper.target_details(observation).items():
+    for index, (r, c, orow, ocol, d) in details.items():
         row = out[index - 2]
         row[0] = base[index - 2, 0]
         row[1:8] = base[index - 2, keep]

@@ -142,11 +142,14 @@ def _new_env(scenario: dict, model: Any, options: dict) -> tuple[Any, dict, Any,
     return env, observation, env.action_mapper(), tensorizer
 
 
-def _is_forced(mapper: Any, observation: dict, skip_forced: bool) -> int | None:
-    if not skip_forced:
-        return None
+def _valid_actions(mapper: Any, observation: dict, skip_forced: bool) -> tuple[list[bool], int | None]:
+    """The action mask and, with ``skip_forced``, the action when it is the only one."""
     valid = mapper.compute_mask(observation)
-    return valid.index(True) if sum(valid) == 1 else None
+    return valid, valid.index(True) if skip_forced and sum(valid) == 1 else None
+
+
+def _mask_tensor(valid: list[bool], device: Any) -> Any:
+    return torch.tensor(valid, dtype=torch.bool, device=device).unsqueeze(0)
 
 
 def vine_episode(
@@ -193,14 +196,14 @@ def vine_episode(
     state, decision, last = None, 0, max(chosen)
     with torch.no_grad():
         while decision <= last:
-            forced = _is_forced(mapper, observation, skip_forced)
+            valid, forced = _valid_actions(mapper, observation, skip_forced)
             if forced is not None:
                 observation, _, done, _ = env.step_discrete(forced)
                 if done:
                     raise RuntimeError("episode ended before a recorded decision; replay diverged")
                 continue
             inputs = tuple(tensorizer.to_torch(observation, device=device))
-            mask = mapper.to_mask_torch(observation, device=device)
+            mask = _mask_tensor(valid, device)
             logits, next_state = _forward(model, inputs, state)
             if decision in chosen:
                 log_probs = torch.log_softmax(model._masked(logits, mask), dim=-1)[0]
@@ -241,14 +244,14 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
     state, decision, last = None, 0, max(chosen)
     with torch.no_grad():
         while decision <= last:
-            forced = _is_forced(mapper, observation, skip_forced)
+            valid, forced = _valid_actions(mapper, observation, skip_forced)
             if forced is not None:
                 observation, _, done, _ = env.step_discrete(forced)
                 if done:
                     raise RuntimeError("episode ended before a recorded decision; replay diverged")
                 continue
             inputs = tuple(tensorizer.to_torch(observation, device=device))
-            mask = mapper.to_mask_torch(observation, device=device)
+            mask = _mask_tensor(valid, device)
             logits, next_state = _forward(model, inputs, state)
             if decision in wanted:
                 log_probs = torch.log_softmax(model._masked(logits, mask), dim=-1)[0]
@@ -312,13 +315,13 @@ def _continue(model: Any, env: Any, mapper: Any, tensorizer: Any, action: int, s
     observation, total, done, _ = env.step_discrete(action)
     generator = torch.Generator().manual_seed(crn_seed)
     while not done:
-        forced = _is_forced(mapper, observation, skip_forced)
+        valid, forced = _valid_actions(mapper, observation, skip_forced)
         if forced is not None:
             observation, reward, done, _ = env.step_discrete(forced)
             total += reward
             continue
         inputs = tuple(tensorizer.to_torch(observation, device=device))
-        mask = mapper.to_mask_torch(observation, device=device)
+        mask = _mask_tensor(valid, device)
         logits, state = _forward(model, inputs, state)
         probs = torch.softmax(model._masked(logits, mask), dim=-1)[0].cpu()
         choice = int(torch.multinomial(probs, 1, generator=generator).item())
@@ -333,26 +336,11 @@ def _branch_return(model: Any, scenario: dict, prefix: list[int], action: int, s
     remaining = list(prefix)
     with torch.no_grad():
         while True:  # replay the prefix up to the branched decision
-            forced = _is_forced(mapper, observation, skip_forced)
+            _, forced = _valid_actions(mapper, observation, skip_forced)
             if forced is not None:
                 observation, _, _, _ = env.step_discrete(forced)
                 continue
             if not remaining:
                 break
             observation, _, _, _ = env.step_discrete(remaining.pop(0))
-        observation, total, done, _ = env.step_discrete(action)
-        generator = torch.Generator().manual_seed(crn_seed)
-        while not done:
-            forced = _is_forced(mapper, observation, skip_forced)
-            if forced is not None:
-                observation, reward, done, _ = env.step_discrete(forced)
-                total += reward
-                continue
-            inputs = tuple(tensorizer.to_torch(observation, device=device))
-            mask = mapper.to_mask_torch(observation, device=device)
-            logits, state = _forward(model, inputs, state)
-            probs = torch.softmax(model._masked(logits, mask), dim=-1)[0].cpu()
-            choice = int(torch.multinomial(probs, 1, generator=generator).item())
-            observation, reward, done, _ = env.step_discrete(choice)
-            total += reward
-    return float(total)
+        return _continue(model, env, mapper, tensorizer, action, state, crn_seed, skip_forced, device)
