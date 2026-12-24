@@ -37,14 +37,14 @@ def fly(job: tuple) -> dict:
     if rule in POLICIES:
         replay = run_geographic_integrated(scenario, rule, _record_observations=False)
     else:
-        from .variants import VARIANTS
+        from .variants import variant
 
         episode = geographic_episode(scenario, rule, record_observations=False)
         observation, _, _ = next(episode)
         try:
             while True:
                 cells = candidate_cells(observation)
-                target = VARIANTS[rule](observation, cells) if cells and observation["aircraft"]["water_l"] > 0 else None
+                target = variant(rule)(observation, cells) if cells and observation["aircraft"]["water_l"] > 0 else None
                 size = float(observation["cell_size_m"])
                 order = ({"type": "RETURN_TO_REFILL"} if observation["aircraft"]["water_l"] <= 0 else {"type": "HOLD"} if target is None
                          else {"type": "DROP", "target_m": [target[1] * size, target[0] * size]})
