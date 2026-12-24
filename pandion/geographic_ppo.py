@@ -1179,6 +1179,8 @@ def main() -> None:
     parser.add_argument("--selection-activations", nargs="+", metavar="ACTIVATION",
                         help="with --select: leave these development incidents out of training and choose the "
                              "weights on them instead of on the validation split (D-84)")
+    parser.add_argument("--exclude-activations", nargs="+", metavar="ACTIVATION",
+                        help="leave these development incidents out of training without flying them (D-126)")
     parser.add_argument("--action-features", action="store_true",
                         help="parametric head also sees features of each action's target cell (D-82)")
     parser.add_argument("--vine-states", type=int, default=0,
@@ -1235,6 +1237,9 @@ def main() -> None:
         # D-84: selection incidents are development incidents used neither for training nor as the holdout.
         dev_scenarios, chosen = partition_holdout(dev_scenarios, activation)
         selection_scenarios += chosen
+    for activation in args.exclude_activations or []:
+        # An incident already held out or used for selection is an error, not a silent no-op.
+        dev_scenarios, _ = partition_holdout(dev_scenarios, activation)
     rollout_options = {**input_options, "skip_forced": args.skip_forced}
     ppo_options = {"ppo_epochs": args.ppo_epochs, "minibatches": args.minibatches, "gae_lambda": args.gae_lambda,
                    "reward_scaling": args.reward_scaling, "target_kl": args.target_kl,
@@ -1260,6 +1265,7 @@ def main() -> None:
                              "scenario_weights": str(args.scenario_weights) if args.scenario_weights else None}, "input_mode": args.input_mode, "action_mode": args.action_mode, "include_ros": args.ros, "include_thermal": args.thermal, "measured_intensity": args.measured_intensity, "learned_speed": str(args.learned_speed) if args.learned_speed else None, "learned_hold": str(args.learned_hold) if args.learned_hold else None, "learned_burn": str(args.learned_burn) if args.learned_burn else None, "fleet_size": args.fleet_size, "holdout_activation": args.holdout_activation,
                      "drop_distances": list(args.drop_distances), "action_features": args.action_features, "action_skip": args.action_skip,
                      "selection_activations": args.selection_activations,
+                     **({"excluded_activations": args.exclude_activations} if args.exclude_activations else {}),
                      "imagery_dir": str(args.imagery_dir) if args.imagery_dir else None,
                      "collection": {"rollout_envs": args.rollout_envs, "rollout_workers": args.rollout_workers},
                      "slot_features": args.slot_features, "skip_forced": args.skip_forced,

@@ -1,6 +1,6 @@
 # Plan: does D-107 keep its advantage on fires it did not train on?
 
-Written on 2026-12-24, before any training. Decision D-126. **Status: planned, not started. Needs the owner's approval.**
+Written on 2026-12-24, before any training. Decision D-126. **Status: steps 1 to 3 done; the owner approved the five trainings on 2026-12-24. No result yet.**
 
 ## Question
 
@@ -68,12 +68,43 @@ Around 50 % the verdict is a coin toss, so the share and its interval matter mor
 ## Steps
 
 1. **Code.** Add `--exclude-activations` to `pandion.geographic_ppo`: today only one fire can be held out besides the selection ones. Test that no excluded scenario reaches training.
-2. **Maps.** Turn the ad hoc scripts that fitted the three maps into one command that takes the excluded fires. Check first that, with nothing excluded, it gives maps equivalent to the published ones.
+2. **Maps.** Turn the ad hoc scripts that fitted the three maps into one command that takes the excluded fires. Check first that, with nothing excluded, it gives maps equivalent to the published ones. Equivalent, fixed before looking, on the areas that such a fit keeps for testing: log loss of the water map and of the arrival map near the fire (by the end) at most 0.01 above the published ones, and speed with a mean absolute log ratio under 0.10.
 3. **Rehearsal.** A short training of fold 1 (a few updates) to check the splits recorded in the report, the maps and the time.
 4. **Training.** The five folds, one after another. Everything is written in `runs/` of the main checkout, never in a worktree.
 5. **Flights, verdict and documents,** whatever the result.
 
-**Cost.** Seed 42 of D-107 took 2.4 hours for its 250 updates alone on the machine, so five folds are about 12 hours, for one night. Two at a time took 4 hours each and save little. The time to fit the maps again has not been measured; step 3 will tell. Nothing has to be bought or downloaded.
+**Cost.** Seed 42 of D-107 took 2.4 hours for its 250 updates alone on the machine, so five folds are about 12 hours, for one night. Two at a time took 4 hours each and save little. The rehearsal confirms that pace (below). Nothing has to be bought or downloaded.
+
+## Rehearsal (2026-12-24)
+
+Commands, with `PYTHON` and `RUNS` pointing to the environment and the recorded runs:
+
+```sh
+experiments/generalisation/run_maps.sh 1 2 3 4 5     # collects the flights once, fits the maps
+experiments/generalisation/train.sh 1 2 3 4 5        # a fold that has finished is skipped if run again
+PYTHONPATH=. "$PYTHON" experiments/generalisation/generalisation.py evaluate --runs "$RUNS" --out "$RUNS/generalisation-d126"
+```
+
+**The maps are equivalent** to the published ones with nothing excluded, by the criterion of step 2. The speed map passes narrowly:
+
+| Map | Published | Fitted again | Limit |
+|---|---|---|---|
+| Water effect, log loss | 0.2043 | 0.2057 | 0.2143 |
+| Arrival near the fire within 120 min, log loss | 0.2432 | 0.2443 | 0.2532 |
+| Speed, mean absolute log ratio to the published | 0 | 0.097 | 0.10 |
+
+The speed difference is almost all in the slowest eighth of the cells (under 0.012 m/s, where fire takes over two hours to cross a cell): 0.53 there, 0.11 in the next eighth and at most 0.04 in the rest.
+
+**Training.** Fold 1 with 3 updates, kept apart from the real runs: 40 to 44 seconds per update, against 39 to 50 in the first three of D-107. The report and the maps contain neither EMSR538 nor EMSR898. Its first attempt failed because the script looked for the maps in the wrong folder; it is corrected and the test now covers it.
+
+**Final flights.** Tried on 32 of the 384 scenarios with that rehearsal network in the place of the five. This checks the code and says nothing about the question. The three published networks gave exactly their recorded results on all 32.
+
+| Step | Time |
+|---|---|
+| Flights to fit the maps (once, done) | 6 min |
+| Maps of each fold | 5 to 7 min |
+| Training of each fold | about 2.5 h |
+| Final flights | about 12 min |
 
 ## Limits
 

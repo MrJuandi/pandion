@@ -708,5 +708,37 @@ class TestGeographicPPO(unittest.TestCase):
             self.assertEqual(report["selection_activations"], ["EMSR583"])
             self.assertEqual(report["holdout"]["scenarios"], 1)
 
+    def test_excluded_incidents_never_reach_training(self):
+        from pandion.geographic_family import build_synthetic_cems_fixture
+        from pandion.geographic_ppo import main
+
+        fixture = build_synthetic_cems_fixture("EMSR578", rows=25, cols=25)
+        scenarios = []
+        for index, activation in enumerate(("EMSR578", "EMSR583", "EMSR625_AOI01", "EMSR900_AOI01", "EMSR900_AOI02")):
+            scenario = generate_geographic_scenario(fixture, index=index, split="development", window_rows=15,
+                                                    window_cols=15, horizon_s=300.0)
+            scenario["activation_id"] = activation
+            scenarios.append(scenario)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            output = root / "select.json"
+
+            def run(*excluded):
+                with patch("sys.argv", [
+                    "geographic_ppo", "--select", "--synthetic", "--candidates", "1", "--updates", "1",
+                    "--scenarios-dir", str(root), "--output", str(output), "--seed", "7", "--selection-activations", "EMSR583",
+                    "--holdout-activation", "EMSR625_AOI01", "--exclude-activations", *excluded,
+                ]), patch("pandion.geographic_ppo.load_geographic_split", return_value=scenarios):
+                    main()
+
+            run("EMSR900")
+            report = json.loads(output.read_text())
+            splits = {name: {row["activation_id"] for row in rows} for name, rows in report["dataset"]["splits"].items()}
+            self.assertEqual(splits, {"development": {"EMSR578"}, "selection": {"EMSR583"}, "holdout": {"EMSR625_AOI01"}})
+            self.assertEqual(report["excluded_activations"], ["EMSR900"])
+            for already_out in ("EMSR583", "EMSR999"):
+                with self.assertRaisesRegex(ValueError, "must split the development set"):
+                    run(already_out)
+
 if __name__ == "__main__":
     unittest.main()

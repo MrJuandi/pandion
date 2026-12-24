@@ -1,0 +1,534 @@
+"""Fit the three learned maps of D-107 (speed, water effect, arrival) without some fires (D-126).
+
+    fit_maps.py collect --runs RUNS --data DIR [--workers 9] [--every N]
+    fit_maps.py fit --data DIR --out DIR [--exclude EMSR538 EMSR898] [--speed-epochs 60]
+    fit_maps.py compare --data DIR --maps A B
+
+``collect`` flies the rules once over the 928 training and 128 selection scenarios; every fold then fits on a part of
+those rows. It puts in one file the scripts that made the published maps, in runs/ of 2026-11-25 and 26: generate.py and
+train.py of learned-hold and learned-arrival, collect.py and spread2.py (variant c, seeds 1 to 3) of the learned spread.
+Selection fires only stop the training of the speed map, as they did then. EMSR837 is never flown.
+"""
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import math
+from multiprocessing import get_context
+from pathlib import Path
+import pickle
+import random
+import time
+
+import numpy as np
+
+from pandion.environment import MOISTURE_KEYS
+from pandion.identity import incident_group
+from pandion.policy_artifact import file_hash
+
+FAMILY = "geographic-multi-ignition-family-d73-20261006"
+UNSEEN = "EMSR837"
+SELECTION = ("EMSR457", "EMSR632", "EMSR719", "EMSR892")
+MAPS = ("learned_spread.npz", "learned_hold.npz", "learned_arrival.npz")
+SPEED_RUNS = (("no_intervention", None), ("heuristic", None), ("containment_heuristic", None),
+              ("hold_aware_heuristic", None), ("random_valid", 1), ("random_valid", 2))
+HOLD_RULES = ("heuristic", "blind_hold_aware_heuristic", "random_valid")
+ARRIVAL_RULES = (*HOLD_RULES, "no_intervention")
+HORIZON, NEVER, N, BREAKS = 3600.0, 1e9, 40, 9
+DIRS = np.array(((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)))
+DROPS = 7                                     # column of the water-effect rows with the number of drops
+
+
+# --- flights -------------------------------------------------------------------------------------------------------
+
+def _speed_record(scenario: dict) -> dict:
+    from pandion.geographic_integrated import run_geographic_integrated as run
+    cell, runs = float(scenario["grid"]["cell_size_m"]), []
+    for policy, seed in SPEED_RUNS:
+        flown = run(scenario, policy, policy_seed=seed, _record_observations=False)
+        runs.append({"arrival": np.array([[np.inf if v is None else v for v in line] for line in flown["arrival_time_s"]], np.float32),
+                     "drops": [(float(d["time_s"]), round(d["target_local_m"][1] / cell), round(d["target_local_m"][0] / cell))
+                               for d in flown["drops"]]})
+    fire = scenario["fire"]
+    return {"scenario_id": scenario["scenario_id"], "activation_id": scenario["activation_id"],
+            "fuel": np.array(fire["fuel_grid"], np.int16), "elev": np.array(fire["elevation_m"], np.float32),
+            "init": np.array(fire["burn_mask"], bool), "forcing": scenario["environment"]["forcing"], "runs": runs}
+
+
+def _hold_rows(scenario: dict, policy: str) -> list[tuple]:
+    from pandion.geographic_integrated import NEIGHBORS, run_geographic_integrated as run
+    from pandion.policies import candidate_cells, treated_counts
+    from pandion.policy_inputs import fuel_family
+    rng, out, flown = random.Random(1), [], run(scenario, policy, policy_seed=1)
+    arrival, horizon, size, last = flown["arrival_time_s"], float(scenario["fire"]["horizon_s"]), 100.0, {}
+    for drop in flown["drops"]:
+        for cell in map(tuple, drop["treated_cells"]):
+            last[cell] = max(last.get(cell, -1.0), drop["time_s"])
+    for decision in flown["decisions"]:
+        obs = decision["observation"]
+        now, cells, have = obs["time_s"], obs["fire"]["cells"], treated_counts(obs)
+        candidates = candidate_cells({**obs, "max_stacked_drops": 99})          # cells with every drop included
+        if not candidates:
+            continue
+        rng.shuffle(candidates)
+        kept = [c for c in map(tuple, candidates) if last.get(c, -1.0) <= now + 1e-6]
+        east, north = obs["midflame_wind_to_m_s"]
+        elevation, fuel, moisture = obs["elevation_m"], obs["fuel_model"], obs["fuel_moisture"]
+        for r, c in kept[:8] + [c for c in kept[8:] if have.get(c, 0)][:8]:
+            near = []
+            for dr, dc in NEIGHBORS:
+                a, b = r - dr, c - dc
+                if 0 <= a < len(cells) and 0 <= b < len(cells[0]) and cells[a][b].get("thermal_byte") is not None:
+                    near.append((cells[a][b]["thermal_byte"], dr, dc))
+            if not near:
+                continue
+            heats = [heat for heat, _, _ in near]
+            hottest, dr, dc = max(near)
+            step = float(np.hypot(dr, dc))
+            features = [hottest / 255, sum(heats) / len(heats) / 255, len(heats) / 8,
+                        (float(elevation[r][c]) - float(elevation[r - dr][c - dc])) / (step * size),
+                        (dc * east + dr * north) / step / 10, float(np.hypot(east, north)) / 10, (horizon - now) / horizon,
+                        min(have.get((r, c), 0), 3) / 3, *(float(moisture[k]) for k in MOISTURE_KEYS)]
+            family = fuel_family(int(fuel[r][c]))
+            out.append((features + [float(family == k) for k in range(7)], float(arrival[r][c] is not None)))
+    return out
+
+
+def _arrival_grids(scenario: dict, policy: str, seed: int) -> list[tuple]:
+    from pandion.geographic_integrated import run_geographic_integrated as run
+    from pandion.learned_burn import burn_channels
+    flown, out = run(scenario, policy, policy_seed=seed), []
+    decisions, arrival = flown["decisions"], flown["arrival_time_s"]
+    if not decisions:
+        return out
+    for i in sorted(random.Random(seed).sample(range(len(decisions)), min(4, len(decisions)))):
+        obs = decisions[i]["observation"]
+        x = burn_channels(obs, float(scenario["fire"]["horizon_s"]))
+        minutes = np.array([[(v - obs["time_s"]) / 60 if v is not None else 999.0 for v in line] for line in arrival], np.float32)
+        out.append((x.astype(np.float16), minutes.astype(np.float16), ((x[24] > 0) & (x[0] == 0)).astype(np.uint8)))
+    return out
+
+
+def _fly(item: tuple) -> dict:
+    scenario, index, training = item
+    row = {"id": scenario["scenario_id"], "fire": scenario["activation_id"], "speed": _speed_record(scenario)}
+    if training:
+        row["hold"] = [x for rule in HOLD_RULES for x in _hold_rows(scenario, rule)]
+        row["arrival"] = [x for j, rule in enumerate(ARRIVAL_RULES) for x in _arrival_grids(scenario, rule, 100 + (4 * index + j) % 5)]
+    return row
+
+
+def collect(runs: Path, data: Path, workers: int, every: int = 1) -> None:
+    from pandion.geographic_ppo import load_geographic_split, with_fleet
+    scenarios = [s for s in with_fleet(load_geographic_split("development", runs / FAMILY), 2)
+                 if incident_group(s["activation_id"]) != UNSEEN]
+    items, index = [], 0
+    for scenario in scenarios:
+        training = incident_group(scenario["activation_id"]) not in SELECTION
+        items.append((scenario, index, training))
+        index += training
+    items = items[::every]
+    data.mkdir(parents=True)
+    rows, start = [], time.time()
+    with get_context("spawn").Pool(workers) as pool:
+        for i, row in enumerate(pool.imap(_fly, items, chunksize=2), 1):
+            rows.append(row)
+            if i % 100 == 0:
+                print(f"{i}/{len(items)} scenarios, {time.time() - start:.0f} s", flush=True)
+    hold = [(row["fire"], x) for row in rows for x in row.get("hold", [])]
+    grids = [(row["fire"], x) for row in rows for x in row.get("arrival", [])]
+    np.savez(data / "hold.npz", X=np.array([x[0] for _, x in hold], np.float32), y=np.array([x[1] for _, x in hold], np.float32),
+             fire=np.array([fire for fire, _ in hold]))
+    for name, k in (("X", 0), ("minutes", 1), ("mask", 2)):
+        np.save(data / f"arrival_{name}.npy", np.stack([x[k] for _, x in grids]))
+    np.save(data / "arrival_fire.npy", np.array([fire for fire, _ in grids]))
+    (data / "speed.pkl").write_bytes(pickle.dumps([row["speed"] for row in rows]))
+    info = {"scenarios": len(rows), "training_scenarios": sum("hold" in row for row in rows), "hold_rows": len(hold), "grids": len(grids),
+            "seconds": round(time.time() - start), "family_manifest_sha256": file_hash(runs / FAMILY / "manifest.json"),
+            "script_sha256": file_hash(__file__)}
+    (data / "collected.json").write_text(json.dumps(info, indent=1))
+    print(json.dumps(info))
+
+
+# --- speed ---------------------------------------------------------------------------------------------------------
+
+def _speed_samples(data: list[dict]) -> dict:
+    """One row for each unreached cell with a reached neighbour: what an observer sees of one ignition, or its absence."""
+    import torch
+    out: dict[str, list] = {k: [] for k in ("s", "j", "a", "src", "brk", "seg", "wt", "wo", "wet")}
+    for index, scenario in enumerate(data):
+        fuel, init, changes, seen = scenario["fuel"], scenario["init"], scenario["changes"], set()
+        for flown in scenario["runs"]:
+            arrival, drops = np.where(flown["arrival"] <= HORIZON, flown["arrival"], np.inf), {}
+            for t, r, c in sorted(flown["drops"]):
+                if t < arrival[r, c] and fuel[r, c] > 0 and len(drops.setdefault((r, c), [])) < 3:
+                    drops[r, c].append(t)
+            for r, c in np.argwhere((fuel > 0) & ~init):
+                a, source = arrival[r, c], np.full(8, np.inf, np.float32)
+                for d, (dr, dc) in enumerate(DIRS):
+                    rr, cc = r - dr, c - dc
+                    if 0 <= rr < N and 0 <= cc < N and arrival[rr, cc] < min(a, HORIZON) and fuel[rr, cc] > 0:
+                        source[d] = arrival[rr, cc]
+                if not np.isfinite(source).any():
+                    continue
+                flank = [drops.get((r - DIRS[d][0], c - DIRS[d][1]), []) for d in range(4)]
+                mine = drops.get((r, c), [])
+                key = (r, c, round(float(a), 2), tuple(np.round(source, 2)), tuple(mine), tuple(map(tuple, flank)))
+                if key in seen:
+                    continue
+                seen.add(key)
+                bounds = sorted({0.0, *changes, *mine, *(t for v in flank for t in v)})[:BREAKS]
+                bounds += [NEVER] * (BREAKS + 1 - len(bounds))
+                starts = bounds[:BREAKS]
+                for name, value in (("s", index), ("j", r * N + c), ("a", a), ("src", source), ("brk", bounds),
+                                    ("seg", [sum(b >= w for w in changes) if b < NEVER else 3 for b in starts]),
+                                    ("wt", [sum(t <= b for t in mine) for b in starts]),
+                                    ("wo", [[sum(t <= b for t in v) for b in starts] for v in flank]),
+                                    ("wet", bool(mine) or any(flank))):
+                    out[name].append(value)
+    kinds = {"a": torch.float32, "src": torch.float32, "brk": torch.float32, "wet": torch.bool}
+    return {k: torch.tensor(np.array(v), dtype=kinds.get(k, torch.long)) for k, v in out.items()}
+
+
+def _speed_data(folder: Path) -> tuple[list[dict], dict]:
+    import torch
+    data = pickle.loads((folder / "speed.pkl").read_bytes())
+    for scenario in data:                     # a station series with three intervals repeats the last one
+        scenario["changes"] = [float(g["start_s"]) for g in scenario["forcing"]][1:]
+        scenario["forcing"] = scenario["forcing"] + [scenario["forcing"][-1]] * (4 - len(scenario["forcing"]))
+    cache = folder / "speed_samples.pt"
+    if not cache.exists():
+        torch.save(_speed_samples(data), cache)
+    return data, torch.load(cache, weights_only=True)
+
+
+def _fit_speed(data: list[dict], samples: dict, training: set[int], stopping: set[int], seed: int, epochs: int) -> tuple[dict, float]:
+    import torch
+    from torch import nn
+    count = len(data)
+    dirs, unit = torch.tensor(DIRS), torch.tensor(DIRS / np.linalg.norm(DIRS, axis=1, keepdims=True), dtype=torch.float32)
+    distance = torch.tensor(100.0 * np.linalg.norm(DIRS, axis=1), dtype=torch.float32)
+    where = {tuple(d): i for i, d in enumerate(DIRS[:4].tolist())}
+    flanks = torch.tensor([[0, 0]] * 4 + [[where[r, 0], where[0, c]] for r, c in DIRS[4:].tolist()])
+    fuel = torch.tensor(np.stack([s["fuel"] for s in data]).astype(np.int64)).reshape(count, -1)
+    height = np.stack([s["elev"] for s in data]).astype(np.float64)
+    gx, gy = (torch.tensor(np.gradient(height, 100.0, axis=axis), dtype=torch.float32).reshape(count, -1) for axis in (2, 1))
+    wind = torch.tensor([[g["midflame_wind_to_m_s"] for g in s["forcing"]] for s in data], dtype=torch.float32)
+    moisture = torch.tensor([[[g["moisture"][k] for k in MOISTURE_KEYS] for g in s["forcing"]] for s in data], dtype=torch.float32)
+    member = torch.zeros(count, dtype=torch.long)
+    member[sorted(training)], member[sorted(stopping)] = 1, 2
+    tr, va = ({k: v[member[samples["s"]] == part] for k, v in samples.items()} for part in (1, 2))
+    codes = [int(c) for c in torch.unique(fuel[torch.unique(tr["s"])])]
+    generator = torch.Generator().manual_seed(seed)
+
+    class Net(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            index = torch.zeros(300, dtype=torch.long)
+            index[codes] = torch.arange(1, len(codes) + 1)
+            self.register_buffer("idx", index)
+            inputs = 16 + 4 + 5 + 6 + 2
+            self.emb = nn.Embedding(len(codes) + 1, 8)
+            self.dry = nn.Sequential(nn.Linear(inputs, 128), nn.SiLU(), nn.Linear(128, 128), nn.SiLU(), nn.Linear(128, 1))
+            self.wet = nn.Sequential(nn.Linear(2 * inputs + 9, 64), nn.SiLU(), nn.Linear(64, 64), nn.SiLU(), nn.Linear(64, 1))
+            for module in self.modules():     # drawn from this fit's own generator, so fits can run side by side
+                if isinstance(module, nn.Linear):
+                    bound = 1 / math.sqrt(module.in_features)
+                    nn.init.uniform_(module.weight, -bound, bound, generator=generator)
+                    nn.init.uniform_(module.bias, -bound, bound, generator=generator)
+            nn.init.normal_(self.emb.weight, generator=generator)
+            nn.init.constant_(self.dry[-1].bias, math.log(0.05))
+
+        def features(self, s, source, d, segment):
+            target = source + dirs[d, 0] * N + dirs[d, 1]
+            ux, uy, w = unit[d, 1], unit[d, 0], wind[s, segment]
+            along, cross = w[..., 0] * ux + w[..., 1] * uy, -w[..., 0] * uy + w[..., 1] * ux
+            sign = torch.where(cross < 0, -1.0, 1.0)
+            f = [along / 3, cross.abs() / 3, torch.hypot(along, cross) / 3]
+            for c in (source, target):
+                f += [(gx[s, c] * ux + gy[s, c] * uy) * 3, (-gx[s, c] * uy + gy[s, c] * ux) * sign * 3]
+            sides = ((fuel[s, source + dirs[d, 0] * N] > 0) & (fuel[s, source + dirs[d, 1]] > 0)) | (d < 4)
+            f = torch.stack([*f, (d >= 4).float(), sides.float(), (along > 0).float() * along ** 2 / 9, cross * 0], -1)
+            return torch.cat([self.emb(self.idx[fuel[s, source]]), self.emb(self.idx[fuel[s, target]]), f,
+                              (moisture[s, segment] - 0.3) * 3], -1)
+
+        def forward(self, x, i):
+            """Predicted arrival at each target from its observed sources."""
+            source_time, brk, seg = x["src"][i], x["brk"][i], x["seg"][i]
+            b, e = torch.nonzero(torch.isfinite(source_time), as_tuple=True)
+            start, s = source_time[b, e], x["s"][i][b]
+            source = x["j"][i][b] - dirs[e, 0] * N - dirs[e, 1]
+            segment = seg[b]
+            low = torch.maximum(brk[b][:, :BREAKS], start[:, None])
+            span = (brk[b][:, 1:] - low).clamp(min=0)
+            live = span > 0
+            ee, kk = torch.nonzero(live, as_tuple=True)
+            f = self.features(s[ee], source[ee], e[ee], segment[ee, kk])
+            log_speed = self.dry(f).squeeze(-1).clamp(-16, 2)
+            drops, flank, beside = x["wt"][i][b][ee, kk], flanks[e[ee]], x["wo"][i][b][ee]
+            row = torch.arange(len(ee))
+            side = torch.maximum(beside[row, flank[:, 0], kk], beside[row, flank[:, 1], kk]) * (e[ee] >= 4)
+            w, value = torch.nonzero(drops + side > 0).squeeze(-1), log_speed
+            if len(w):                        # the water part also sees the interval in which the source was reached
+                first = segment[torch.arange(len(segment)), live.int().argmax(1)]
+                held = self.features(s[ee[w]], source[ee[w]], e[ee[w]], first[ee[w]])
+                wet = torch.cat([held, f[w], (log_speed[w] / 3).unsqueeze(-1), nn.functional.one_hot(drops[w], 4).float(),
+                                 nn.functional.one_hot(side[w], 4).float()], -1)
+                value = value.index_add(0, w, -nn.functional.softplus(self.wet(wet).squeeze(-1)))
+            speed = torch.zeros_like(span).index_put((ee, kk), value.clamp(min=-20).exp())
+            progress = torch.cumsum(speed * span.clamp(max=1e7), 1)
+            length, before = distance[e][:, None], torch.cat([torch.zeros_like(progress[:, :1]), progress[:, :-1]], 1)
+            hit = live & (progress >= length)
+            k = torch.where(hit.any(1), hit.int().argmax(1), live.int().cumsum(1).argmax(1))
+            r = torch.arange(len(b))
+            arrival = low[r, k] + ((length[:, 0] - before[r, k]).clamp(min=0.01) / speed[r, k].clamp(min=1e-9)).clamp(max=1e7)
+            return torch.min(torch.full((len(i), 8), 1e8).index_put((b, e), arrival), 1).values
+
+    def loss(net, x, i):
+        start, a = x["src"][i].min(1).values, x["a"][i]
+        never = ~torch.isfinite(a)
+        error = torch.log((net(x, i) - start).clamp(min=0) + 30) - torch.log(torch.where(never, torch.tensor(HORIZON), a) - start + 30)
+        error = torch.where(never, error.clamp(max=0), error)
+        return nn.functional.huber_loss(error, torch.zeros_like(error), delta=0.5, reduction="none")
+
+    net = Net()
+    optimizer = torch.optim.Adam(net.parameters(), 2e-3)
+    wet, dry = torch.nonzero(tr["wet"]).squeeze(-1), torch.nonzero(~tr["wet"]).squeeze(-1)
+    dry_count = min(len(dry), 2 * len(wet))
+    schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 4e-3, total_steps=epochs * ((dry_count + len(wet)) // 1024) + epochs + 5)
+    best, state = math.inf, None
+    for _ in range(epochs):
+        pick = torch.cat([wet, dry[torch.randperm(len(dry), generator=generator)[:dry_count]]])
+        pick = pick[torch.randperm(len(pick), generator=generator)]
+        for i in pick[:len(pick) // 1024 * 1024].split(1024):
+            optimizer.zero_grad()
+            loss(net, tr, i).mean().backward()
+            nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+            optimizer.step()
+            schedule.step()
+        with torch.no_grad():
+            values = torch.cat([loss(net, va, i) for i in torch.arange(len(va["s"])).split(4096)])
+        score = float(values[va["wet"]].mean() + values[~va["wet"]].mean()) / 2
+        if score < best:
+            best, state = score, {k: v.clone() for k, v in net.state_dict().items()}
+    names = {"idx": "idx", "emb.weight": "emb", **{f"dry.{2 * k}.{long}": f"{short}{k}" for k in range(3) for long, short in (("weight", "w"), ("bias", "b"))}}
+    return {short: state[long].numpy() for long, short in names.items()}, best
+
+
+# --- water effect and arrival --------------------------------------------------------------------------------------
+
+def _parts(fires: np.ndarray, rng: np.random.Generator) -> dict[str, np.ndarray]:
+    """A fifth of the mapped areas to test, a fifth to stop the training, the rest to fit."""
+    areas = sorted(set(fires))
+    rng.shuffle(areas)
+    fifth = len(areas) // 5
+    parts = {"test": np.isin(fires, areas[:fifth]), "stop": np.isin(fires, areas[fifth:2 * fifth])}
+    return {**parts, "fit": ~(parts["test"] | parts["stop"])}
+
+
+def _log_loss(p: np.ndarray, y: np.ndarray) -> float:
+    p = np.clip(p, 1e-6, 1 - 1e-6)
+    return float(-(y * np.log(p) + (1 - y) * np.log(1 - p)).mean())
+
+
+def _fit_hold(folder: Path, excluded: tuple[str, ...]) -> tuple[dict, dict]:
+    import torch
+    with np.load(folder / "hold.npz") as z:
+        keep = ~np.isin([incident_group(f) for f in z["fire"]], excluded)
+        x, y, fires = z["X"][keep], z["y"][keep], z["fire"][keep]
+    torch.manual_seed(0)
+    rng = np.random.default_rng(0)
+    parts = _parts(fires, rng)
+    mu, sd = x[parts["fit"]].mean(0), x[parts["fit"]].std(0) + 1e-6
+    inputs, target = torch.tensor((x - mu) / sd, dtype=torch.float32), torch.tensor(y)
+    net = torch.nn.Sequential(torch.nn.Linear(x.shape[1], 32), torch.nn.SiLU(), torch.nn.Linear(32, 32), torch.nn.SiLU(), torch.nn.Linear(32, 1))
+    optimizer, loss = torch.optim.Adam(net.parameters(), 2e-3, weight_decay=1e-5), torch.nn.BCEWithLogitsLoss()
+    fit, stop, best, state, stale = np.flatnonzero(parts["fit"]), torch.tensor(parts["stop"]), math.inf, None, 0
+    for _ in range(25):
+        rng.shuffle(fit)
+        for i in range(0, len(fit), 4096):
+            batch = torch.as_tensor(fit[i:i + 4096])
+            optimizer.zero_grad()
+            loss(net(inputs[batch])[:, 0], target[batch]).backward()
+            optimizer.step()
+        with torch.no_grad():
+            value = loss(net(inputs[stop])[:, 0], target[stop]).item()
+        if value < best - 1e-4:
+            best, state, stale = value, {k: v.clone() for k, v in net.state_dict().items()}, 0
+        else:
+            stale += 1
+            if stale >= 4:
+                break
+    weights = {"mu": mu, "sd": sd, **{f"{k}/{short}": state[f"{2 * k}.{long}"].numpy() for k in range(3) for long, short in (("weight", "w"), ("bias", "b"))}}
+    return weights, {"test_areas": sorted(set(fires[parts["test"]])), "stop_log_loss": round(best, 4)}
+
+
+def _arrival_logits(net, x):
+    import torch
+    h = torch.nn.functional.silu(net.inp(x))
+    for block in net.blocks:
+        h = torch.nn.functional.silu(h + block(h))
+    return net.out(h)
+
+
+def _arrival_net(outputs: int):
+    from torch import nn
+    net = nn.Module()
+    net.inp = nn.Conv2d(25, 32, 3, padding=1)
+    net.blocks = nn.ModuleList(nn.Sequential(nn.Conv2d(32, 32, 3, padding=d, dilation=d), nn.SiLU(),
+                                             nn.Conv2d(32, 32, 3, padding=d, dilation=d)) for d in (1, 2, 4, 8, 4, 2, 1))
+    net.out = nn.Conv2d(32, outputs, 1)
+    return net
+
+
+def _fit_arrival(folder: Path, excluded: tuple[str, ...]) -> tuple[dict, dict]:
+    import torch
+    x, minutes, mask = (np.load(folder / f"arrival_{name}.npy", mmap_mode="r") for name in ("X", "minutes", "mask"))
+    fires = np.load(folder / "arrival_fire.npy")
+    rows = np.flatnonzero(~np.isin([incident_group(f) for f in fires], excluded))
+    limits = np.array([1, 3, 10, 30, 120], np.float32)       # 120 is past the horizon: "by the end"
+    torch.manual_seed(0)
+    device, rng = "mps" if torch.backends.mps.is_available() else "cpu", np.random.default_rng(0)
+    parts = {name: rows[part] for name, part in _parts(fires[rows], np.random.default_rng(0)).items()}
+    total, square, cells = np.zeros(25), np.zeros(25), 0
+    for i in range(0, len(parts["fit"]), 256):
+        block = x[parts["fit"][i:i + 256]].astype(np.float64)
+        total, square, cells = total + block.sum((0, 2, 3)), square + (block ** 2).sum((0, 2, 3)), cells + block[:, 0].size
+    mu = (total / cells).astype(np.float32)
+    sd = (np.sqrt(np.maximum(square / cells - (total / cells) ** 2, 0)) + 1e-3).astype(np.float32)
+    net = _arrival_net(len(limits)).to(device)
+    optimizer, loss = torch.optim.Adam(net.parameters(), 1.5e-3, weight_decay=1e-5), torch.nn.BCEWithLogitsLoss(reduction="none")
+
+    def batch(index):
+        index = np.sort(index)
+        values = (x[index].astype(np.float32) - mu[None, :, None, None]) / sd[None, :, None, None]
+        label = (minutes[index][:, None] <= limits[None, :, None, None]).astype(np.float32)
+        return (torch.from_numpy(a).to(device) for a in (values, label, mask[index].astype(np.float32)[:, None]))
+
+    best, state, stale = math.inf, None, 0
+    for _ in range(25):
+        rng.shuffle(parts["fit"])
+        for i in range(0, len(parts["fit"]), 32):
+            values, label, valid = batch(parts["fit"][i:i + 32])
+            optimizer.zero_grad()
+            ((loss(_arrival_logits(net, values), label) * valid).sum() / (valid.sum() * len(limits)).clamp(min=1)).backward()
+            optimizer.step()
+        error = weight = 0.0
+        with torch.no_grad():
+            for i in range(0, len(parts["stop"]), 64):
+                values, label, valid = batch(parts["stop"][i:i + 64])
+                error += float((loss(_arrival_logits(net, values), label) * valid).sum())
+                weight += float(valid.sum()) * len(limits)
+        value = error / weight
+        if value < best - 1e-4:
+            best, state, stale = value, {k: v.detach().cpu().clone() for k, v in net.state_dict().items()}, 0
+        else:
+            stale += 1
+            if stale >= 3:
+                break
+    weights = {"mu": mu, "sd": sd, "minutes": limits, **{f"net/{k}": v.numpy() for k, v in state.items()}}
+    return weights, {"test_areas": sorted(set(fires[parts["test"]])), "stop_log_loss": round(best, 4)}
+
+
+def fit(data: Path, out: Path, excluded: tuple[str, ...], speed_epochs: int = 60) -> dict:
+    """Write the three maps and maps.json, which lists the fires that each one has seen."""
+    import torch
+    collected = json.loads((data / "collected.json").read_text())
+    scenarios, samples = _speed_data(data)
+    groups = [incident_group(s["activation_id"]) for s in scenarios]
+    unknown = set(excluded) - (set(groups) - set(SELECTION))
+    if unknown:
+        raise ValueError("not training fires: " + ", ".join(sorted(unknown)))
+    out.mkdir(parents=True)
+    training = {i for i, g in enumerate(groups) if g not in SELECTION and g not in excluded}
+    stopping = {i for i, g in enumerate(groups) if g in SELECTION}
+    start, seconds = time.time(), {}
+    torch.set_num_threads(3)
+    with ThreadPoolExecutor(3) as pool:
+        nets = list(pool.map(lambda seed: _fit_speed(scenarios, samples, training, stopping, seed, speed_epochs), (1, 2, 3)))
+    np.savez(out / MAPS[0], **{f"{i}/{k}": v for i, (weights, _) in enumerate(nets) for k, v in weights.items()})
+    seconds["speed"], start = round(time.time() - start), time.time()
+    hold, hold_info = _fit_hold(data, excluded)
+    np.savez(out / MAPS[1], **hold)
+    seconds["hold"], start = round(time.time() - start), time.time()
+    arrival, arrival_info = _fit_arrival(data, excluded)
+    np.savez(out / MAPS[2], **arrival)
+    seconds["arrival"] = round(time.time() - start)
+    info = {"excluded": sorted(excluded), "training_fires": sorted({groups[i] for i in training}), "stopping_fires": sorted(SELECTION),
+            "training_scenarios": len(training), "speed_epochs": speed_epochs, "speed_stop_loss": [round(v, 5) for _, v in nets],
+            "hold": hold_info, "arrival": arrival_info, "seconds": seconds, "collected": collected,
+            "sha256": {name: file_hash(out / name) for name in MAPS}}
+    (out / "maps.json").write_text(json.dumps(info, indent=1))
+    print(json.dumps(info))
+    return info
+
+
+def compare(data: Path, folders: list[Path]) -> dict:
+    """Errors of several sets of maps on the same rows: the areas that a fit with no excluded fire keeps for testing."""
+    import torch
+    from pandion.learned_burn import load_net
+    from pandion.learned_hold import burn_probability
+    from pandion.learned_spread import learned_head_speed
+    result: dict[str, dict] = {str(folder.name): {} for folder in folders}
+    with np.load(data / "hold.npz") as z:
+        test = _parts(z["fire"], np.random.default_rng(0))["test"]
+        x, y = z["X"][test], z["y"][test]
+    for folder in folders:
+        p = burn_probability(x, folder / MAPS[1])
+        result[folder.name]["hold_log_loss"] = round(_log_loss(p, y), 4)
+        result[folder.name]["hold_risk_by_drops"] = [round(float(p[np.abs(x[:, DROPS] - k / 3) < 1e-3].mean()), 3) for k in range(4)]
+    fires = np.load(data / "arrival_fire.npy")
+    rows = np.flatnonzero(_parts(fires, np.random.default_rng(0))["test"])[::4]
+    grids, minutes, mask = (np.load(data / f"arrival_{name}.npy", mmap_mode="r")[rows] for name in ("X", "minutes", "mask"))
+    reached = torch.from_numpy((grids[:, 0] > 0).astype(np.float32))[:, None]
+    near = (torch.nn.functional.max_pool2d(reached, 7, 1, 3)[:, 0].numpy() > 0) & (mask > 0)
+    for folder in folders:
+        net, mu, sd, limits = load_net(str(folder / MAPS[2]))
+        with torch.no_grad():
+            p = torch.cat([torch.sigmoid(_arrival_logits(net, torch.from_numpy((grids[i:i + 64].astype(np.float32) - mu[None, :, None, None]) / sd[None, :, None, None])))
+                           for i in range(0, len(grids), 64)]).numpy()
+        result[folder.name]["arrival_near_log_loss"] = {f"{limit:g} min": round(_log_loss(p[:, k][near], (minutes <= limit)[near]), 4) for k, limit in enumerate(limits)}
+    speeds = {folder.name: [] for folder in folders}
+    for scenario in pickle.loads((data / "speed.pkl").read_bytes())[::8]:
+        first = scenario["forcing"][0]
+        observation = {"fuel_model": scenario["fuel"].tolist(), "elevation_m": scenario["elev"].tolist(), "cell_size_m": 100.0,
+                       "midflame_wind_to_m_s": first["midflame_wind_to_m_s"], "fuel_moisture": first["moisture"]}
+        for folder in folders:
+            speeds[folder.name].append(learned_head_speed(observation, folder / MAPS[0]).ravel())
+    reference = np.concatenate(speeds[folders[0].name])
+    burnable = reference > 0
+    for folder in folders:
+        ratio = np.log(np.concatenate(speeds[folder.name])[burnable] / reference[burnable])
+        result[folder.name]["speed_log_ratio_to_first"] = {"mean": round(float(ratio.mean()), 4), "mean_abs": round(float(np.abs(ratio).mean()), 4),
+                                                           "p99_abs": round(float(np.percentile(np.abs(ratio), 99)), 4)}
+    print(json.dumps(result, indent=1))
+    return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    collecting = commands.add_parser("collect")
+    collecting.add_argument("--runs", type=Path, default=Path("runs"))
+    collecting.add_argument("--workers", type=int, default=9)
+    collecting.add_argument("--every", type=int, default=1, help="Fly one scenario in N, to try the script")
+    fitting = commands.add_parser("fit")
+    fitting.add_argument("--out", type=Path, required=True)
+    fitting.add_argument("--exclude", nargs="+", default=[], metavar="FIRE")
+    fitting.add_argument("--speed-epochs", type=int, default=60)
+    comparing = commands.add_parser("compare")
+    comparing.add_argument("--maps", nargs="+", type=Path, required=True)
+    for command in (collecting, fitting, comparing):
+        command.add_argument("--data", type=Path, required=True)
+    args = parser.parse_args()
+    if args.command == "collect":
+        collect(args.runs, args.data, args.workers, args.every)
+    elif args.command == "fit":
+        fit(args.data, args.out, tuple(args.exclude), args.speed_epochs)
+    else:
+        compare(args.data, args.maps)
+
+
+if __name__ == "__main__":
+    main()
