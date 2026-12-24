@@ -1216,7 +1216,17 @@ Two independent audits read the code and measured what they suspected, one on th
 
 About nine tenths of the margin over the fair rule disappear with that change. The margin in the reserved test (−1.69) may have the same cause, because direct attack burned 3.50 ha there and the fair rule 5.25; it was not flown. The two small margins are the ones that describe the policy. The mean against direct attack is −0.325, published as −0.33. The intervals are resampled again here, so they differ from the published ones by up to 0.05.
 
-**Direct attack leaves cells half done.** A cell with one insufficient drop goes behind every untouched cell. If the rule finishes a started cell first, up to three drops, it burns 1.34 ha less on selection ([−4.38, +0.85] by fire, [−2.52, −0.18] by scenario) and 0.52 less on 155 training scenarios ([−1.31, +0.29] by fire). On the unseen scenarios it gains nothing (+0.23 [−0.21, +0.71] by area). The audit, with more flights and slightly different ties, measured −2.35 on the 490 training scenarios that grow over 10 ha. So part of the advantage of the network over direct attack in training and selection is within reach of a simple rule. That rule has no weights and also gains less on the unseen fires, which suggests that those fires are unusual; it does not rule out that the network memorises.
+**Direct attack leaves cells half done.** A cell with one insufficient drop goes behind every untouched cell. If the rule finishes a started cell first, up to three drops, it burns 1.34 ha less on selection ([−4.38, +0.85] by fire, [−2.52, −0.18] by scenario) and 0.52 less on 155 training scenarios ([−1.31, +0.29] by fire). On the unseen scenarios it gains nothing (+0.23 [−0.21, +0.71] by area). The audit, with more flights and slightly different ties, measured −2.35 on the 490 training scenarios that grow over 10 ha. That rule has no weights and also gains less on the unseen fires, which suggests that those fires are unusual; it does not rule out that the network memorises.
+
+This matters for the generalisation check (D-126). On its ten training fires, the published networks compare like this (mean of three seeds, 95 % by fire, `check/ten_fires.py`):
+
+| Growth without aircraft | Cases | Network − direct attack | Network − the rule that finishes started cells |
+|---|---|---|---|
+| Over 50 ha | 230 | −5.86 [−8.96, −2.97] | −1.59 [−2.87, +0.11] |
+| 10 to 50 ha | 64 | −2.55 [−4.28, −1.43] | −1.51 [−2.70, −0.47] |
+| All | 384 | −3.93 [−6.62, −1.98] | −1.19 [−2.28, −0.22] |
+
+About three quarters of the advantage on difficult fires, even where the networks trained, is a weakness of direct attack. The question of D-126 stays as written, but what is at stake is smaller than 5.9 ha.
 
 **The fire runs too fast on slopes.** Pyretechnics gives the rate along the ground, and the grid divides the horizontal distance by it. The missing factor is 1/√(1 + s²), where s is the slope in the direction of travel. On an inclined plane without wind, Pandion is 4 % too fast at a slope of 0.3 and 16 % at 0.6 against Pyretechnics' own solver, which agrees with the formula. Flown again with the factor:
 
