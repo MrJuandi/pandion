@@ -91,9 +91,11 @@ PYTHONPATH=. "$PYTHON" experiments/generalisation/generalisation.py evaluate --r
 |---|---|---|---|
 | Water effect, log loss | 0.2043 | 0.2057 | 0.2143 |
 | Arrival near the fire within 120 min, log loss | 0.2432 | 0.2443 | 0.2532 |
-| Speed, mean absolute log ratio to the published | 0 | 0.097 | 0.10 |
+| Speed, mean absolute log ratio to the published | 0 | 0.098 | 0.10 |
 
-The speed difference is almost all in the slowest eighth of the cells (under 0.012 m/s, where fire takes over two hours to cross a cell): 0.53 there, 0.11 in the next eighth and at most 0.04 in the rest.
+The speed was first measured on one in eight of all the scenarios (0.097) and not on the test areas, as the criterion says; an independent review found it. On the 160 scenarios of the test areas it is 0.098 and still passes.
+
+In that first sample, the speed difference is almost all in the slowest eighth of the cells (under 0.012 m/s, where fire takes over two hours to cross a cell): 0.53 there, 0.11 in the next eighth and at most 0.04 in the rest.
 
 **Training.** Fold 1 with 3 updates, kept apart from the real runs: 40 to 44 seconds per update, against 39 to 50 in the first three of D-107. The report and the maps contain neither EMSR538 nor EMSR898. Its first attempt failed because the script looked for the maps in the wrong folder; it is corrected and the test now covers it.
 

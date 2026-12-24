@@ -1,7 +1,7 @@
 """Folds, flights and verdict of docs/GENERALISATION_PLAN.md (D-126).
 
     generalisation.py fires FOLD                                  the two fires that a fold leaves out
-    generalisation.py check --out DIR FOLD...                     nothing left out reached the training or the maps
+    generalisation.py check --out DIR FOLD... [--updates 250]     nothing left out reached a fold, and its files belong together
     generalisation.py evaluate --runs RUNS --out DIR [--workers 9]
     generalisation.py score --rows ROWS.json
 """
@@ -26,10 +26,14 @@ PUBLISHED = {"d107_seed42": "v1.pt", "d107_seed43": "v2.pt", "d107_seed44": "v3.
 FOLDS = {1: ("EMSR538", "EMSR898"), 2: ("EMSR375", "EMSR704"), 3: ("EMSR522", "EMSR597"),
          4: ("EMSR900", "EMSR583"), 5: ("EMSR458", "EMSR578")}
 FOLD_OF = {fire: fold for fold, fires in FOLDS.items() for fire in fires}
-NEVER_TRAINED = {"EMSR837", "EMSR457", "EMSR632", "EMSR719", "EMSR892"}
+SELECTION = {"EMSR457", "EMSR632", "EMSR719", "EMSR892"}
+NEVER_TRAINED = {"EMSR837"} | SELECTION
+UPDATES = 250
 RULES = {"direct_attack": ("blind_hold_aware_heuristic", "burning_only"), "fair_rule": ("blind_hold_aware_heuristic", None)}
 MAP_KEYS = {"learned_speed": "learned_spread.npz", "learned_hold": "learned_hold.npz", "learned_burn": "learned_arrival.npz"}
-DIFFICULT_HA, DIFFICULT_CASES, RESAMPLES = 50.0, 230, 10_000
+DIFFICULT_HA, RESAMPLES = 50.0, 10_000
+FOLD_CASES = {1: 49, 2: 46, 3: 47, 4: 44, 5: 44}  # difficult cases that each fold leaves out
+DIFFICULT_CASES = sum(FOLD_CASES.values())
 
 
 def check_fold(fold: int, report: dict, maps: dict) -> None:
@@ -40,6 +44,25 @@ def check_fold(fold: int, report: dict, maps: dict) -> None:
         raise ValueError(f"fold {fold}: trained on {len(trained)} fires, among them {sorted(leaked)}")
     if set(maps["excluded"]) != set(FOLDS[fold]) or set(maps["training_fires"]) != trained:
         raise ValueError(f"fold {fold}: the maps were fitted on other fires")
+    chosen_by = {incident_group(row["activation_id"]) for row in report["dataset"]["splits"]["selection"]}
+    if chosen_by != SELECTION:
+        raise ValueError(f"fold {fold}: the checkpoint was chosen on {sorted(chosen_by)}")
+
+
+def check_files(fold: int, out: Path, updates: int = UPDATES) -> dict:
+    """Read a fold, check its fires and that report, weights and maps are the ones written together; returns the report."""
+    folder, maps_folder = out / f"fold{fold}", out / f"maps-fold{fold}"
+    report = json.loads((folder / "seed42.json").read_text(encoding="utf-8"))
+    maps = json.loads((maps_folder / "maps.json").read_text(encoding="utf-8"))
+    check_fold(fold, report, maps)
+    if report["updates"] != updates or report["seed"] != 42:
+        raise ValueError(f"fold {fold}: {report['updates']} updates with seed {report['seed']}")
+    if file_hash(folder / "seed42.pt") != report["artifact"]["checkpoint_sha256"]:
+        raise ValueError(f"fold {fold}: the weights are not those of the report")
+    for key, name in MAP_KEYS.items():
+        if not file_hash(maps_folder / name) == maps["sha256"][name] == report["artifact"]["auxiliary_sha256"][key]:
+            raise ValueError(f"fold {fold}: {name} is not the map used in training")
+    return report
 
 
 def score(rows: list[dict]) -> dict:
@@ -50,6 +73,9 @@ def score(rows: list[dict]) -> dict:
     fires = sorted({row["fire"] for row in hard})
     if fires != sorted(FOLD_OF) or len(hard) != DIFFICULT_CASES:
         raise ValueError(f"expected {DIFFICULT_CASES} difficult cases in ten fires, not {len(hard)} in {len(fires)}")
+    cases = {fold: sum(FOLD_OF[row["fire"]] == fold for row in hard) for fold in FOLDS}
+    if cases != FOLD_CASES:
+        raise ValueError(f"difficult cases per fold differ from the plan: {cases}")
 
     def gains(selected: list[dict], reference: str) -> tuple[np.ndarray, np.ndarray]:
         outside = np.array([row[f"fold{FOLD_OF[row['fire']]}"] - row[reference] for row in selected])
@@ -95,9 +121,7 @@ def _reports(runs: Path, out: Path) -> dict[str, tuple[dict, dict]]:
     """For each group of networks that share maps: the report with those maps, and its checkpoints."""
     groups = {}
     for fold in FOLDS:
-        report = json.loads((out / f"fold{fold}/seed42.json").read_text(encoding="utf-8"))
-        maps = out / f"maps-fold{fold}"
-        check_fold(fold, report, json.loads((maps / "maps.json").read_text(encoding="utf-8")))
+        report, maps = check_files(fold, out), out / f"maps-fold{fold}"
         groups[f"fold{fold}"] = {**report, **{k: str(maps / v) for k, v in MAP_KEYS.items()}}, {f"fold{fold}": out / f"fold{fold}/seed42.pt"}
     folder = runs / "geographic-free-water-20261126"
     report = json.loads((folder / "v1.json").read_text(encoding="utf-8"))
@@ -146,6 +170,7 @@ def main() -> None:
     checking = commands.add_parser("check")
     checking.add_argument("folds", type=int, nargs="+", choices=FOLDS)
     checking.add_argument("--out", type=Path, required=True)
+    checking.add_argument("--updates", type=int, default=UPDATES, help="length of a rehearsal")
     flying = commands.add_parser("evaluate")
     flying.add_argument("--runs", type=Path, default=Path("runs"))
     flying.add_argument("--out", type=Path, required=True)
@@ -156,8 +181,8 @@ def main() -> None:
         print(*FOLDS[args.fold])
     elif args.command == "check":
         for fold in args.folds:
-            check_fold(fold, json.loads((args.out / f"fold{fold}/seed42.json").read_text()), json.loads((args.out / f"maps-fold{fold}/maps.json").read_text()))
-            print(f"fold {fold}: {' and '.join(FOLDS[fold])} absent from the training and the maps")
+            check_files(fold, args.out, args.updates)
+            print(f"fold {fold}: {' and '.join(FOLDS[fold])} absent from the training and the maps; weights and maps match the report")
     elif args.command == "evaluate":
         print(json.dumps(evaluate(args.runs, args.out, args.workers), indent=1))
     else:
