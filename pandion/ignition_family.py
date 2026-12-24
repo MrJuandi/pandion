@@ -65,7 +65,7 @@ def ignite(parent: dict[str, Any], index: int, centre: tuple[int, int], radius: 
     fire = child["fire"]
     fuel = fire["fuel_grid"]
     r0, c0 = centre
-    if radius < 0 or r0 < 0 or r0 >= len(fuel) or c0 < 0 or c0 >= len(fuel[r0]) or int(fuel[r0][c0]) <= 0:
+    if radius < 0 or r0 < 0 or r0 >= len(fuel) or c0 < 0 or c0 >= len(fuel[r0]) or not _is_burnable_fuel(fuel[r0][c0]):
         raise ValueError(f"{parent['scenario_id']}: ignition must have a nonnegative radius and a burnable centre inside the grid")
     fire["burn_mask"] = [
         [abs(r - r0) <= radius and abs(c - c0) <= radius and _is_burnable_fuel(fuel[r][c]) for c in range(len(fuel[0]))]

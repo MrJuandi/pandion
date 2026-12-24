@@ -292,7 +292,7 @@ python3 -m pandion.landscape runs/geographic-multi-ignition-family-d73-20261006/
 python3 -m pandion.viewer REPLAY.json --landscape data/raw/ign-context-plasencia-20261222
 ```
 
-The heights always come in UTM zone 30, the only one the service offers; for fires in zones 29 and 31 they are read at the exact position of each point. An area with sea or another country inside it can have gaps, and is then rejected. Each file is checked before it is kept, so after a service error the same command can simply be run again; valid files are not downloaded twice.
+The heights always come in UTM zone 30, the only one the service offers; for fires in zones 29 and 31 they are read at the exact position of each point. An area with sea or another country inside it can have gaps, and is then rejected. Each file is checked before it is kept, so after a service error the same command can simply be run again; valid files are not downloaded twice. Use a new folder for each place: a folder that belongs to another grid, name or coordinate system is refused.
 
 If Python reports a certificate error on macOS, use the certificates that macOS itself trusts (`/etc/ssl/cert.pem` lacks the one of the terrain service):
 

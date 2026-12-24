@@ -91,8 +91,10 @@ python -m pandion.experiment_catalog runs/experiment-a runs/experiment-b \
 
 The searchable offline catalog indexes reports, checkpoint bytes, family
 manifests, replays and workspaces. It records configuration, results, source
-version, hashes, associations, missing checkpoints and read errors. It does not
-load models or run episodes. Scenario directories (`development`, `validation`,
+version, hashes, associations, missing checkpoints and read errors. The command
+still writes the catalog when some files cannot be read, prints them and exits
+with status 1; it writes nothing when it finds no artifact. It does not load
+models or run episodes. Scenario directories (`development`, `validation`,
 `reserved`) and raw inputs are omitted from recursive scans; family membership
 comes from manifests. Existing legacy weights are listed as unbound rather than
 paired by filename. Each newly built workspace also emits `experiments.json`
