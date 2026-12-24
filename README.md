@@ -110,6 +110,11 @@ The project moves from one aircraft to two, and then to heterogeneous resources.
 
 ## Documentation
 
+[docs/README.md](docs/README.md) lists the documents in reading order.
+
+- [GETTING_STARTED.md](docs/GETTING_STARTED.md) — from a clean clone to a replay, a comparison of two rules and a rule of your own.
+- [GLOSSARY.md](docs/GLOSSARY.md) — the words the documents use: activation, mapped area, fair rule, direct attack, fold and others.
+- [SCENARIO_FORMAT.md](docs/SCENARIO_FORMAT.md) — every field of the scenario and replay files, and what a controller sees.
 - [USAGE.md](docs/USAGE.md) — full command reference: scenario families, training, evaluation, 3D workspace and interface notes.
 - [REPRODUCING.md](docs/REPRODUCING.md) — pinned environment, input hashes and the commands that rebuild the results tables from the stored weights, which are not published yet.
 - [RESEARCH_WORKFLOWS.md](docs/RESEARCH_WORKFLOWS.md) — reproducible scenario seeds, current checkpoint inference, multi-aircraft replay, searchable artifact catalog and incident-group report audits.
