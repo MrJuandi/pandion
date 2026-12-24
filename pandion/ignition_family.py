@@ -25,8 +25,11 @@ from pathlib import Path
 import random
 from typing import Any
 
+import numpy as np
+
 from .identity import content_hash, without_generation_times
-from .geographic_family import canonical_hash
+from .geographic_family import canonical_hash, validate_manifest_counts, write_family
+from .policy_artifact import check_new_directory, read_json_object
 from .geographic_ppo import load_geographic_split
 
 SCHEMA_VERSION = "nightjar-geographic-ignition-family-0.2"
@@ -40,7 +43,13 @@ IGNITION_SEED_BAND_SIZE = 50
 def ignition_candidates(fire: dict[str, Any], margin: int = EDGE_MARGIN_CELLS) -> list[tuple[int, int]]:
     """Cells inside the CEMS burned area whose 3x3 neighbourhood is burnable, away from window edges."""
     fuel, burned = fire["fuel_grid"], fire["burn_mask"]
-    rows, cols = len(fuel), len(fuel[0])
+    fuel_values, mask = np.asarray(fuel), np.asarray(burned)
+    if (fuel_values.ndim != 2 or not fuel_values.size or fuel_values.shape != mask.shape
+            or any(a.dtype.kind not in "biuf" or not np.isfinite(a).all() for a in (fuel_values, mask))):
+        raise ValueError("fuel_grid and burn_mask must be finite grids of the same nonempty shape")
+    if margin < 1:
+        raise ValueError("ignition margin must be at least one cell")
+    rows, cols = fuel_values.shape
     return [
         (r, c)
         for r in range(margin, rows - margin)
@@ -55,6 +64,8 @@ def ignite(parent: dict[str, Any], index: int, centre: tuple[int, int], radius: 
     fire = child["fire"]
     fuel = fire["fuel_grid"]
     r0, c0 = centre
+    if radius < 0 or r0 < 0 or r0 >= len(fuel) or c0 < 0 or c0 >= len(fuel[r0]) or int(fuel[r0][c0]) <= 0:
+        raise ValueError(f"{parent['scenario_id']}: ignition must have a nonnegative radius and a burnable centre inside the grid")
     fire["burn_mask"] = [
         [abs(r - r0) <= radius and abs(c - c0) <= radius and int(fuel[r][c]) > 0 for c in range(len(fuel[0]))]
         for r in range(len(fuel))
@@ -79,11 +90,16 @@ def ignite(parent: dict[str, Any], index: int, centre: tuple[int, int], radius: 
 
 
 def derive_split(parents: list[dict[str, Any]], ignitions_per_parent: int, *, seed: int = 0) -> list[dict[str, Any]]:
+    if ignitions_per_parent <= 0:
+        raise ValueError("ignitions per parent must be positive")
     if ignitions_per_parent > IGNITION_SEED_BAND_SIZE:
         raise ValueError(f"At most {IGNITION_SEED_BAND_SIZE} ignitions per parent fit in the ignition seed band")
     children = []
     for parent in parents:
-        candidates = ignition_candidates(parent["fire"])
+        try:
+            candidates = ignition_candidates(parent["fire"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ValueError(f"{parent.get('scenario_id', 'scenario')}: {exc}") from exc
         if len(candidates) < ignitions_per_parent:
             raise ValueError(f"{parent['scenario_id']}: only {len(candidates)} ignition candidates")
         rng = random.Random(f"{content_hash(parent)}:ignitions:{seed}")
@@ -107,15 +123,16 @@ def build_ignition_family(
 ) -> dict[str, Any]:
     """Derive and save the ignition family from a manifest-verified geographic family."""
     scenarios_dir, output_dir = Path(scenarios_dir), Path(output_dir)
-    if output_dir.exists() and any(output_dir.iterdir()):
-        raise FileExistsError(f"Refusing to mix with existing data in {output_dir}; choose a new empty directory")
+    check_new_directory(output_dir)
     counts = {**DEFAULT_IGNITIONS, **(ignitions or {})}
     if any(counts[split] <= 0 for split in SPLITS):
         raise ValueError("ignitions per parent must be positive for every split")
     if any(counts[split] > IGNITION_SEED_BAND_SIZE for split in SPLITS):
         raise ValueError(f"At most {IGNITION_SEED_BAND_SIZE} ignitions per parent fit in the ignition seed band")
 
-    parent_manifest = json.loads((scenarios_dir / "manifest.json").read_text(encoding="utf-8"))
+    manifest_path = scenarios_dir / "manifest.json"
+    parent_manifest = read_json_object(manifest_path)
+    validate_manifest_counts(parent_manifest, manifest_path)
     derived = {split: derive_split(load_geographic_split(split, scenarios_dir, synthetic=synthetic), counts[split], seed=seed) for split in SPLITS}
 
     manifest = deepcopy(parent_manifest)
@@ -138,13 +155,7 @@ def build_ignition_family(
         },
     })
 
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    for split, items in derived.items():
-        (output_dir / split).mkdir()
-        for scenario in items:
-            (output_dir / split / f"{scenario['scenario_id']}.json").write_text(
-                json.dumps(scenario, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    write_family(output_dir, manifest, derived)
     return {"manifest": manifest, "scenarios": derived}
 
 
@@ -158,8 +169,11 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0, help="Explicit experimental seed")
     parser.add_argument("--synthetic", action="store_true", help="Parent is an explicitly generated synthetic family")
     args = parser.parse_args()
-    result = build_ignition_family(args.scenarios_dir, args.output_dir,
-                                   {split: getattr(args, f"{split}_ignitions") for split in SPLITS}, synthetic=args.synthetic, seed=args.seed)
+    try:
+        result = build_ignition_family(args.scenarios_dir, args.output_dir,
+                                       {split: getattr(args, f"{split}_ignitions") for split in SPLITS}, synthetic=args.synthetic, seed=args.seed)
+    except (ValueError, OSError, KeyError, TypeError, RecursionError) as exc:
+        parser.error(f"{args.scenarios_dir}: {exc}")
     print(json.dumps(result["manifest"]["counts"]))
 
 

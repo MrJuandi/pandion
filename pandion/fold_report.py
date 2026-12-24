@@ -25,7 +25,7 @@ from typing import Any, Iterable
 import numpy as np
 
 from .identity import audit_independence, content_hash, incident_group
-from .policy_artifact import inference_config
+from .policy_artifact import atomic_write, inference_config, read_json_object
 
 SCHEMA_VERSION = "nightjar-fold-report-0.2"
 SELECTION_SCHEMA = "nightjar-geographic-ppo-selection-0.1"
@@ -38,18 +38,19 @@ CONFIG_FIELDS = ("ppo", "candidates_count", "updates", "episodes_per_update", "t
 
 def load_reports(paths: Iterable[Path | str]) -> list[dict[str, Any]]:
     """Selection reports with a holdout block, from files or directories of ``*.json``."""
+    paths = list(map(Path, paths))
     files: list[Path] = []
-    for path in map(Path, paths):
+    for path in paths:
         files.extend(sorted(path.glob("*.json")) if path.is_dir() else [path])
     reports = []
     for file in files:
-        report = json.loads(file.read_text())
+        report = read_json_object(file)
         if report.get("schema_version") != SELECTION_SCHEMA or not report.get("holdout"):
             continue
         report["_path"] = str(file)
         reports.append(report)
     if not reports:
-        raise ValueError("no selection reports with a holdout block found")
+        raise ValueError(f"no selection reports with a holdout block found in {', '.join(map(str, paths))}")
     return reports
 
 
@@ -96,6 +97,8 @@ def _baseline_names(reports: list[dict[str, Any]]) -> tuple[str, ...]:
 
 def check_comparable(reports: list[dict[str, Any]]) -> dict[str, Any]:
     """The shared configuration; raises if reports differ in anything but fold and seed."""
+    if not reports:
+        raise ValueError("at least one fold report is required")
     reference = _config(reports[0])
     ref_inf = inference_config(reports[0])
     ref_aux = (reports[0].get("artifact") or {}).get("auxiliary_sha256") or {}
@@ -126,6 +129,9 @@ def check_comparable(reports: list[dict[str, Any]]) -> dict[str, Any]:
 def bootstrap_ci(strata: list[np.ndarray], *, resamples: int = 10000, alpha: float = 0.05,
                  seed: int = 0) -> tuple[float, float]:
     """Percentile interval for the mean of the pooled values, resampling within each stratum."""
+    if (resamples <= 0 or not 0 < alpha < 1 or not strata
+            or any(s.ndim != 1 or not s.size or not np.isfinite(s).all() for s in strata)):
+        raise ValueError("bootstrap requires nonempty finite vectors, positive resamples and 0 < alpha < 1")
     rng = np.random.default_rng(seed)
     total = sum(len(s) for s in strata)
     sums = np.zeros(resamples)
@@ -154,12 +160,15 @@ def _comparison(policy: np.ndarray, baseline: np.ndarray, strata_sizes: list[int
 def _fold_rows(reports: list[dict[str, Any]], names: tuple[str, ...]) -> tuple[list[str], np.ndarray, dict[str, np.ndarray], list[float]]:
     """Scenario ids, seed-averaged policy area, baseline areas and per-seed policy means."""
     for report in reports:
-        rows = report["holdout"]["rows"]
-        if not rows or len({row["scenario_id"] for row in rows}) != len(rows):
-            raise ValueError("empty or duplicate holdout scenario rows")
-        if any(not np.isfinite(row.get(key, np.nan)) or row[key] < 0 for row in rows
+        path = report.get("_path", report.get("holdout_activation", "fold report"))
+        rows = report["holdout"].get("rows")
+        if (not isinstance(rows, list) or not rows or any(not isinstance(row, dict) or not isinstance(row.get("scenario_id"), str)
+                                                        for row in rows)
+                or len({row["scenario_id"] for row in rows}) != len(rows)):
+            raise ValueError(f"{path}: invalid, empty or duplicate holdout scenario rows")
+        if any(type(row.get(key)) not in (int, float) or not np.isfinite(row[key]) or row[key] < 0 for row in rows
                for key in ("policy_ha", *(f"{n}_ha" for n in names))):
-            raise ValueError("holdout areas must be finite and nonnegative")
+            raise ValueError(f"{path}: holdout areas must be finite and nonnegative numbers")
     by_seed = [{row["scenario_id"]: row for row in r["holdout"]["rows"]} for r in reports]
     ids = sorted(by_seed[0])
     for rows in by_seed[1:]:
@@ -186,6 +195,14 @@ def summarise(reports: list[dict[str, Any]], *, resamples: int = 10000, seed: in
         raise ValueError("reports and positive bootstrap resamples required")
     warnings = []
     for report in reports:
+        label = report.get("_path", "fold report")
+        activation, report_seed = report.get("holdout_activation"), report.get("seed")
+        if not isinstance(activation, str) or not activation or type(report_seed) is not int:
+            raise ValueError(f"{label}: missing or invalid holdout activation or seed")
+        holdout = report.get("holdout")
+        if (not isinstance(holdout, dict) or not isinstance(holdout.get("rows"), list)
+                or any(not isinstance(row, dict) for row in holdout["rows"])):
+            raise ValueError(f"{label}: expected a holdout object with scenario rows")
         splits = report.get("dataset", {}).get("splits", {})
         issues = audit_independence(splits)
         if issues:
@@ -242,7 +259,7 @@ def summarise(reports: list[dict[str, Any]], *, resamples: int = 10000, seed: in
             "policy_seed_std_ha": round(float(np.std(seed_means, ddof=1)), 4) if len(seed_means) > 1 else None,
             "baselines_mean_ha": {n: round(float(v.mean()), 4) for n, v in baselines.items()},
             "versus": {n: _comparison(policy, baselines[n], [len(ids)], **ci) for n in versus_names},
-            "reports": [r["_path"] for r in fold],
+            "reports": [r.get("_path") for r in fold],
         })
         pooled_policy.append(policy)
         for n in names:
@@ -312,14 +329,20 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0, help="bootstrap random seed")
     parser.add_argument("--strict", action="store_true", help="Require content, incident and code/checkpoint provenance")
     args = parser.parse_args()
-    summary = summarise(load_reports(args.paths), resamples=args.resamples, seed=args.seed, strict=args.strict)
+    try:
+        reports = load_reports(args.paths)
+        if args.output and any(Path(report["_path"]).resolve() == args.output.resolve() for report in reports):
+            raise ValueError(f"{args.output}: output would overwrite a selection report")
+        summary = summarise(reports, resamples=args.resamples, seed=args.seed, strict=args.strict)
+        if args.output:
+            atomic_write(args.output, json.dumps(summary, indent=2, allow_nan=False) + "\n")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        parser.error(f"{', '.join(map(str, args.paths))}: {exc}")
     print(f"Provenance: {summary['provenance_status']}")
     for warning in summary["warnings"]:
         print(f"  {warning}")
     print(format_table(summary))
     if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(summary, indent=2) + "\n")
         print(f"Wrote fold report -> {args.output}")
 
 
