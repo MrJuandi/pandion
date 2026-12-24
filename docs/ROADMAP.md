@@ -7,7 +7,7 @@ No dates or performance targets are promised. A stage advances when its evidence
 - **Scope:** decision research inside a conventional surface-fire simulator (D-109). Independent physical validation (O-18) and rekindling after direct attack (O-20, D-108) are out of scope and kept as future work.
 - **Stage 0:** the data, geodesy, provenance and reproducibility contract is closed for the geographic families. The physical-evidence part of the gate is not pursued under D-109.
 - **Stage 1:** closed for the provisional synthetic simulator (2026-09-29). Superseded in practice by the geographic two-aircraft work below.
-- **Stage 2:** two identical aircraft fly every reported geographic experiment since D-61–D-63. The main configuration is D-107 (D-121): on two unseen activations it beats the rule that sees the same inputs and is about as good as direct attack alone (README, [EVALUATION.md](EVALUATION.md)). The open items are listed under Stage 2.
+- **Stage 2:** two identical aircraft fly every reported geographic experiment since D-61–D-63. The main configuration is D-107 (D-121): on two unseen activations it beats the rule that sees the same inputs and is about as good as direct attack alone, and the reserved test gave the same picture on two small fires (D-125; README, [EVALUATION.md](EVALUATION.md)). The open items are listed under Stage 2.
 - **Stage 3:** not started.
 
 The stage sections below are kept as a chronological record; their entries describe what was done when, not the current state.
@@ -62,7 +62,8 @@ The geographic landscape/data contract (incident sources, provenance, axes, crop
 
 - Done: a fleet of identical aircraft (`--fleet-size`, D-62) with an event-driven decision loop, and a rule that no drop may overlap another aircraft's pending drop, applied to every policy (D-63).
 - Done: uncoordinated and coordinated (D-63) heuristic baselines; one central learned controller decides for whichever aircraft is free. Results from D-61 onwards are two-aircraft results.
-- Open: fly the reserved test once. Its criterion is fixed (D-124, [RESERVED_TEST.md](RESERVED_TEST.md)); the evaluation script, rehearsed on the unseen scenarios, comes first.
+- Done: the reserved test, opened once on 2026-12-24 (D-125, [RESERVED_TEST.md](RESERVED_TEST.md#result)). D-107 beat the rule with the same inputs and matched direct attack on two easy fires.
+- Open: a policy or a set of fires that separates the network from direct attack. A new confirmation needs new reserved fires.
 - Open: measure duplicate work, response time, utilization and resource balance per aircraft.
 - Open: evaluate variable starting positions, different loads or speeds, and loss of one aircraft.
 
