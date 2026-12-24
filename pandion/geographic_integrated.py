@@ -92,7 +92,8 @@ def run_geographic_integrated(
     Parameters:
     - scenario: dict matching 'nightjar-geographic-scenario-0.1/0.2' or 'nightjar-cems-scenario-0.1'.
     - policy: one of POLICIES ('no_intervention', 'random_valid', 'heuristic',
-      'containment_heuristic', 'hold_aware_heuristic' or 'blind_hold_aware_heuristic').
+      'containment_heuristic', 'hold_aware_heuristic', 'blind_hold_aware_heuristic',
+      'finish_dimmest_heuristic' or 'finish_urgent_heuristic').
     - policy_seed: optional integer seed for randomized policies.
     - observation_mode: 'realtime' (default; full grid and current weather at
       every decision, no delivery delay) or 'scheduled' (legacy delayed

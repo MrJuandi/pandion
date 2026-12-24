@@ -16,11 +16,12 @@ Written on 2026-12-24. Differences are hectares burned by the policy (mean of th
 | Does the policy beat the rule with the same observation? | **Yes**, on unseen fires and on the reserved ones | −3.66 [−5.39, −2.20] on 312 scenarios, −1.69 on 24 |
 | Is that because it chooses better? | **Mostly not.** The rule wastes drops on unburned cells. With its order corrected, the margin is small | −0.42 [−0.72, −0.15] |
 | Does it beat dropping only on burning cells (direct attack)? | **Not established** | −0.33 [−0.71, +0.03] unseen; +0.06 reserved |
-| Does it do better on difficult fires? | Yes where it trained; **not established** elsewhere | −5.55 [−7.24, −3.83] against −0.93 [−2.33, +0.71] |
+| Does it beat the best written rule found, which finishes a started cell first? | **Not established anywhere**, not even on its training fires | −0.29 [−0.82, +0.10] unseen; −0.19 [−0.77, +0.36] training |
+| Does it beat direct attack on difficult fires? | Yes where it trained; **not established** elsewhere. The finishing rule does the same | −5.55 [−7.24, −3.83] against −0.93 [−2.33, +0.71] |
 | Has it memorised its fires? | **Being measured** with five folds | [GENERALISATION_PLAN.md](GENERALISATION_PLAN.md) |
 | Would any of this hold on a real fire? | **Unknown.** The fire and water models were never validated for it | [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md) |
 
-The intervals of the first and third rows resample mapped areas and training seeds; the second, mapped areas; the fourth, starting configurations.
+The intervals of the first, third and fourth rows resample mapped areas and training seeds; the second, mapped areas; the fifth, starting configurations.
 
 ## Results of the main configuration
 
@@ -175,6 +176,28 @@ The areas are about 3 % too large and the differences hold. The rules flew all 3
 - A drop on a cell that looks alight but whose edges are already held is not listed in `known_burning_drops`: 3 of 1,418 drops of the fair rule. Listing them changed none of 156 flights.
 - The rule that keeps two aircraft two cells apart (D-63) does not handicap the rules: allowing closer targets makes the fair rule 0.94 ha worse and direct attack 0.04 worse on 78 scenarios.
 - Changing the later wind, by reversing and tripling it, changed none of 775 earlier observations. A separate solver gives the same arrival times on six scenarios.
+
+### The networks against the best written rule (D-131, 2026-12-25)
+
+The audit showed that both reference rules were weak, so 72 variants were tried on half of the training activations, six flew once on the other half and two were frozen before flying the selection fires ([protocol and every variant](../experiments/rules/README.md)). A criterion was then written before flying them, once, on the unseen fires. The main one, `finish_urgent_heuristic`, attacks burning cells only: first the one with most drops that is still alight; among equals, the lowest brightness minus the minutes it has burned. It has no weights, reads the same observation as the networks and does not get their learned maps.
+
+Mean of the three networks minus the rule, in hectares:
+
+| Scenarios | Networks | Rule | Networks − rule | 95 % by mapped area | and seeds | Better / equal / worse |
+|---|---|---|---|---|---|---|
+| **Unseen (312)** | 35.02 | 35.31 | **−0.29** | [−0.77, +0.06] | [−0.82, +0.10] | 58 / 190 / 64 |
+| Selection (128) | 70.90 | 71.54 | −0.64 | [−1.48, +0.20] | [−1.52, +0.47] | 34 / 61 / 33 |
+| Training, confirmation half (448) | 46.49 | 46.66 | −0.17 | [−0.81, +0.53] | [−0.91, +0.62] | 99 / 248 / 101 |
+| Training (928) | 43.19 | 43.38 | −0.19 | [−0.59, +0.21] | [−0.77, +0.36] | 217 / 509 / 202 |
+
+On the fires that grow over 50 ha without aircraft: −1.22 [−2.25, +0.67] unseen (56), −1.07 [−2.72, +0.20] selection (69) and +0.30 [−0.92, +1.62] training (277). On selection and training the intervals resample activations.
+
+- **No set shows an advantage of the networks**, including the 928 scenarios they trained on, where they would have it if they had learned something the rule does not do. By the criterion, there is no established difference.
+- **The rule does not beat direct attack on the unseen fires** either: −0.03 [−0.49, +0.38], against −2.36 on selection and −2.12 [−3.88, −1.01] on the confirmation half. On the unseen fires every good controller ends within half a hectare.
+- **What it changes:** the advantage of the networks over direct attack on training and selection (−2.25 and −3.00) comes from something that a two-line rule also does. A later claim that a network decides better has to be made against this rule.
+- **Limits:** the test on the unseen fires is not fully blind, because a similar rule of the audit had flown there; the selection fires chose the weights of the networks; the rule was designed on half of the training fires. The recorded network flights were used, before the fixes of D-116, which change one flight of 936 by 3 ha.
+
+`python -m experiments.rules.against_networks` repeats the flights and the table. The records are in `runs/rules-20261225` and the criterion in `runs/rules-unseen-20261225`.
 
 ### Displaced elevations (D-113, 2026-12-22)
 

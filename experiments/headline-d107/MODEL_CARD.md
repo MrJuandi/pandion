@@ -32,6 +32,9 @@ EMSR590 also chose the weights of earlier policies.
   established. The paired difference was −0.33 ha, with a 95% scenario-resampled interval
   of [−0.66, +0.06] ha. Most of the margin over the fair rule is a weakness of that rule: the
   same rule told to take burning cells first, written after seeing the results, burns 35.45 ha.
+  A better written rule, which finishes a started cell before a new one, burns 35.31 ha, and the policy
+  is not shown to beat it on any set of fires, its own training fires included (−0.29 [−0.77, +0.06] ha
+  here, by mapped area).
   [README results](https://github.com/MrJuandi/pandion/blob/main/README.md#results)
 - In the reserved test, by the preset criterion, the policy was not worse than direct
   attack by more than 1 ha; the test does not show that they are equal. The policy averaged
