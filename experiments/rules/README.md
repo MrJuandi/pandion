@@ -25,3 +25,16 @@ Written on 2026-12-24, before any flight of a new rule.
 **Report.** Mean hectares, difference against direct attack and against the fair rule, by growth without aircraft (up to 2, 2 to 10, 10 to 50 and over 50 ha), 95 % intervals that resample activations (10,000 draws, seed 0), and better/equal/worse counts. Also the variants that did not work.
 
 **What was known before.** The audit had tried 11 variants of direct attack on training scenarios and had flown two of them ("finish a started cell", up to three drops and until it goes out) on the selection and unseen scenarios. Those results were read before writing this protocol: finishing gained on selection and nothing on the unseen fires. The selection result of any rule that finishes started cells is therefore not a blind test.
+
+## Variants taken to the confirmation half
+
+Fixed on 2026-12-24 after the design flights and before any flight of them on the confirmation half. All attack burning cells only. The names are the ranking terms of `variants.py`, in order.
+
+| Variant | What it does |
+|---|---|
+| `most+dim+near` | The cell with most drops still burning, then the dimmest, then the nearest |
+| `small+most+dim+near` | The focus with the shortest front first, then the same |
+| `most+score0_1_0` | The cell with most drops, then brightness minus one level per minute it has burned |
+| `most+score5_1_0` | The same, plus five levels per minute of flight to the cell |
+| `wait` | The same, and an aircraft waits instead of starting a new cell while the other is about to water a started one |
+| `learnquit2+leftover+most+score5_1_0` | The same as `most+score5_1_0`, leaving for last a cell that has taken two more drops than any cell that went out, and cells with at most two neighbours left to burn |

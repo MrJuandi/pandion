@@ -8,8 +8,20 @@ import argparse
 import json
 from multiprocessing import get_context
 from pathlib import Path
+import pickle
 
 from .common import REFERENCES, STAGES, activation, load_stage
+
+
+_SCENARIOS: list[dict] = []
+
+
+def _open(cache: Path) -> None:
+    """Load the scenarios in a worker. Variants share the maps instead of copying them at each decision, which nothing modifies."""
+    from pandion import geographic_integrated
+
+    geographic_integrated.deepcopy = lambda value: value
+    _SCENARIOS.extend(pickle.loads(cache.read_bytes()))
 
 
 def fly(job: tuple) -> dict:
@@ -17,7 +29,8 @@ def fly(job: tuple) -> dict:
     from pandion.geographic_integrated import POLICIES, geographic_episode, run_geographic_integrated
     from pandion.policies import candidate_cells
 
-    scenario, rule, candidates = job
+    index, rule, candidates = job
+    scenario = _SCENARIOS[index]
     scenario = {**scenario, "water_model": {**scenario["water_model"], "candidates": candidates}}
     growth = scenario.pop("_growth")
     if rule in POLICIES:
@@ -50,17 +63,20 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--workers", type=int, default=2)
     args = parser.parse_args()
-    scenarios = load_stage(args.stage, args.runs)
     folder = args.out / args.stage
     folder.mkdir(parents=True, exist_ok=True)
-    with get_context("spawn").Pool(args.workers) as pool:
+    cache = folder / "scenarios.pkl"  # written by this script: loading and checking the family takes longer than flying one rule
+    if not cache.exists():
+        cache.write_bytes(pickle.dumps(load_stage(args.stage, args.runs)))
+    count = len(pickle.loads(cache.read_bytes()))
+    with get_context("spawn").Pool(args.workers, _open, (cache,)) as pool:
         for name in args.rules:
             rule, _, only = name.partition(":")
             policy, candidates = REFERENCES.get(rule, (rule, "burning_only" if only else "all"))
             path = folder / f"{name.replace(':', '.')}.json"
             if path.exists():
                 raise SystemExit(f"{path.name} already flown on {args.stage}")
-            rows = pool.map(fly, [(s, policy, candidates) for s in scenarios], chunksize=4)
+            rows = pool.map(fly, [(i, policy, candidates) for i in range(count)], chunksize=4)
             path.write_text(json.dumps(rows))
             print(args.stage, name, len(rows), round(sum(r["ha"] for r in rows) / len(rows), 3), flush=True)
 
