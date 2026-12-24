@@ -36,6 +36,23 @@ def block_bootstrap_ci(diff: np.ndarray, blocks: list[str]) -> list[float]:
     return [round(float(value), 2) for value in np.percentile(means, [2.5, 97.5])]
 
 
+def seed_block_bootstrap_ci(diffs: np.ndarray, blocks: list[str]) -> list[float]:
+    """Seeded percentile interval that resamples training seeds (rows of ``diffs``) and whole mapped areas together.
+
+    The other intervals take the trained networks as fixed. With three seeds this one is still too narrow: resampling
+    n seeds shows only (n - 1)/n of the variance between trainings.
+    """
+    groups = np.array(blocks)
+    keys = sorted(set(blocks))
+    sums = np.array([[row[groups == key].sum() for key in keys] for row in diffs])
+    sizes = np.array([(groups == key).sum() for key in keys])
+    rng = np.random.default_rng(0)
+    areas = rng.integers(0, len(keys), (10000, len(keys)))
+    seeds = rng.integers(0, len(diffs), (10000, len(diffs)))
+    totals = sums[seeds[:, :, None], areas[:, None, :]].sum(axis=2).mean(axis=1)
+    return [round(float(value), 2) for value in np.percentile(totals / sizes[areas].sum(axis=1), [2.5, 97.5])]
+
+
 def _rounded_mean(values: np.ndarray) -> float:
     return round(float(values.mean()), 2)
 
@@ -192,6 +209,8 @@ def _summarize(args: argparse.Namespace) -> None:
             raise ValueError(f"{name}: supply checkpoint labels as a comma-separated list")
         if len(set(labels)) != len(labels):
             raise ValueError(f"{name}: checkpoint labels must be unique within each policy")
+    if getattr(args, "seed_intervals", False) and (not args.blocks or any(len(labels) < 2 for labels in policies.values())):
+        raise ValueError("--seed-intervals needs --blocks and at least two seeds in every policy")
     if args.pair:
         left, right = args.pair
         if left not in policies or right not in policies or len(policies[left]) != len(policies[right]):
@@ -227,6 +246,9 @@ def _summarize(args: argparse.Namespace) -> None:
                 entry[f"ci95_{ref}"] = bootstrap_ci(diff)
                 if args.blocks:
                     entry[f"ci95_blocks_{ref}"] = block_bootstrap_ci(diff, blocks)
+                if getattr(args, "seed_intervals", False):
+                    entry[f"ci95_seeds_blocks_{ref}"] = seed_block_bootstrap_ci(
+                        np.array([columns[label] - reference for label in seeds]), blocks)
                 entry[f"per_seed_minus_{ref}"] = {label: _rounded_mean(columns[label] - reference) for label in seeds}
                 entry[f"bew_{ref}"] = _better_equal_worse(diff)
             summary[name] = entry
@@ -294,6 +316,8 @@ def main(argv: list[str] | None = None) -> None:
     summarize.add_argument("--reference", action="append", metavar="NAME",
                            help="Compare with these evaluated rules (default: heuristic and hold_aware_heuristic)")
     summarize.add_argument("--blocks", action="store_true", help="Add intervals that resample whole mapped areas")
+    summarize.add_argument("--seed-intervals", action="store_true",
+                           help="With --blocks, add intervals that also resample the training seeds")
     summarize.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.command == "evaluate":
