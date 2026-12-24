@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from importlib.metadata import PackageNotFoundError, version
 import json
+from math import exp, lgamma, pi, sqrt
 from multiprocessing import get_context
 from pathlib import Path, PureWindowsPath
 import random
@@ -51,6 +52,33 @@ def seed_block_bootstrap_ci(diffs: np.ndarray, blocks: list[str]) -> list[float]
     seeds = rng.integers(0, len(diffs), (10000, len(diffs)))
     totals = sums[seeds[:, :, None], areas[:, None, :]].sum(axis=2).mean(axis=1)
     return [round(float(value), 2) for value in np.percentile(totals / sizes[areas].sum(axis=1), [2.5, 97.5])]
+
+
+def _t_quantile(df: int, probability: float = 0.975) -> float:
+    """Quantile of Student's t by integrating its density (the standard library has none)."""
+    grid = np.linspace(0.0, 400.0, 4_000_001)
+    density = np.exp(-(df + 1) / 2 * np.log1p(grid * grid / df)) * exp(lgamma((df + 1) / 2) - lgamma(df / 2)) / sqrt(df * pi)
+    below = 0.5 + np.concatenate([[0.0], np.cumsum((density[1:] + density[:-1]) / 2)]) * (grid[1] - grid[0])
+    return float(np.interp(probability, below, grid))
+
+
+def few_blocks_test(diff: np.ndarray, blocks: list[str]) -> dict:
+    """For few mapped areas, where the bootstrap is too narrow: a t interval and an exact sign-flip test.
+
+    The interval uses the spread between area totals and as many degrees of freedom as areas less one. The test asks how
+    often the mean would be this far from zero if every area could equally well have gone the other way.
+    """
+    groups = np.array(blocks)
+    keys = sorted(set(blocks))
+    if not 2 <= len(keys) <= 20:
+        raise ValueError("the test for few areas needs between 2 and 20 areas")
+    mean = diff.mean()
+    residuals = np.array([(diff[groups == key] - mean).sum() for key in keys])
+    half = _t_quantile(len(keys) - 1) * sqrt(len(keys) / (len(keys) - 1) * (residuals ** 2).sum()) / len(diff)
+    totals = np.array([diff[groups == key].sum() for key in keys])
+    signs = 1 - 2 * ((np.arange(2 ** len(keys))[:, None] >> np.arange(len(keys))) & 1)
+    extreme = np.abs(signs @ totals) >= abs(totals.sum()) - 1e-9
+    return {"t95": [round(float(mean - half), 2), round(float(mean + half), 2)], "sign_flip_p": round(float(extreme.mean()), 4)}
 
 
 def _rounded_mean(values: np.ndarray) -> float:
@@ -211,6 +239,8 @@ def _summarize(args: argparse.Namespace) -> None:
             raise ValueError(f"{name}: checkpoint labels must be unique within each policy")
     if getattr(args, "seed_intervals", False) and (not args.blocks or any(len(labels) < 2 for labels in policies.values())):
         raise ValueError("--seed-intervals needs --blocks and at least two seeds in every policy")
+    if getattr(args, "few_blocks", False) and not args.blocks:
+        raise ValueError("--few-blocks needs --blocks")
     if args.pair:
         left, right = args.pair
         if left not in policies or right not in policies or len(policies[left]) != len(policies[right]):
@@ -246,6 +276,8 @@ def _summarize(args: argparse.Namespace) -> None:
                 entry[f"ci95_{ref}"] = bootstrap_ci(diff)
                 if args.blocks:
                     entry[f"ci95_blocks_{ref}"] = block_bootstrap_ci(diff, blocks)
+                if getattr(args, "few_blocks", False):
+                    entry[f"few_blocks_{ref}"] = few_blocks_test(diff, blocks)
                 if getattr(args, "seed_intervals", False):
                     entry[f"ci95_seeds_blocks_{ref}"] = seed_block_bootstrap_ci(
                         np.array([columns[label] - reference for label in seeds]), blocks)
@@ -318,6 +350,8 @@ def main(argv: list[str] | None = None) -> None:
     summarize.add_argument("--blocks", action="store_true", help="Add intervals that resample whole mapped areas")
     summarize.add_argument("--seed-intervals", action="store_true",
                            help="With --blocks, add intervals that also resample the training seeds")
+    summarize.add_argument("--few-blocks", action="store_true",
+                           help="With --blocks, add a t interval and a sign-flip test, more honest with about ten areas")
     summarize.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.command == "evaluate":
