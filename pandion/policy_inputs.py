@@ -32,8 +32,8 @@ from .imagery_composite import compose_view, state_masks, thermal_view
 from .action_features import (BURNING_FEATURE_NAMES, NUM_ACTION_FEATURES, NUM_TARGET_FEATURES,
                               ObservedFireBehavior, action_feature_array, target_feature_array)
 from .parametric_actions import (MAX_BURNING_FRONTIER, MAX_FRONTIER, MAX_SLOTS, FrontierActionMapper,
-                                 ParametricActionMapper, slot_masks)
-from .policies import drop_count_scale
+                                 ParametricActionMapper, fire_slots)
+from .policies import candidate_cells, drop_count_scale
 
 # Fuel families from Scott & Burgan (2005) code ranges and Anderson (1982) 1-13.
 FUEL_FAMILIES = ("nonburnable", "grass", "grass_shrub", "shrub", "timber_understory", "timber_litter", "slash_blowdown")
@@ -299,7 +299,11 @@ class GeographicInputTensorizer:
             parts.append(self.fire_channels(observation))
         if self.focus_slots:
             # Last channels: masks of the parametric-action focus slots (D-61).
-            parts.append(np.asarray(slot_masks(observation), dtype=np.float32))
+            candidates = candidate_cells(observation)
+            slots = np.zeros((MAX_SLOTS, self.rows, self.cols), dtype=np.float32)
+            for k, cluster in enumerate(fire_slots(observation, candidates=candidates)):
+                slots[k][tuple(zip(*cluster))] = 1.0
+            parts.append(slots)
         cells = np.concatenate(parts).astype(np.float32)
 
         wind = observation.get("midflame_wind_to_m_s", [0.0, 0.0])
@@ -321,8 +325,10 @@ class GeographicInputTensorizer:
             vector_array = np.concatenate([vector_array, self.fleet_vector(observation)]).astype(np.float32)
         arrays = [cells, vector_array] if rgb is None else [rgb, cells, vector_array]
         if self.action_features:
-            arrays.append(target_feature_array(observation, self._action_mapper, fuel_family, self.learned_hold, self.horizon_s, arrival) if self.measured_intensity
-                          else action_feature_array(observation, self._action_mapper, self._behavior))
+            details = self._action_mapper.target_details(observation, candidates)  # action features need focus_slots
+            arrays.append(target_feature_array(observation, self._action_mapper, fuel_family, self.learned_hold,
+                                               self.horizon_s, arrival, details) if self.measured_intensity
+                          else action_feature_array(observation, self._action_mapper, self._behavior, details))
         return tuple(arrays)
 
     def _others(self, observation: dict) -> list[dict]:

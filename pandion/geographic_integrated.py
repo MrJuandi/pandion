@@ -204,6 +204,13 @@ def geographic_episode(
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not isfinite(v) for row in elevation for v in row):
         raise ValueError("geographic elevation must contain finite metres; gaps are not substituted")
 
+    def copy_grid(grid: Any) -> Any:
+        return [row[:] for row in grid] if all(isinstance(row, list) for row in grid) else deepcopy(grid)
+
+    fuel_names = [[str(val) for val in row] for row in fuel_grid]
+    observed_elevation = elevation_input if elevation_input is not None else scenario.get(
+        "elevation_m", [[0.0] * cols for _ in range(rows)])
+
     gradients = []
     for r in range(rows):
         line = []
@@ -798,7 +805,7 @@ def geographic_episode(
                 "target_m": None,
                 "refill_remaining_s": 0.0,
             },
-            "fuel_model": [[str(val) for val in row] for row in fuel_grid],
+            "fuel_model": copy_grid(fuel_names),
             "water_sources": [[refill_x, refill_y]],
             "water_source_m": [refill_x, refill_y],
             "midflame_wind_to_m_s": list(reported_wind),
@@ -807,7 +814,7 @@ def geographic_episode(
             "fuel_moisture": fuel_moisture,
             "observation_mode": observation_mode,
             "cell_size_m": cell_size,
-            "elevation_m": deepcopy(elevation_input) if elevation_input is not None else deepcopy(scenario.get("elevation_m", [[0.0] * cols for _ in range(rows)])),
+            "elevation_m": copy_grid(observed_elevation),
             "known_treated_cells": known_treated_cells,
             "max_stacked_drops": max_stacked_drops,
         }
