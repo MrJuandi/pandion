@@ -6,7 +6,7 @@
 
 **Where should the next drop go?** Pandion is a research simulator for wildfire response. A reinforcement-learning policy decides where and when water-dropping aircraft act, and is evaluated against transparent rules that receive the same observation. In the reported experiments that observation is an idealised real-time sensor: the whole grid's current fire state and the current weather interval, with no delay or noise (D-49, D-85).
 
-![The same fire under the learned policy, a written rule with the same information and no aircraft](docs/assets/three-controllers.gif)
+![The same fire under the learned policy, a written rule with the same observation and no aircraft](docs/assets/three-controllers.gif)
 
 *One illustrative held-out episode (Plasencia, Spain; two aircraft, one hour). The learned policy is the first of the three trained networks of the main configuration (141 ha; the written rule 152 ha, no aircraft 336 ha). The second network only ties the rule on this fire, and this is not the average result: see [Results](#results). Contains modified Copernicus Sentinel data 2025 and Copernicus EMS products. Wind and ignitions are synthetic.*
 
@@ -14,27 +14,29 @@
 
 ## Research question
 
-Can a learned policy choose where and when to deploy firefighting resources more effectively than transparent baselines when all controllers receive the same information? The results below use perfect, instantaneous observation; delayed and partial observation exist in the code (`observation_mode="scheduled"`) but are not part of the reported results.
+Can a learned policy choose where and when to deploy firefighting resources more effectively than transparent baselines when all controllers receive the same observation? The results below use perfect, instantaneous observation; delayed and partial observation exist in the code (`observation_mode="scheduled"`) but are not part of the reported results.
 
 ## Results
 
-**Main configuration (D-107).** Final burned area on 312 scenarios from two fires the policy never saw (CEMS activations EMSR837, nine mapped areas, and EMSR590), two aircraft, mean of three training seeds. The networks trained on 928 scenarios from 24 other Spanish fires and chose their weights on 128 scenarios from 4 more. They see a thermal image, terrain, fuel and weather, plus maps of fire speed, water effect and arrival learned from watching simulated fires; the spread formula is never an input. Paired difference, policy − rule, in hectares; lower is better.
+**Main configuration (D-107).** Final burned area on 312 scenarios from two Copernicus activations the policy never saw: EMSR837, nine separate burnt areas in six provinces, and EMSR590, one area. An activation is one request to the Copernicus emergency mapping service; it can cover several separate fires. Two aircraft, mean of three training seeds. The networks trained on 928 scenarios from 24 other Spanish activations (29 mapped areas) and chose their weights on 128 scenarios from 4 more. They see a thermal image, terrain, fuel and weather, plus maps of fire speed, water effect and arrival learned from watching simulated fires. The spread formula is never an input, but the brightness of the thermal image is computed from the simulator's own fire intensity. The rules read that brightness too. Paired difference, policy − rule, in hectares; lower is better.
 
 | Rule | Rule burns | Policy (35.02 ha) − rule | 95 % by mapped area | 95 % by scenario |
 |---|---|---|---|---|
-| Fair rule: same inputs, any target | 38.68 | **−3.66** | [−5.38, −2.21] | [−4.46, −2.97] |
+| Fair rule: same observation, without the learned maps; any target | 38.68 | **−3.66** | [−5.38, −2.21] | [−4.46, −2.97] |
 | Fair rule, burning cells only (direct attack) | 35.35 | −0.33 | [−0.68, −0.01] | [−0.66, +0.06] |
 | Hold-aware rule, burning cells only (knows the water limits) | 35.51 | −0.49 | [−0.78, −0.23] | [−0.88, −0.07] |
 | Downwind heuristic | 39.70 | −4.68 | [−7.09, −2.57] | [−5.74, −3.72] |
 | No aircraft | 46.13 | −11.11 | [−17.23, −5.87] | [−13.43, −9.13] |
 
-The policy clearly beats the fair rule. Against **direct attack alone, the simplest strong rule, it is only about as good**: a third of a hectare better on average, tied in 189 of 312 scenarios, with an interval that includes zero when scenarios are resampled. In this configuration water may fall on burning cells, with no cap on drops per cell, and a cell that is put out never rekindles, which **favours direct attack**. Limits of this table: two unseen activations, one of them used in earlier comparisons of this project; three seeds; simulator only. [REPRODUCING.md](docs/REPRODUCING.md) rebuilds this table.
+The interval by scenario treats the ignition variants of one base configuration as independent. Grouped by base configuration, the intervals are [−4.73, −2.73] for the fair rule, [−0.67, +0.03] for direct attack and [−0.89, −0.08] for the hold-aware rule. No conclusion changes.
+
+The policy clearly beats the fair rule. Part of that advantage may come from the learned maps, which the rule does not have; this has not been measured with D-107. Against **direct attack alone, the simplest strong rule, it is only about as good**: a third of a hectare better on average, tied in 189 of 312 scenarios, with an interval that includes zero when scenarios are resampled. In this configuration water may fall on burning cells, with no cap on drops per cell, and a cell that is put out never rekindles, which **favours direct attack**. Limits of this table: two unseen activations, both used in earlier comparisons of this project (EMSR590 also chose the weights of earlier policies); three seeds; simulator only. [REPRODUCING.md](docs/REPRODUCING.md) gives the commands; the weights and scenarios they need are not published yet.
 
 **Reserved test, opened once.** Two more fires, in France (EMSR592) and Italy (EMSR600), 24 scenarios, were kept until the end and flown once, with a [criterion written before](docs/RESERVED_TEST.md). Same networks and conditions.
 
 | Rule | Rule burns | Policy (3.56 ha) − rule | 99 % upper limit | Better / equal / worse |
 |---|---|---|---|---|
-| Fair rule: same inputs, any target | 5.25 | **−1.69** | −0.50 | 12 / 12 / 0 |
+| Fair rule: same observation, without the learned maps; any target | 5.25 | **−1.69** | −0.50 | 12 / 12 / 0 |
 | Fair rule, burning cells only (direct attack) | 3.50 | +0.06 | +0.15 | 0 / 21 / 3 |
 | Hold-aware rule, burning cells only | 3.54 | +0.01 | +0.04 | 1 / 21 / 2 |
 | Downwind heuristic | 5.21 | −1.65 | −0.58 | 12 / 12 / 0 |
@@ -72,7 +74,7 @@ python3 -m pandion.integrated examples/synthetic_integrated.json --policy heuris
 python3 -m pandion.viewer runs/integrated-heuristic.json --output runs/heuristic-viewer.html
 ```
 
-Open `runs/heuristic-viewer.html` in a browser. For the geographic and learning paths, install the pinned extras with `python3.12 -m pip install -e ".[standard,rl]"`; [REPRODUCING.md](docs/REPRODUCING.md) rebuilds the results table. Run the tests with `python3 -m unittest discover -s tests -v`.
+Open `runs/heuristic-viewer.html` in a browser. For the geographic and learning paths, install the pinned extras with `python3.12 -m pip install -e ".[standard,rl]"`; [REPRODUCING.md](docs/REPRODUCING.md) explains how the results table is rebuilt. With the extras installed, run the tests with `python3 -m unittest discover -s tests -v`.
 
 To see the project page and the bundled 3D replay, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://127.0.0.1:8000/`. Real-terrain scenarios, training and evaluation are covered in [USAGE.md](docs/USAGE.md).
 
@@ -109,7 +111,7 @@ The project moves from one aircraft to two, and then to heterogeneous resources.
 ## Documentation
 
 - [USAGE.md](docs/USAGE.md) — full command reference: scenario families, training, evaluation, 3D workspace and interface notes.
-- [REPRODUCING.md](docs/REPRODUCING.md) — pinned environment, input hashes and the commands that rebuild the results tables from the stored weights.
+- [REPRODUCING.md](docs/REPRODUCING.md) — pinned environment, input hashes and the commands that rebuild the results tables from the stored weights, which are not published yet.
 - [RESEARCH_WORKFLOWS.md](docs/RESEARCH_WORKFLOWS.md) — reproducible scenario seeds, current checkpoint inference, multi-aircraft replay, searchable artifact catalog and incident-group report audits.
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md) — state, observation, actions, reward, policy, and growth to multiple resources.
 - [PHYSICAL_MODEL_V0.md](docs/PHYSICAL_MODEL_V0.md) — sourced surface-fire and CL-415 references, implemented FM1 subset, and remaining validation limits.
@@ -121,7 +123,7 @@ The project moves from one aircraft to two, and then to heterogeneous resources.
 - [TRAINING_PERFORMANCE.md](docs/TRAINING_PERFORMANCE.md) — measured training costs, acceleration alternatives, and the quality checks needed before adopting them.
 - [EVALUATION.md](docs/EVALUATION.md) — baselines, splits, metrics, statistics, and failure analysis.
 - [RESERVED_TEST.md](docs/RESERVED_TEST.md) — the reserved test: criterion fixed before opening it, and result.
-- [GENERALISATION_PLAN.md](docs/GENERALISATION_PLAN.md) — planned experiment: does the advantage on difficult fires hold on fires left out of training?
+- [GENERALISATION_PLAN.md](docs/GENERALISATION_PLAN.md) — experiment in training, no result yet: does the advantage on difficult fires hold on fires left out of training?
 - [ROADMAP.md](docs/ROADMAP.md) — milestones and acceptance criteria.
 - [DECISIONS.md](docs/DECISIONS.md) — settled choices and open decisions.
 - [REFERENCES.md](docs/REFERENCES.md) — related research and official data sources.

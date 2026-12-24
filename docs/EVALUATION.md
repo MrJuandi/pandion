@@ -1087,7 +1087,7 @@ Two more seeds of the same recipe (43, 44; run in parallel, `seeds.sh`): selecti
 
 Reading: all three seeds beat the fair rule on both sets with wide margins, and beat both burning-only rules on the 928 training scenarios. On the 128 selection scenarios (four incidents) every seed is about 3 ha better than the burning-only rule, but the interval of seed 43 and of the three-seed mean reaches zero, so against that rule the selection win is not established. Against `hold_aware_heuristic` burning-only all intervals exclude zero. Development data only; the unseen activations have not been flown.
 
-Unseen incidents for the free-water seeds (`UNSEEN_CRITERION.md`, written before flying; `unseen.py`, `unseen_compare.py`): the three frozen seeds and the rules on EMSR837 (288 scenarios) and EMSR590 (24), same physics, two aircraft; intervals resample AOI blocks (EMSR590 is one block, so it has no interval). EMSR837 is unseen by these weights but was used in earlier comparisons.
+Unseen incidents for the free-water seeds (`UNSEEN_CRITERION.md`, written before flying; `unseen.py`, `unseen_compare.py`): the three frozen seeds and the rules on EMSR837 (288 scenarios) and EMSR590 (24), same physics, two aircraft; intervals resample AOI blocks (EMSR590 is one block, so it has no interval). Both activations are unseen by these weights, but both were used in earlier comparisons, and EMSR590 also chose the weights of earlier policies.
 
 | Mean burned ha (312) | Value | Three-seed policy minus it |
 |---|---|---|
@@ -1145,6 +1145,7 @@ The one change comes from the brightness rule: flown with that fix alone, the ne
 
 - **Against the stored flights:** of 2,496 on the unseen scenarios one differs, the one already reported after D-116 (`geographic-dev-emsr837_aoi07-02-mf02`, seed 42: 423 to 420 ha). The 360 network flights on development scenarios are identical.
 - **Two intervals:** resampling the ten mapped areas repeats the published ones. Resampling scenarios narrows the one against the fair rule (−3.66 [−4.46, −2.97]) but takes the one against direct attack alone across zero (−0.33 [−0.66, +0.06]; by area [−0.68, −0.01]). That advantage is therefore not established.
+- **Limit of the interval by scenario:** it treats the ignition variants of one base configuration as independent. Drawing the 80 base configurations with all their variants instead (10,000 bootstrap resamples, seed 0, 95 % percentiles) gives [−4.73, −2.73] against the fair rule, [−0.67, +0.03] against direct attack and [−0.89, −0.08] against the hold-aware rule on burning cells. No conclusion changes.
 - **D-85 by mapped area** (nine areas, stored flights): −3.09 [−6.24, −0.80] against the downwind heuristic and −0.03 [−0.32, +0.23] against the hold-aware rule. With nine or ten areas these intervals are approximate too.
 
 ### Reserved test (D-124)
@@ -1154,7 +1155,7 @@ The reserved fires EMSR592 (France) and EMSR600 (Italy), 24 scenarios, were flow
 | Mean burned ha | Policy | Fair rule | Direct attack | Downwind | No aircraft |
 |---|---|---|---|---|---|
 | Reserved fires (24) | 3.56 | 5.25 | 3.50 | 5.21 | 10.58 |
-| Unseen fires (312) | 35.02 | 38.68 | 35.35 | 39.70 | 46.13 |
+| Unseen activations (312) | 35.02 | 38.68 | 35.35 | 39.70 | 46.13 |
 
 - **Against the fair rule: met.** −1.69 ha, 99 % upper limit −0.50, lower in both fires; better in 12 scenarios, equal in 12, worse in none.
 - **Against direct attack: not worse by 1 ha or more** (+0.06 ha, upper limit +0.15), **and not better:** equal in 21 scenarios, worse in 3.
@@ -1180,11 +1181,11 @@ Policy (mean of three seeds) minus direct attack, in hectares; intervals are 95 
 - **On difficult unseen fires there is a small advantage that is not established.** Better in 34 of 56, equal in 3, worse in 19. By mapped area the interval is [−1.37, −0.32], but only five areas have such cases.
 - **The advantage falls from 5.6 to 0.9 ha outside training, and size does not explain it:** training cases weighted to the sizes of the unseen ones still give −5.6 ha, and selection cases −5.0.
 - **The seeds disagree:** in 39 % of the difficult unseen cases they differ by more than 5 ha. One case (`emsr837_aoi07-06-mf01`: 227, 345 and 225 ha against 227) moves the mean from −1.65 to −0.93.
-- **Against the fair rule** the policy is better in every band of growth: −8.63 ha over 50 ha on the unseen fires.
+- **Against the fair rule** the policy is better in every band of growth: −8.63 ha over 50 ha on the unseen scenarios.
 
-Reading: either the network has memorised part of its fires or EMSR837, which has 51 of the 56 difficult unseen cases, is unusual. Among the training fires with five or more difficult cases the advantage goes from −14 to +1 ha, so a single fire says little. The selection fires, which were not trained on, point to the second explanation, but they chose the weights and are optimistic. [GENERALISATION_PLAN.md](GENERALISATION_PLAN.md) proposes the experiment that separates both (D-126).
+Reading: either the network has memorised part of its fires or the unseen areas differ in some other way. EMSR837 has 51 of the 56 difficult unseen cases, in four separate burnt areas, where the mean difference goes from −2.3 to +0.3 ha. Among the training activations with five or more difficult cases it goes from −14 to +1 ha, so a single one says little. The selection fires, which were not trained on, point to the second explanation, but they chose the weights and are optimistic. [GENERALISATION_PLAN.md](GENERALISATION_PLAN.md) proposes the experiment that separates both (D-126).
 
-Limits: `gap.py` was written after seeing the first table and is exploratory. The training and selection flights were made before the fixes of D-116.
+Limits: `gap.py` was written after seeing the first table and is exploratory. The training and selection flights were made before the fixes of D-116. A split by map edge, chosen after seeing the data: 24 of the 56 difficult unseen fires reach the edge of the map without aircraft, and there the difference is +0.57 ha [−1.99, +3.35], against −2.06 [−3.60, −0.46] in the other 32; training does not support that the edge is the cause (−6.01 with edge, −5.47 without).
 
 ### Runs that no longer exist
 

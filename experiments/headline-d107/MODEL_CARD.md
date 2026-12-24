@@ -15,22 +15,26 @@ travel, drop, return and refill. [README](https://github.com/MrJuandi/pandion/bl
 
 ## Training and evaluation fires
 
-The networks trained on 928 scenarios from 24 Spanish fires. Checkpoints were chosen
-using 128 scenarios from 4 other fires. The unseen evaluation used 312 scenarios from
-EMSR837 and EMSR590, with two aircraft. Neither fire was seen by these weights during
-training. EMSR837 was used in earlier project comparisons.
+An activation is one request to the Copernicus emergency mapping service; it can cover
+several separate fires. The networks trained on 928 scenarios from 24 Spanish
+activations (29 mapped areas). Checkpoints were chosen using 128 scenarios from 4 other
+activations. The unseen evaluation used 312 scenarios from two activations, with two
+aircraft: EMSR837, nine separate burnt areas, and EMSR590, one area. These weights saw
+neither during training. Both were used in earlier comparisons of this project, and
+EMSR590 also chose the weights of earlier policies.
 [README results](https://github.com/MrJuandi/pandion/blob/main/README.md#results)
 
 ## Results
 
-- On the unseen fires, mean final burned area was 35.02 ha for the policy, 38.68 ha for
-  the fair rule with the same observation and any target, and 35.35 ha for direct attack,
+- On the unseen activations, mean final burned area was 35.02 ha for the policy, 38.68 ha for
+  the fair rule (same observation, without the learned maps, any target), and 35.35 ha for direct attack,
   which targets only burning cells. The policy's advantage over direct attack is not
   established. The paired difference was −0.33 ha, with a 95% scenario-resampled interval
   of [−0.66, +0.06] ha.
   [README results](https://github.com/MrJuandi/pandion/blob/main/README.md#results)
-- The reserved test tied with direct attack by the preset criterion. The policy averaged
-  3.56 ha and direct attack averaged 3.50 ha. They tied in 21 scenarios and the policy
+- In the reserved test, by the preset criterion, the policy was not worse than direct
+  attack by more than 1 ha; the test does not show that they are equal. The policy averaged
+  3.56 ha and direct attack averaged 3.50 ha. They burned the same in 21 scenarios and the policy
   burned more in 3. The unrestricted fair rule averaged 5.25 ha.
   [Reserved test results](https://github.com/MrJuandi/pandion/blob/main/docs/RESERVED_TEST.md#result)
 
@@ -50,7 +54,8 @@ The generalisation check is under way.
 
 ## How to evaluate
 
-Extract the ZIP into a directory named `release-inputs`. From the Pandion checkout with
+The weights and scenarios are not published yet, so these steps need the release ZIP.
+Extract it into a directory named `release-inputs`. From the Pandion checkout with
 the evaluation dependencies installed, run the evaluation.
 
 ```sh
@@ -59,7 +64,7 @@ RUNS=release-inputs OUT=headline-results experiments/headline-d107/evaluate.sh
 
 The script checks the inputs and scores the frozen networks and rules without training.
 Compare `headline-results/summary.json` with the checkout's
-`experiments/headline-d107/expected-summary.json`. This evaluates the unseen fires and
+`experiments/headline-d107/expected-summary.json`. This evaluates the unseen activations and
 a development sample.
 [Packaged evaluation](https://github.com/MrJuandi/pandion/blob/main/docs/EVALUATION.md#packaged-evaluation-of-the-main-configuration-d-121-2026-12-24)
 
