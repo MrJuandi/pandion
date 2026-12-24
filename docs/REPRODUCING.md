@@ -17,7 +17,13 @@ RUNS=runs WORKERS=9 experiments/headline-d107/evaluate.sh   # 7 minutes with 9 w
 experiments/headline-d107/train.sh 42                       # one seed of the recipe
 ```
 
-`experiments/headline-d107/package.py --runs RUNS --output FILE.zip` checks the same files and the scenarios, and puts them in one reproducible ZIP with the [model card](../experiments/headline-d107/MODEL_CARD.md). It never includes the reserved scenarios. Nothing has been published: with the recorded files it stops, because `v1.json` and other reports contain paths of the computer where they were made. They would have to be cleaned in a copy with new hashes first.
+`experiments/headline-d107/package.py --runs RUNS --output FILE.zip` checks the same files and the scenarios, and puts them in one reproducible ZIP with the [model card](../experiments/headline-d107/MODEL_CARD.md). It never includes the reserved scenarios. Three of the recorded files (`v1.json`, the scenario manifest and the imagery `sources.json`) contain paths of the computer where they were made, so the ZIP carries copies with only the file names; the originals are checked first and do not change. Inside the ZIP, `SHA256SUMS` describes the published files, `SHA256SUMS.original` is the list in this repository, and `CLEANED.txt` names the three copies. To score an unpacked ZIP:
+
+```sh
+RUNS=folder SUMS=folder/SHA256SUMS WORKERS=9 experiments/headline-d107/evaluate.sh
+```
+
+Checked on 2026-12-24 with the recorded files: 1,428 files, 174 MB, every sum correct, and the scenarios load. Nothing has been published: the weights still have no license.
 
 `evaluate.sh` checks the hashes, flies the networks and the rules, and writes `runs/headline-d107-eval/summary.json`. Policy minus `fair_rule` should be −3.66, [−5.38, −2.21] by mapped area.
 
