@@ -4,7 +4,7 @@ import argparse
 from hashlib import sha256
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import stat
 from tempfile import NamedTemporaryFile
@@ -27,11 +27,24 @@ def file_hash(path, destination=None):
     return digest.hexdigest()
 
 
-def read_text_bytes(path, name):
-    data = path.read_bytes()
+def check_home_paths(data, name):
     if HOME_PATH.search(data.replace(b"\\/", b"/").replace(b"\\\\", b"/")):
         raise ValueError(f"Absolute home path in {name}")
-    return data
+
+
+def strip_local_paths(value):
+    """Reduce absolute paths to names, as in pandion.viewer."""
+    if isinstance(value, dict):
+        return {key: strip_local_paths(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [strip_local_paths(item) for item in value]
+    if isinstance(value, str):
+        windows_path = PureWindowsPath(value)
+        if windows_path.drive and windows_path.is_absolute():
+            return windows_path.name
+        if value.startswith("/") and "/" in value[1:]:
+            return PurePosixPath(value).name
+    return value
 
 
 def input_path(runs, name):
@@ -47,11 +60,15 @@ def input_path(runs, name):
     return path
 
 
-def json_object(data, name):
+def parse_json(data, name):
     try:
-        value = json.loads(data)
+        return json.loads(data)
     except ValueError as exc:
         raise ValueError(f"Invalid JSON in {name}: {exc}") from exc
+
+
+def json_object(data, name):
+    value = parse_json(data, name)
     if not isinstance(value, dict):
         raise ValueError(f"Expected a JSON object in {name}")
     return value
@@ -79,7 +96,7 @@ def scenario_files(runs, manifest_name, manifest):
         for path in sorted(split_dir.glob("*.json")):
             name = path.relative_to(runs).as_posix()
             path = input_path(runs, name)
-            data = read_text_bytes(path, name)
+            data = path.read_bytes()
             scenario = json_object(data, name)
             sid = scenario.get("scenario_id")
             entry = expected.pop(sid, None) if isinstance(sid, str) else None
@@ -103,61 +120,100 @@ def scenario_files(runs, manifest_name, manifest):
 def collect_files(runs):
     sums_path = HERE / "SHA256SUMS"
     sums = sums_path.read_bytes()
-    files = {"SHA256SUMS": (sums_path, sha256(sums).hexdigest())}
+    files = {}
     for name, path in (("LICENSE", HERE.parents[1] / "LICENSE"), ("MODEL_CARD.md", HERE / "MODEL_CARD.md")):
-        files[name] = (path, sha256(read_text_bytes(path, name)).hexdigest())
+        files[name] = (path, file_hash(path))
 
     manifests = []
-    for line_number, line in enumerate(sums.decode("utf-8").splitlines(), 1):
+    entries = {}
+    lines = sums.decode("utf-8").splitlines(keepends=True)
+    for index, line in enumerate(lines):
         if not line.strip():
             continue
-        match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line)
+        match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line.rstrip("\r\n"))
         if match is None:
-            raise ValueError(f"Invalid SHA256SUMS entry on line {line_number}")
+            raise ValueError(f"Invalid SHA256SUMS entry on line {index + 1}")
         expected, name = match.groups()
-        if name in files:
+        if name in files or name in {"SHA256SUMS", "SHA256SUMS.original", "CLEANED.txt"}:
             raise ValueError(f"Duplicate archive entry: {name}")
         path = input_path(runs, name)
-        if path.suffix.lower() in TEXT_SUFFIXES:
-            data = read_text_bytes(path, name)
+        if path.name == "manifest.json":
+            data = path.read_bytes()
             actual = sha256(data).hexdigest()
-            if path.name == "manifest.json":
-                manifests.append((name, data))
+            manifests.append((name, data))
         else:
             actual = file_hash(path)
         if actual != expected.lower():
             raise ValueError(f"SHA-256 mismatch: {name}")
         files[name] = (path, actual)
+        entries[name] = index
 
     if len(manifests) != 1:
         raise ValueError("Expected one scenario family manifest.json in SHA256SUMS")
     manifest_name, data = manifests[0]
+    scenarios = set()
     for name, info in scenario_files(runs, manifest_name, json_object(data, manifest_name)):
         if files.setdefault(name, info) != info:
             raise ValueError(f"Input changed during verification: {name}")
-    return files
+        scenarios.add(name)
+
+    cleaned = []
+    for name, (path, expected) in files.items():
+        if name != "LICENSE" and path.suffix.lower() not in TEXT_SUFFIXES:
+            continue
+        data = path.read_bytes()
+        if sha256(data).hexdigest() != expected:
+            raise ValueError(f"Input changed during packaging: {name}")
+        if path.suffix.lower() == ".json":
+            value = parse_json(data, name)
+            published = value if name in scenarios else strip_local_paths(value)
+            normalized = (json.dumps(published, indent=2, ensure_ascii=False) + "\n").encode("utf-8", errors="backslashreplace")
+            if published != value:
+                data = normalized
+                files[name] = (data, None)
+                cleaned.append(name)
+                digest = sha256(data).hexdigest()
+                index = entries[name]
+                if lines[index][:64].isupper():
+                    digest = digest.upper()
+                lines[index] = digest + lines[index][64:]
+            else:
+                check_home_paths(normalized, name)
+        check_home_paths(data, name)
+
+    files["SHA256SUMS"] = ("".join(lines).encode("utf-8"), None)
+    files["SHA256SUMS.original"] = (sums, None)
+    if cleaned:
+        notice = ("Local paths were reduced to file names.\n"
+                  "Hashes recorded inside these files refer to the original versions, so use this package with evaluate.sh "
+                  "and not with pandion.geographic_ppo --eval --training-report.\n")
+        files["CLEANED.txt"] = ((notice + "\n".join(cleaned) + "\n").encode("utf-8"), None)
+    return files, len(cleaned)
 
 
-def write_zip(output, files):
+def write_zip(output, files, cleaned_count):
     with NamedTemporaryFile(dir=output.parent, suffix=".zip.tmp", delete=False) as temporary:
         temp_path = Path(temporary.name)
     try:
         with ZipFile(temp_path, "w") as archive:
-            for name, (path, expected) in sorted(files.items()):
+            for name, (source, expected) in sorted(files.items()):
                 info = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
                 info.create_system = 3
                 info.external_attr = (stat.S_IFREG | 0o644) << 16
-                info.file_size = path.stat().st_size
-                with archive.open(info, "w") as destination:
-                    if file_hash(path, destination) != expected:
-                        raise ValueError(f"Input changed during packaging: {name}")
+                if isinstance(source, bytes):
+                    archive.writestr(info, source)
+                else:
+                    info.file_size = source.stat().st_size
+                    with archive.open(info, "w") as destination:
+                        if file_hash(source, destination) != expected:
+                            raise ValueError(f"Input changed during packaging: {name}")
         size = temp_path.stat().st_size
         digest = file_hash(temp_path)
         # A same-directory link and unlink publishes the completed ZIP without replacing an existing path.
         os.link(temp_path, output)
     finally:
         temp_path.unlink()
-    print(f"{len(files)} files, {size} bytes, SHA-256 {digest}")
+    print(f"{len(files)} files, {size} bytes, SHA-256 {digest}, {cleaned_count} cleaned")
 
 
 def main():
@@ -168,8 +224,8 @@ def main():
     try:
         if args.output.exists() or args.output.is_symlink():
             raise FileExistsError(f"Output already exists: {args.output}")
-        files = collect_files(args.runs.resolve())
-        write_zip(args.output, files)
+        files, cleaned_count = collect_files(args.runs.resolve())
+        write_zip(args.output, files, cleaned_count)
     except (OSError, ValueError) as exc:
         parser.exit(1, f"package.py: {exc}\n")
 
