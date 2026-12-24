@@ -1,8 +1,6 @@
 """Fleet scenario transforms and aircraft availability in geographic flights."""
 from copy import deepcopy
-from hashlib import sha256
 from importlib.util import find_spec
-import json
 import unittest
 
 from pandion.fleet_variants import with_variant
@@ -30,8 +28,8 @@ class TestFleetVariants(unittest.TestCase):
             "both_from_base": {"fleet_initial_positions_utm": [[200010, 4000000]]},
             "both_from_water": {"initial_position_utm": [200000, 4000000]},
             "lose_second_at_start": {"fleet_available_until_s": [None, 0]},
+            "lose_second_10min": {"fleet_available_until_s": [None, 600]},
             "lose_second_30min": {"fleet_available_until_s": [None, 1800]},
-            "lose_second_60min": {"fleet_available_until_s": [None, 3600]},
         }.items():
             with self.subTest(name=name):
                 self._check_variant(name, changes)
@@ -143,14 +141,17 @@ class TestFleetAvailability(unittest.TestCase):
                 self.scenario["aircraft"]["fleet_available_until_s"] = value
                 self.fly(self.scenario, "no_intervention")
 
-    def test_replay_without_availability_matches_baseline_bytes(self):
+    def test_availability_without_a_loss_changes_nothing(self):
         from tests.test_geographic_integrated import growing_fire_scenario
 
         scenario = growing_fire_scenario(horizon_s=600.0)
         scenario["aircraft"]["fleet_size"] = 2
+        baseline = self.fly(scenario, "heuristic")
+        self.assertTrue(all("lost_at_s" not in state for state in baseline["aircraft_initial_state"]))
+        scenario["aircraft"]["fleet_available_until_s"] = [None, None]
         replay = self.fly(scenario, "heuristic")
-        digest = sha256(json.dumps(replay, allow_nan=False).encode()).hexdigest()
-        self.assertEqual(digest, "6b606f99b9e262b3e222a807dc5ffa4024e3d8e83d235aff48e6ccc815d29dff")
+        self.assertEqual([state.pop("lost_at_s") for state in replay["aircraft_initial_state"]], [None, None])
+        self.assertEqual(replay, baseline)
 
 
 if __name__ == "__main__":

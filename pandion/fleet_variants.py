@@ -10,7 +10,7 @@ from copy import deepcopy
 from .geographic_family import canonical_hash
 
 _SPEED_MULTIPLIERS = {"slow": 0.75, "fast": 1.25}
-_LOSS_TIMES = {"lose_second_at_start": 0, "lose_second_30min": 1800, "lose_second_60min": 3600}
+_LOSS_TIMES = {"lose_second_at_start": 0, "lose_second_10min": 600, "lose_second_30min": 1800}
 FLEET_VARIANTS = ("both_from_base", "both_from_water", *_SPEED_MULTIPLIERS, "slow_refill", *_LOSS_TIMES)
 
 
