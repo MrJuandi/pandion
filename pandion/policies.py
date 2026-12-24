@@ -161,14 +161,17 @@ def choose_order(
     ``hold_aware_heuristic`` takes an ``ObservedFireBehavior`` as ``behavior``
     (created here when omitted). ``blind_hold_aware_heuristic`` has no
     knowledge of what water can hold (D-95): untreated cells first, then the dimmer bordering fire (D-96).
+    ``finish_dimmest_heuristic`` and ``finish_urgent_heuristic`` attack burning cells only and finish a
+    started cell before a new one (``experiments/rules``); with none available they hold.
 
     With several aircraft, overlapping drops are excluded upstream by
     ``candidate_cells``; with no admissible target the aircraft holds.
     """
     if policy not in {"no_intervention", "random_valid", "heuristic", "containment_heuristic", "hold_aware_heuristic",
-                      "blind_hold_aware_heuristic"}:
+                      "blind_hold_aware_heuristic", "finish_dimmest_heuristic", "finish_urgent_heuristic"}:
         raise ValueError("policy must be no_intervention, random_valid, heuristic, containment_heuristic, "
-                         "hold_aware_heuristic, or blind_hold_aware_heuristic")
+                         "hold_aware_heuristic, blind_hold_aware_heuristic, finish_dimmest_heuristic, "
+                         "or finish_urgent_heuristic")
     if policy == "no_intervention":
         return {"type": "HOLD"}
     aircraft = observation["aircraft"]
@@ -187,6 +190,10 @@ def choose_order(
         target = _containment_target(observation, candidates)
     elif policy == "blind_hold_aware_heuristic":
         target = _blind_hold_aware_target(observation, candidates)
+    elif policy in ("finish_dimmest_heuristic", "finish_urgent_heuristic"):
+        target = _finish_started_target(observation, candidates, urgent=policy == "finish_urgent_heuristic")
+        if target is None:
+            return {"type": "HOLD"}
     elif policy == "hold_aware_heuristic":
         if observation.get("fuel_moisture") is None:
             # Delayed observation before the first weather report: no fire behaviour yet.
@@ -306,6 +313,30 @@ def _blind_hold_aware_target(observation: dict, candidates: list[list[int]]) -> 
         return (1 if counts.get((r, c), 0) else 0, heat) + _downwind_rank(observation, candidate)
 
     return min(candidates, key=key)
+
+
+def _finish_started_target(observation: dict, candidates: list[list[int]], *, urgent: bool) -> list[int] | None:
+    """Burning cell with most drops that is still alight, so that a started cell is finished before a new one.
+
+    Among equals, the dimmest and then the nearest. With ``urgent``, the lowest brightness minus one level per
+    minute the cell has burned: a weak fire is likelier to go out, and an old one is closer to lighting its neighbours.
+    None when no burning cell is available. Where water does not act on burning cells, it is the blind hold-aware rule.
+    """
+    if not observation.get("water_on_burning"):
+        return _blind_hold_aware_target(observation, candidates)
+    cells = observation["fire"]["cells"]
+    drops = Counter(map(tuple, observation.get("known_burning_drops", [])))
+
+    def key(candidate: list[int]) -> tuple:
+        r, c = candidate
+        heat = cells[r][c].get("thermal_byte") or 0
+        rank = _downwind_rank(observation, candidate)
+        if urgent:
+            burned_min = (observation["time_s"] - (cells[r][c].get("arrival_time_s") or 0.0)) / 60
+            return (-drops[r, c], heat - burned_min) + rank
+        return (-drops[r, c], heat, rank[1]) + rank
+
+    return min((cell for cell in candidates if _observed_burning(cells[cell[0]][cell[1]])), key=key, default=None)
 
 
 def _containment_target(observation: dict, candidates: list[list[int]]) -> list[int]:

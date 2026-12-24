@@ -74,7 +74,7 @@ def thermal_byte(intensity_kw_m: float) -> int:
 
 
 POLICIES = ("no_intervention", "random_valid", "heuristic", "containment_heuristic", "hold_aware_heuristic",
-            "blind_hold_aware_heuristic")
+            "blind_hold_aware_heuristic", "finish_dimmest_heuristic", "finish_urgent_heuristic")
 
 
 def run_geographic_integrated(
