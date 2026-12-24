@@ -129,12 +129,9 @@ def _reports(runs: Path, out: Path) -> dict[str, tuple[dict, dict]]:
     return groups
 
 
-def evaluate(runs: Path, out: Path, workers: int) -> dict:
+def _fly_evaluation(runs: Path, out: Path, workers: int) -> dict:
     """Fly every network and rule over all the scenarios of the ten fires, with today's code."""
     from pandion.geographic_ppo import load_geographic_split, with_fleet, with_water_model
-    target = out / "evaluation.json"
-    if target.exists():
-        raise ValueError("evaluation.json already exists")
     groups = _reports(runs, out)
     settings = [inference_config(report) for report, _ in groups.values()]
     same = [{k: v for k, v in config.items() if k not in MAP_KEYS} for config in settings]
@@ -154,12 +151,31 @@ def evaluate(runs: Path, out: Path, workers: int) -> dict:
                     raise ValueError(f"{row['scenario_id']}: two values of {key}")
     for row in rows.values():
         row["growth_ha"] = row["no_intervention"] - row["initial_ha"]
-    record = {"execution": execution_provenance(), "script_sha256": file_hash(__file__),
-              "checkpoints": {k: _file_info(v) for _, checkpoints in groups.values() for k, v in checkpoints.items()},
-              "rows": list(rows.values())}
-    target.write_text(json.dumps(strip_local_paths(record), indent=1), encoding="utf-8")
+    return {"execution": execution_provenance(), "script_sha256": file_hash(__file__),
+            "checkpoints": {k: _file_info(v) for _, checkpoints in groups.values() for k, v in checkpoints.items()},
+            "rows": list(rows.values())}
+
+
+def _write_json(target: Path, record: dict) -> None:
+    partial = target.with_suffix(".json.partial")
+    partial.write_text(json.dumps(record, indent=1), encoding="utf-8")
+    partial.rename(target)
+
+
+def evaluate(runs: Path, out: Path, workers: int) -> dict:
+    """Write the verdict; the flights are made only if they are not recorded yet."""
+    target, verdict = out / "evaluation.json", out / "verdict.json"
+    if verdict.exists():
+        if target.exists():
+            raise ValueError("evaluation.json already exists")
+        raise ValueError("verdict.json exists without evaluation.json")
+    if target.exists():
+        record = json.loads(target.read_text(encoding="utf-8"))
+    else:
+        record = _fly_evaluation(runs, out, workers)
+        _write_json(target, strip_local_paths(record))
     result = score(record["rows"])
-    (out / "verdict.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+    _write_json(verdict, result)
     return result
 
 
@@ -177,16 +193,19 @@ def main() -> None:
     flying.add_argument("--workers", type=int, default=9)
     commands.add_parser("score").add_argument("--rows", type=Path, required=True)
     args = parser.parse_args()
-    if args.command == "fires":
-        print(*FOLDS[args.fold])
-    elif args.command == "check":
-        for fold in args.folds:
-            check_files(fold, args.out, args.updates)
-            print(f"fold {fold}: {' and '.join(FOLDS[fold])} absent from the training and the maps; weights and maps match the report")
-    elif args.command == "evaluate":
-        print(json.dumps(evaluate(args.runs, args.out, args.workers), indent=1))
-    else:
-        print(json.dumps(score(json.loads(args.rows.read_text())["rows"]), indent=1))
+    try:
+        if args.command == "fires":
+            print(*FOLDS[args.fold])
+        elif args.command == "check":
+            for fold in args.folds:
+                check_files(fold, args.out, args.updates)
+                print(f"fold {fold}: {' and '.join(FOLDS[fold])} absent from the training and the maps; weights and maps match the report")
+        elif args.command == "evaluate":
+            print(json.dumps(evaluate(args.runs, args.out, args.workers), indent=1))
+        else:
+            print(json.dumps(score(json.loads(args.rows.read_text())["rows"]), indent=1))
+    except ValueError as error:
+        raise SystemExit(" ".join(str(error).splitlines())) from None
 
 
 if __name__ == "__main__":

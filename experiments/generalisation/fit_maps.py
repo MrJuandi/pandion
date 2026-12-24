@@ -19,6 +19,7 @@ from multiprocessing import get_context
 from pathlib import Path
 import pickle
 import random
+import shutil
 import time
 
 import numpy as np
@@ -119,7 +120,18 @@ def _fly(item: tuple) -> dict:
     return row
 
 
+def _partial_folder(target: Path) -> Path:
+    if target.exists() or target.is_symlink():
+        raise ValueError(f"{target} already exists")
+    partial = target.with_name(target.name + ".partial")
+    if partial.exists():
+        shutil.rmtree(partial)
+    partial.mkdir(parents=True)
+    return partial
+
+
 def collect(runs: Path, data: Path, workers: int, every: int = 1) -> None:
+    partial = _partial_folder(data)
     from pandion.geographic_ppo import load_geographic_split, with_fleet
     scenarios = [s for s in with_fleet(load_geographic_split("development", runs / FAMILY), 2)
                  if incident_group(s["activation_id"]) != UNSEEN]
@@ -129,7 +141,6 @@ def collect(runs: Path, data: Path, workers: int, every: int = 1) -> None:
         items.append((scenario, index, training))
         index += training
     items = items[::every]
-    data.mkdir(parents=True)
     rows, start = [], time.time()
     with get_context("spawn").Pool(workers) as pool:
         for i, row in enumerate(pool.imap(_fly, items, chunksize=2), 1):
@@ -138,16 +149,17 @@ def collect(runs: Path, data: Path, workers: int, every: int = 1) -> None:
                 print(f"{i}/{len(items)} scenarios, {time.time() - start:.0f} s", flush=True)
     hold = [(row["fire"], x) for row in rows for x in row.get("hold", [])]
     grids = [(row["fire"], x) for row in rows for x in row.get("arrival", [])]
-    np.savez(data / "hold.npz", X=np.array([x[0] for _, x in hold], np.float32), y=np.array([x[1] for _, x in hold], np.float32),
+    np.savez(partial / "hold.npz", X=np.array([x[0] for _, x in hold], np.float32), y=np.array([x[1] for _, x in hold], np.float32),
              fire=np.array([fire for fire, _ in hold]))
     for name, k in (("X", 0), ("minutes", 1), ("mask", 2)):
-        np.save(data / f"arrival_{name}.npy", np.stack([x[k] for _, x in grids]))
-    np.save(data / "arrival_fire.npy", np.array([fire for fire, _ in grids]))
-    (data / "speed.pkl").write_bytes(pickle.dumps([row["speed"] for row in rows]))
+        np.save(partial / f"arrival_{name}.npy", np.stack([x[k] for _, x in grids]))
+    np.save(partial / "arrival_fire.npy", np.array([fire for fire, _ in grids]))
+    (partial / "speed.pkl").write_bytes(pickle.dumps([row["speed"] for row in rows]))
     info = {"scenarios": len(rows), "training_scenarios": sum("hold" in row for row in rows), "hold_rows": len(hold), "grids": len(grids),
             "seconds": round(time.time() - start), "family_manifest_sha256": file_hash(runs / FAMILY / "manifest.json"),
             "script_sha256": file_hash(__file__)}
-    (data / "collected.json").write_text(json.dumps(info, indent=1))
+    (partial / "collected.json").write_text(json.dumps(info, indent=1))
+    partial.rename(data)
     print(json.dumps(info))
 
 
@@ -433,6 +445,7 @@ def _fit_arrival(folder: Path, excluded: tuple[str, ...]) -> tuple[dict, dict]:
 
 def fit(data: Path, out: Path, excluded: tuple[str, ...], speed_epochs: int = 60) -> dict:
     """Write the three maps and maps.json, which lists the fires that each one has seen."""
+    partial = _partial_folder(out)
     import torch
     collected = json.loads((data / "collected.json").read_text())
     scenarios, samples = _speed_data(data)
@@ -440,26 +453,26 @@ def fit(data: Path, out: Path, excluded: tuple[str, ...], speed_epochs: int = 60
     unknown = set(excluded) - (set(groups) - set(SELECTION))
     if unknown:
         raise ValueError("not training fires: " + ", ".join(sorted(unknown)))
-    out.mkdir(parents=True)
     training = {i for i, g in enumerate(groups) if g not in SELECTION and g not in excluded}
     stopping = {i for i, g in enumerate(groups) if g in SELECTION}
     start, seconds = time.time(), {}
     torch.set_num_threads(3)
     with ThreadPoolExecutor(3) as pool:
         nets = list(pool.map(lambda seed: _fit_speed(scenarios, samples, training, stopping, seed, speed_epochs), (1, 2, 3)))
-    np.savez(out / MAPS[0], **{f"{i}/{k}": v for i, (weights, _) in enumerate(nets) for k, v in weights.items()})
+    np.savez(partial / MAPS[0], **{f"{i}/{k}": v for i, (weights, _) in enumerate(nets) for k, v in weights.items()})
     seconds["speed"], start = round(time.time() - start), time.time()
     hold, hold_info = _fit_hold(data, excluded)
-    np.savez(out / MAPS[1], **hold)
+    np.savez(partial / MAPS[1], **hold)
     seconds["hold"], start = round(time.time() - start), time.time()
     arrival, arrival_info = _fit_arrival(data, excluded)
-    np.savez(out / MAPS[2], **arrival)
+    np.savez(partial / MAPS[2], **arrival)
     seconds["arrival"] = round(time.time() - start)
     info = {"excluded": sorted(excluded), "training_fires": sorted({groups[i] for i in training}), "stopping_fires": sorted(SELECTION),
             "training_scenarios": len(training), "speed_epochs": speed_epochs, "speed_stop_loss": [round(v, 5) for _, v in nets],
             "hold": hold_info, "arrival": arrival_info, "seconds": seconds, "collected": collected,
-            "sha256": {name: file_hash(out / name) for name in MAPS}}
-    (out / "maps.json").write_text(json.dumps(info, indent=1))
+            "sha256": {name: file_hash(partial / name) for name in MAPS}}
+    (partial / "maps.json").write_text(json.dumps(info, indent=1))
+    partial.rename(out)
     print(json.dumps(info))
     return info
 
@@ -525,12 +538,15 @@ def main() -> None:
     for command in (collecting, fitting, comparing):
         command.add_argument("--data", type=Path, required=True)
     args = parser.parse_args()
-    if args.command == "collect":
-        collect(args.runs, args.data, args.workers, args.every)
-    elif args.command == "fit":
-        fit(args.data, args.out, tuple(args.exclude), args.speed_epochs)
-    else:
-        compare(args.data, args.maps)
+    try:
+        if args.command == "collect":
+            collect(args.runs, args.data, args.workers, args.every)
+        elif args.command == "fit":
+            fit(args.data, args.out, tuple(args.exclude), args.speed_epochs)
+        else:
+            compare(args.data, args.maps)
+    except ValueError as error:
+        raise SystemExit(" ".join(str(error).splitlines())) from None
 
 
 if __name__ == "__main__":
