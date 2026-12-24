@@ -39,10 +39,21 @@ def reference_area_curve(scenario: dict, policy: str) -> Callable[[float], float
     return lambda t: bisect.bisect_right(times, t + 1e-9) * cell_ha
 
 
-def _copy(value: Any) -> Any:
-    """Defensive deep copy; pickle is several times faster than deepcopy for
-    full-grid observations of plain dicts, lists and numbers."""
-    return pickle.loads(pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL))
+def _copy(observation: dict | None) -> dict | None:
+    """Independent copy of an observation. The grids are copied row by row and cell by cell, because their
+    entries are numbers, strings and flat records; the small remaining fields go through pickle."""
+    if observation is None:
+        return None
+    fire = {**observation["fire"], "cells": [[cell and cell.copy() for cell in line]
+                                             for line in observation["fire"]["cells"]]}
+    grids = {key: [row[:] for row in observation[key]] for key in ("fuel_model", "elevation_m")}
+    rest = {key: value for key, value in observation.items() if key != "fire" and key not in grids}
+    rest = pickle.loads(pickle.dumps(rest, protocol=pickle.HIGHEST_PROTOCOL))
+    return {key: fire if key == "fire" else grids[key] if key in grids else rest[key] for key in observation}
+
+
+def _copy_orders(orders: list[dict]) -> list[dict]:
+    return [{**order, "target_m": list(order["target_m"])} if "target_m" in order else dict(order) for order in orders]
 
 
 def valid_geographic_actions(observation: dict) -> list[dict]:
