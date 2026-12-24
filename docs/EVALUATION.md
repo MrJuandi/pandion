@@ -1201,6 +1201,43 @@ Reading: either the network has memorised part of its fires or the unseen areas 
 
 Limits: `gap.py` was written after seeing the first table and is exploratory. The training and selection flights were made before the fixes of D-116. A split by map edge, chosen after seeing the data: 24 of the 56 difficult unseen fires reach the edge of the map without aircraft, and there the difference is +0.57 ha [−1.99, +3.35], against −2.06 [−3.60, −0.46] in the other 32; training does not support that the edge is the cause (−6.01 with edge, −5.47 without).
 
+### Audit of the simulator and the training (D-128, 2026-12-24)
+
+Two independent audits read the code and measured what they suspected, one on the simulator and one on the training and the rules. Every figure below was flown again with separate code, unless it says otherwise. Neither found a leak of hidden or future state, nor an error in the learning. The reserved fires were not used. Scripts and flights: `runs/audit-20261224` (`check/` holds the second measurement).
+
+**The fair rule is weak because of its order.** It ranks burning and unburned cells together by brightness. A strong enough drop closes every edge of a burning cell, but only the way into an unburned one, and 3,145 of its 4,495 orders on the unseen scenarios (70 %) go to unburned cells. The variant "burning first" keeps the same inputs and targets and takes an unburned cell only when no burning one is available. It was written after seeing the results, so it is a diagnosis and not a new reference.
+
+| 312 unseen scenarios | Burned ha | Policy − rule | 95 % by mapped area | 95 % by scenario | Better / equal / worse |
+|---|---|---|---|---|---|
+| Fair rule, any target | 38.68 | −3.66 | [−5.33, −2.16] | [−4.47, −2.97] | 204 / 102 / 6 |
+| Fair rule, burning first | 35.45 | −0.42 | [−0.72, −0.15] | [−0.75, −0.05] | 80 / 185 / 47 |
+| Direct attack (burning only) | 35.35 | −0.32 | [−0.66, −0.01] | [−0.65, +0.06] | 72 / 189 / 51 |
+
+About nine tenths of the margin over the fair rule disappear with that change. The margin in the reserved test (−1.69) may have the same cause, because direct attack burned 3.50 ha there and the fair rule 5.25; it was not flown. The two small margins are the ones that describe the policy. The mean against direct attack is −0.325, published as −0.33. The intervals are resampled again here, so they differ from the published ones by up to 0.05.
+
+**Direct attack leaves cells half done.** A cell with one insufficient drop goes behind every untouched cell. If the rule finishes a started cell first, up to three drops, it burns 1.34 ha less on selection ([−4.38, +0.85] by fire, [−2.52, −0.18] by scenario) and 0.52 less on 155 training scenarios ([−1.31, +0.29] by fire). On the unseen scenarios it gains nothing (+0.23 [−0.21, +0.71] by area). The audit, with more flights and slightly different ties, measured −2.35 on the 490 training scenarios that grow over 10 ha. So part of the advantage of the network over direct attack in training and selection is within reach of a simple rule. That rule has no weights and also gains less on the unseen fires, which suggests that those fires are unusual; it does not rule out that the network memorises.
+
+**The fire runs too fast on slopes.** Pyretechnics gives the rate along the ground, and the grid divides the horizontal distance by it. The missing factor is 1/√(1 + s²), where s is the slope in the direction of travel. On an inclined plane without wind, Pandion is 4 % too fast at a slope of 0.3 and 16 % at 0.6 against Pyretechnics' own solver, which agrees with the formula. Flown again with the factor:
+
+| 312 unseen scenarios | Published | Corrected | Policy − this, published | Corrected |
+|---|---|---|---|---|
+| Policy, mean of three seeds | 35.02 | 34.00 | | |
+| Fair rule | 38.68 | 37.58 | −3.66 | −3.59 |
+| Direct attack | 35.35 | 34.31 | −0.32 | −0.32 |
+| Fair rule, burning first | 35.45 | 34.41 | −0.42 | −0.41 |
+| No aircraft | 46.13 | 44.87 | −11.11 | −10.87 |
+
+The areas are about 3 % too large and the differences hold. The rules flew all 312 scenarios. The networks flew the 99 where the untreated fire or a rule changed, and 27 of the other 213 as a control, where 1 of 81 flights changed; the rest are taken as unchanged. Nothing was trained with the corrected fire. The error stays in the code for now (D-128).
+
+**One unseen area is almost one fire.** EMSR837 AOI17 has few cells where a fire may start: the 87 foci of its 32 scenarios use 18 different cells. It is also the area with the largest margin over the fair rule (−9.04 ha). Without it the margins are −3.05 against the fair rule, −0.42 against direct attack and −0.49 against burning first. The intervals by mapped area already treat it as one block.
+
+**Found by the audits and not measured again:**
+
+- The learned arrival map was fitted without the turned and mirrored copies used in training, where its log loss near the fire rises from 0.150 to 0.173 (10 minutes) and from 0.496 to 0.550 (by the end), on 22 selection scenarios. The networks therefore train with a slightly worse map than the one they fly with. The effect on the results is unknown. Both sides of the generalisation check share it.
+- A drop on a cell that looks alight but whose edges are already held is not listed in `known_burning_drops`: 3 of 1,418 drops of the fair rule. Listing them changed none of 156 flights.
+- The rule that keeps two aircraft two cells apart (D-63) does not handicap the rules: allowing closer targets makes the fair rule 0.94 ha worse and direct attack 0.04 worse on 78 scenarios.
+- Changing the later wind, by reversing and tripling it, changed none of 775 earlier observations. A separate solver gives the same arrival times on six scenarios.
+
 ### Runs that no longer exist
 
 Checked on 2026-12-24. The run folders below are cited in this repository but are gone. Their figures stay as recorded when they were measured; they cannot be recomputed from weights or per-scenario records, only by training again.

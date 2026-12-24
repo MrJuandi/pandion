@@ -141,7 +141,7 @@ def policy_replay(model, scenario: dict) -> dict:
 def reference_replays(scenario: dict, inference: dict | None) -> list[dict]:
     """The rules on one scenario, with the fleet and the water model of the policy they are compared with.
 
-    A policy with the measured sensor is also compared with the fair rule, which sees the same inputs."""
+    A policy with the measured sensor is also compared with the fair rule, which gets the same observation without the learned maps."""
     from .geographic_ppo import with_fleet, with_water_model
     inference = inference or {}
     flown = with_water_model(with_fleet([scenario], inference.get("fleet_size", 1)), inference.get("water_model") or {})[0]

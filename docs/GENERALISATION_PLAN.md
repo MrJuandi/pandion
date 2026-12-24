@@ -53,6 +53,8 @@ If "inside" is not below 0, the new networks have not repeated D-107 and there i
 
 Also reported, without changing the verdict: each fire, the cases that grow 10 to 50 ha, the comparison with the fair rule, and the published D-107 networks on the same cases.
 
+Added on 2026-12-24, after an audit and before any result was seen: the same table against direct attack that finishes a started cell first, up to three drops ([D-128](EVALUATION.md#audit-of-the-simulator-and-the-training-d-128-2026-12-24)). It has no weights, so what it gains on a fire cannot be memory. It does not change the verdict.
+
 ## Chance of a clear answer
 
 Simulated with the three published networks on these ten fires, 1,500 draws per row. Memorising was modelled as losing the same share of the advantage in every case, which is a simplification.

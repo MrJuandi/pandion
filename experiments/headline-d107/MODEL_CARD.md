@@ -30,7 +30,8 @@ EMSR590 also chose the weights of earlier policies.
   the fair rule (same observation, without the learned maps, any target), and 35.35 ha for direct attack,
   which targets only burning cells. The policy's advantage over direct attack is not
   established. The paired difference was −0.33 ha, with a 95% scenario-resampled interval
-  of [−0.66, +0.06] ha.
+  of [−0.66, +0.06] ha. Most of the margin over the fair rule is a weakness of that rule: the
+  same rule told to take burning cells first, written after seeing the results, burns 35.45 ha.
   [README results](https://github.com/MrJuandi/pandion/blob/main/README.md#results)
 - In the reserved test, by the preset criterion, the policy was not worse than direct
   attack by more than 1 ha; the test does not show that they are equal. The policy averaged
@@ -44,7 +45,9 @@ All flights and fire outcomes are simulated. The scenarios use observed geograph
 alongside modeled inputs. The simulator allows unlimited water drops per cell and
 assumes extinguished cells never rekindle, which favors direct attack. It omits crown
 fire and spotting, and the fire model has not been independently validated against
-observed perimeters. The reserved fires were easy and say little about difficult fires.
+observed perimeters. The simulated fire runs too fast on slopes, which makes the burned areas
+about 3 % too large and leaves the differences between controllers as they are.
+The reserved fires were easy and say little about difficult fires.
 The model is not for operational use.
 [README scope](https://github.com/MrJuandi/pandion/blob/main/README.md#scope-and-limitations)
 [Reserved test results](https://github.com/MrJuandi/pandion/blob/main/docs/RESERVED_TEST.md#result)
