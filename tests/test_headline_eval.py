@@ -1,5 +1,5 @@
 """Checks for packaged headline evaluation and reference statistics."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
 from io import StringIO
 import json
@@ -13,7 +13,7 @@ import unittest
 import numpy as np
 
 from pandion.geographic_family import build_synthetic_cems_fixture, canonical_hash, generate_geographic_scenario
-from pandion.headline_eval import bootstrap_ci, main
+from pandion.headline_eval import block_bootstrap_ci, bootstrap_ci, main
 from pandion.model import HAS_TORCH
 
 
@@ -26,6 +26,36 @@ class HeadlineSummaryTests(unittest.TestCase):
     def test_bootstrap_matches_reference(self):
         diff = np.array([-9.3, -2.0, 0.9, 2.1, 6.7])
         self.assertEqual(bootstrap_ci(diff), _reference_ci(diff))
+
+    def test_block_bootstrap_resamples_whole_areas(self):
+        # Inside each area every difference is equal, so only the choice of areas can vary.
+        diff, blocks = np.array([-4.0] * 10 + [2.0] * 10), ["a"] * 10 + ["b"] * 10
+        self.assertEqual(block_bootstrap_ci(diff, blocks), [-4.0, 2.0])
+        self.assertEqual(block_bootstrap_ci(diff, ["a"] * 20), [-1.0, -1.0])
+        low, high = bootstrap_ci(diff)
+        self.assertTrue(-4.0 < low < high < 2.0)
+
+    def test_summarize_with_chosen_references_and_blocks(self):
+        rows = [{"scenario_id": f"s{i}", "activation_id": "AB"[i % 2], "heuristic": 9.0, "hold_aware_heuristic": 9.0,
+                 "fair": 5.0 + i % 2, "p1": 4.0, "p2": 6.0} for i in range(4)]
+        with tempfile.TemporaryDirectory() as tmp:
+            source, output = Path(tmp) / "e.json", Path(tmp) / "s.json"
+            source.write_text(json.dumps({split: {"rows": rows} for split in ("holdout", "development_sample")}))
+            argv = ["summarize", "--evaluation", str(source), "--policy", "p=p1,p2", "--output", str(output), "--blocks"]
+            with redirect_stdout(StringIO()):
+                main([*argv, "--reference", "fair"])
+            summary = json.loads(output.read_text())["holdout"]
+            self.assertEqual((summary["blocks"], summary["references"]), (2, {"fair": 5.5}))
+            self.assertEqual((summary["p"]["minus_fair"], summary["p"]["ci95_blocks_fair"]), (-0.5, [-1.0, 0.0]))
+            self.assertNotIn("minus_heuristic", summary["p"])
+            with self.assertRaisesRegex(ValueError, "missing references"):
+                main([*argv, "--reference", "other"])
+
+    def test_unknown_references_are_rejected(self):
+        base = ["evaluate", "--report", "r", "--scenarios-dir", "s", "--imagery-dir", "i", "--output", "o", "--checkpoint", "m=x"]
+        for value in ("a=nope", "a=heuristic:all_cells", "heuristic=heuristic", "m=heuristic"):
+            with self.subTest(value=value), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                main([*base, "--reference", value])
 
     def test_summarize_merges_by_scenario_and_matches_reference(self):
         refs = {"heuristic": np.array([9.5, 12.0, 6.5]), "hold_aware_heuristic": np.array([7.0, 10.0, 5.0])}
@@ -252,35 +282,73 @@ class HeadlineEvaluationTests(unittest.TestCase):
                 _evaluate(args)
             self.assertTrue(all(it[3]["water_model"]["burning_cells"] for it in pool_seen))
 
+            # Extra rules, validation incidents and a relocated folder of learned maps.
+            pool_seen.clear()
+            s_val = generate_geographic_scenario(
+                build_synthetic_cems_fixture("EMSR590", utm_zone=30), 0, "validation",
+                window_rows=12, window_cols=12, horizon_s=180,
+            )
+            (root / "speed.npz").write_bytes(b"speed")
+            report_path.write_text(json.dumps({**report, "learned_speed": "/elsewhere/speed.npz"}))
+            args.learned_dir, args.validation_activation = root, ["EMSR590"]
+            args.reference = {"fair_burning": ("blind_hold_aware_heuristic", "burning_only")}
+            splits = {"development": [scenario, s_train], "validation": [s_val]}
+            real_map = FakePool.map
+            FakePool.map = lambda self, fn, items, chunksize=1: [
+                {**row, "fair_burning": 1.0} for row in real_map(self, fn, items)]
+            with patch("pandion.geographic_ppo.load_geographic_split", side_effect=lambda split, *a, **k: splits[split]), \
+                 patch("pandion.headline_eval.get_context", return_value=SimpleNamespace(Pool=FakePool)):
+                _evaluate(args)
+                args.validation_activation = ["EMSR999"]
+                with self.assertRaisesRegex(ValueError, "EMSR999"):
+                    _evaluate(args)
+            self.assertEqual([it[3]["activation_id"] for it in pool_seen], ["EMSR578", "EMSR590", "EMSR583"])
+            self.assertEqual(pool_seen[0][0]["learned_speed"], str(root / "speed.npz"))
+            out = json.loads(out_path.read_text())
+            self.assertEqual(out["holdout"]["summary"]["n"], 2)
+            self.assertIn("minus_fair_burning", out["holdout"]["summary"]["m"])
+            self.assertEqual(out["learned_files"]["learned_speed"]["filename"], "speed.npz")
+
+            flown = []
+            def record(scen, policy, **kwargs):
+                flown.append((policy, scen["water_model"].get("candidates")))
+                return {"affected_area_ha": 1.0}
+            with patch("pandion.geographic_integrated.run_geographic_integrated", side_effect=record):
+                _evaluate_row((report, root, {}, pool_seen[0][3], args.reference))
+            self.assertEqual(flown, [("heuristic", None), ("hold_aware_heuristic", None), ("no_intervention", None),
+                                     ("blind_hold_aware_heuristic", "burning_only")])
+
     def test_train_script_preserves_trainer_exit_status(self):
         import os
 
-        script = Path(__file__).resolve().parents[1] / "experiments" / "headline-d85" / "train.sh"
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            fake_ok = root / "ok.sh"
-            fake_ok.write_text("#!/bin/sh\necho 'trainer ok line'\nexit 0\n")
-            fake_ok.chmod(0o755)
-            fake_fail = root / "fail.sh"
-            fake_fail.write_text("#!/bin/sh\necho 'trainer fail line' >&2\nexit 17\n")
-            fake_fail.chmod(0o755)
+        for headline in ("headline-d85", "headline-d107"):
+            with self.subTest(headline=headline):
+                script = Path(__file__).resolve().parents[1] / "experiments" / headline / "train.sh"
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    fake_ok = root / "ok.sh"
+                    fake_ok.write_text("#!/bin/sh\necho 'trainer ok line'\nexit 0\n")
+                    fake_ok.chmod(0o755)
+                    fake_fail = root / "fail.sh"
+                    fake_fail.write_text("#!/bin/sh\necho 'trainer fail line' >&2\nexit 17\n")
+                    fake_fail.chmod(0o755)
 
-            out_ok = root / "out_ok"
-            proc_ok = subprocess.run(
-                ["/bin/sh", str(script), "42"],
-                env={**os.environ, "PYTHON": str(fake_ok), "OUT": str(out_ok), "RUNS": str(root)},
-                capture_output=True, text=True, check=False,
-            )
-            self.assertEqual(proc_ok.returncode, 0)
-            self.assertIn("trainer ok line", proc_ok.stdout)
-            self.assertIn("trainer ok line", (out_ok / "seed42.log").read_text())
+                    out_ok = root / "out_ok"
+                    proc_ok = subprocess.run(
+                        ["/bin/sh", str(script), "42"],
+                        env={**os.environ, "PYTHON": str(fake_ok), "OUT": str(out_ok), "RUNS": str(root)},
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(proc_ok.returncode, 0)
+                    self.assertIn("trainer ok line", proc_ok.stdout)
+                    self.assertIn("trainer ok line", (out_ok / "seed42.log").read_text())
 
-            out_fail = root / "out_fail"
-            proc_fail = subprocess.run(
-                ["/bin/sh", str(script), "42"],
-                env={**os.environ, "PYTHON": str(fake_fail), "OUT": str(out_fail), "RUNS": str(root)},
-                capture_output=True, text=True, check=False,
-            )
-            self.assertEqual(proc_fail.returncode, 17)
-            self.assertIn("trainer fail line", proc_fail.stdout)
-            self.assertIn("trainer fail line", (out_fail / "seed42.log").read_text())
+                    out_fail = root / "out_fail"
+                    proc_fail = subprocess.run(
+                        ["/bin/sh", str(script), "42"],
+                        env={**os.environ, "PYTHON": str(fake_fail), "OUT": str(out_fail), "RUNS": str(root)},
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(proc_fail.returncode, 17)
+                    self.assertIn("trainer fail line", proc_fail.stdout)
+                    self.assertIn("trainer fail line", (out_fail / "seed42.log").read_text())

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "pandion"
 version = "0.9.0"
 description = "Research simulator for wildfire aerial response with reinforcement-learning and transparent baseline controllers."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "pandion/viewer_assets/vendor/THREE-LICENSE.txt"]
 requires-python = ">=3.12"
 dependencies = []
 

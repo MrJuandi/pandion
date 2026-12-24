@@ -1,0 +1,50 @@
+#!/bin/sh
+# Train one seed of the main configuration (D-107: any-cell actions, thermal image and learned maps
+# instead of the spread formula, water on burning cells, no drop cap).
+#
+# usage: experiments/headline-d107/train.sh SEED
+# environment (defaults in brackets):
+#   PYTHON   [.venv/bin/python]
+#   RUNS     [runs]           holds the family, the imagery and the learned maps listed in SHA256SUMS
+#   OUT      [runs/headline-d107-train]
+#   DEVICE   [auto]           the recorded runs used mps
+#   WORKERS  [9]              rollout workers (seeds 43 and 44 used 5)
+#
+# The recorded networks were trained from commit cad7d58 (code archived with the runs), before the
+# fixes of D-111 and D-116. Training on a GPU is not bit-for-bit deterministic, so a new run reproduces
+# the recipe, not the exact weights. At the end this command also flies the held-out incident of the
+# report, which the recorded runs did not; that does not affect the weights.
+set -eu
+SEED=${1:?usage: train.sh SEED}
+PYTHON=${PYTHON:-.venv/bin/python}
+RUNS=${RUNS:-runs}
+OUT=${OUT:-runs/headline-d107-train}
+DEVICE=${DEVICE:-auto}
+WORKERS=${WORKERS:-9}
+MAPS="$RUNS/geographic-free-water-20261126"
+mkdir -p "$OUT"
+LOG="$OUT/seed$SEED.log"
+FIFO="$OUT/seed$SEED.pipe.$$"
+trap 'rm -f "$FIFO"' EXIT
+rm -f "$FIFO"
+mkfifo "$FIFO"
+tee "$LOG" < "$FIFO" &
+TEE_PID=$!
+set +e
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTORCH_ENABLE_MPS_FALLBACK=1 "$PYTHON" -u -m pandion.geographic_ppo --select --candidates 1 \
+  --scenarios-dir "$RUNS/geographic-multi-ignition-family-d73-20261006" \
+  --imagery-dir "$RUNS/geographic-imagery-s2-d73-px4-20261006" \
+  --device "$DEVICE" --ppo-epochs 4 --minibatches 4 --gae-lambda 0.95 --reward-scaling --target-kl 0.02 \
+  --entropy-coef 0.01 --entropy-coef-final 0.001 --input-mode image --thermal --measured-intensity \
+  --action-mode frontier --fleet-size 2 --skip-forced --drop-bonus 0 --augment --slot-features \
+  --drop-distances 0 --gamma 1.0 --reward-reference heuristic --action-features --action-skip \
+  --learned-speed "$MAPS/learned_spread.npz" --learned-hold "$MAPS/learned_hold.npz" \
+  --learned-burn "$MAPS/learned_arrival.npz" --water-on-burning --drop-cap none \
+  --holdout-activation EMSR837_AOI06 --selection-activations EMSR719 EMSR892 EMSR632 EMSR457 \
+  --updates 250 --episodes-per-update 32 --checkpoint-every 25 --eval-every 25 \
+  --rollout-workers "$WORKERS" --vine-states 4 --vine-actions 4 --seed "$SEED" \
+  --checkpoint "$OUT/seed$SEED.pt" --output "$OUT/seed$SEED.json" > "$FIFO" 2>&1
+STATUS=$?
+set -e
+wait "$TEE_PID" || true
+exit "$STATUS"

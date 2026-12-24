@@ -1,13 +1,32 @@
-# Reproducing the headline result
+# Reproducing the headline results
 
-This page reproduces the README results table: PPO with branched advantages (D-85) and with Monte Carlo/GAE advantages (D-84), three seeds each, two aircraft, scored against the downwind heuristic and the hold-aware rule on the 288 held-out EMSR837 scenarios.
+This page rebuilds the README results: the main configuration (D-107) and, below it, the earlier D-85 table. Both use the same [environment](#environment).
 
-## What is reproducible, and how far
+## Main configuration (D-107)
+
+| Step | Status |
+|---|---|
+| Scoring the networks | **Exact.** On 2026-12-24, with this repository's code, one of the 2,496 stored flights on the 312 unseen scenarios differed, because of a fix made after training (D-116). |
+| Summary (README table) | [`expected-summary.json`](../experiments/headline-d107/expected-summary.json) is the output of that run. |
+| Training new weights | Recipe only: same options as the recorded runs, checked flag by flag, not run again. The recorded networks come from commit `cad7d58` on Apple MPS, and the training code has changed since (D-111, D-116). |
+
+Put the files listed in [`experiments/headline-d107/SHA256SUMS`](../experiments/headline-d107/SHA256SUMS) under one folder (default `runs/`): the scenario family and the imagery described under [Inputs](#inputs), and from `geographic-free-water-20261126/` the weights `v1.pt`, `v2.pt`, `v3.pt` (seeds 42, 43, 44), the report `v1.json` and the three learned maps `learned_*.npz`. Then:
+
+```sh
+RUNS=runs WORKERS=9 experiments/headline-d107/evaluate.sh   # 7 minutes with 9 workers on an M3 Pro, CPU only
+experiments/headline-d107/train.sh 42                       # one seed of the recipe
+```
+
+`evaluate.sh` checks the hashes, flies the networks and the rules, and writes `runs/headline-d107-eval/summary.json`. Policy minus `fair_rule` should be −3.66, [−5.38, −2.21] by mapped area.
+
+## Earlier configuration (D-85)
+
+PPO with branched advantages (D-85) and with Monte Carlo/GAE advantages (D-84), three seeds each, two aircraft, scored against the downwind heuristic and the hold-aware rule on the 288 held-out EMSR837 scenarios.
 
 | Step | Status |
 |---|---|
 | Scoring the published checkpoints | **Exact.** On 2026-11-27, with this repository's code, the D-85 checkpoints gave the same final burned area as the recorded evaluation in all 1,224 policy rows (3 seeds × 408 scenarios), and the references matched row by row. |
-| Three-seed summary (README table) | Exact. `experiments/headline-d85/evaluate.sh` scored all six checkpoints (D-85 and D-84); every mean, interval, per-seed value and paired difference equals the recorded `three-seed.json`. |
+| Three-seed summary | Exact. `experiments/headline-d85/evaluate.sh` scored all six checkpoints (D-85 and D-84); every mean, interval, per-seed value and paired difference equals the recorded `three-seed.json`. |
 | Training new weights | Recipe only. The checkpoints were trained from commit `18362dc` plus the D-85 branching code (later committed), on Apple MPS. The exact scoring match shows that the simulator and the inference path have not changed for this configuration since then. Training on a GPU is not bit-for-bit deterministic, however, and the training code has changed since (D-86 to D-107). A new run therefore reproduces the recipe, not the exact weights, and that has not been checked by retraining. |
 | Building the scenario family and imagery from the raw sources | Documented step by step in [USAGE.md](USAGE.md) (CEMS catalogue, geographic family, environment family, multi-ignition family, Sentinel-2 imagery and its 2 × 2 downsample). Not re-run end to end for this page; the inputs are identified by hash instead. |
 
@@ -24,7 +43,7 @@ python3.12 -m venv .venv
 
 ## Inputs
 
-Put the following under one folder (default `runs/`), at these relative paths. [`experiments/headline-d85/SHA256SUMS`](../experiments/headline-d85/SHA256SUMS) lists the SHA-256 of every file, and `evaluate.sh` checks them before it runs:
+For D-85, put the following under one folder (default `runs/`), at these relative paths. [`experiments/headline-d85/SHA256SUMS`](../experiments/headline-d85/SHA256SUMS) lists the SHA-256 of every file, and `evaluate.sh` checks them before it runs:
 
 - `geographic-multi-ignition-family-d73-20261006/`: the scenario family (manifest hash in `SHA256SUMS`). The loader verifies every scenario against the manifest's scenario hashes.
 - `geographic-imagery-s2-d73-px4-20261006/`: pre-fire Sentinel-2 imagery at 4 px per cell.
@@ -33,7 +52,7 @@ Put the following under one folder (default `runs/`), at these relative paths. [
 
 These files are not in Git (`runs/` is ignored). The project owner will decide how to publish them, for example as a release asset with the data licences reviewed (see [PUBLICATION_CHECKLIST.md](PUBLICATION_CHECKLIST.md)). The scenario family contains modified Copernicus EMS products and the imagery contains modified Copernicus Sentinel data.
 
-## Commands
+## Commands for D-85
 
 Score the six checkpoints and rebuild the table (CPU only):
 

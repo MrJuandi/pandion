@@ -1139,6 +1139,14 @@ Two of the D-116 fixes change what the D-107 networks see: a knocked-down cell n
 
 The one change comes from the brightness rule: flown with that fix alone, the networks give the same result. The tables above keep the stored values. The selection and training scenarios of D-107 and the policies of D-97 to D-104, which also use these target features, were not flown again.
 
+### Packaged evaluation of the main configuration (D-121, 2026-12-24)
+
+`experiments/headline-d107/evaluate.sh` flew the three frozen D-107 networks and the rules again with the current code: 312 unseen scenarios and 120 development scenarios. No training, and the reserved split was not opened.
+
+- **Against the stored flights:** of 2,496 on the unseen scenarios one differs, the one already reported after D-116 (`geographic-dev-emsr837_aoi07-02-mf02`, seed 42: 423 to 420 ha). The 360 network flights on development scenarios are identical.
+- **Two intervals:** resampling the ten mapped areas repeats the published ones. Resampling scenarios narrows the one against the fair rule (−3.66 [−4.46, −2.97]) but takes the one against direct attack alone across zero (−0.33 [−0.66, +0.06]; by area [−0.68, −0.01]). That advantage is therefore not established.
+- **D-85 by mapped area** (nine areas, stored flights): −3.09 [−6.24, −0.80] against the downwind heuristic and −0.03 [−0.32, +0.23] against the hold-aware rule. With nine or ten areas these intervals are approximate too.
+
 ### Runs that no longer exist
 
 Checked on 2026-12-24. The run folders below are cited in this repository but are gone. Their figures stay as recorded when they were measured; they cannot be recomputed from weights or per-scenario records, only by training again.
@@ -1150,4 +1158,4 @@ Checked on 2026-12-24. The run folders below are cited in this repository but ar
 
 **Cause:** the runs in the first row were written inside a secondary worktree, where `runs/` is ignored by Git, and were deleted with that worktree on 2026-11-27 after its branch had been merged. Only some folders had been copied to the main checkout. When the four scripts were lost is not known. The timing runs cited in [TRAINING_PERFORMANCE.md](TRAINING_PERFORMANCE.md) do exist, in the owner's archive of old worktrees.
 
-**What this affects:** the D-104 figures in the README (77.45 / 47.03 ha) and the policy rows of the sections on D-91 to D-104. **What it does not affect:** the D-84 and D-85 checkpoints; the three D-107 networks with their code copy, reports and flights; the learned speed, water and arrival maps; and the results of the rules, all of which remain on disk. The D-104 recipe is preserved: D-107 is the same recipe with the free-water options (`geographic-free-water-20261126/run.sh`), and the action mode is in the current code.
+**What this affects:** the D-104 figures listed in the README as an earlier configuration (77.45 / 47.03 ha) and the policy rows of the sections on D-91 to D-104. **What it does not affect:** the D-84 and D-85 checkpoints; the three D-107 networks with their code copy, reports and flights; the learned speed, water and arrival maps; and the results of the rules, all of which remain on disk. The D-104 recipe is preserved: D-107 is the same recipe with the free-water options (`geographic-free-water-20261126/run.sh`), and the action mode is in the current code.
