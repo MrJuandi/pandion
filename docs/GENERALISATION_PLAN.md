@@ -1,13 +1,15 @@
 # Plan: does D-107 keep its advantage on fires it did not train on?
 
-Written on 2026-12-24, before any training. Decision D-126. **Status: steps 1 to 3 done; the owner approved the five trainings on 2026-12-24. No result yet.**
+Written on 2026-12-24, before any training. Decision D-126. **Status: steps 1 to 3 done; the five trainings, approved by the owner on 2026-12-24, are under way. No result yet.**
+
+**Correction of 2026-12-24, before any result was seen:** this plan called EMSR837 one fire. It is one activation with nine separate burnt areas, and its difficult cases come from four of them. The criterion, the folds and the measure do not change.
 
 ## Question
 
-On difficult fires D-107 beats direct attack by 5.6 ha where it trained and by 0.9 ha on the unseen fires ([analysis](EVALUATION.md#d-107-against-direct-attack-by-difficulty-2026-12-24)). Fire size does not explain it. Two explanations remain:
+On difficult fires D-107 beats direct attack by 5.6 ha where it trained and by 0.9 ha on the unseen activations ([analysis](EVALUATION.md#d-107-against-direct-attack-by-difficulty-2026-12-24)). Fire size does not explain it. Two explanations remain:
 
 - **Memorising:** the network learned part of its own fires and carries less to new ones.
-- **An unusual test fire:** 51 of the 56 difficult unseen cases come from one fire, EMSR837.
+- **Unusual test areas:** 51 of the 56 difficult unseen cases come from one activation, EMSR837, in four separate areas.
 
 The current data cannot separate them, because the trained and the unseen fires are different fires. This plan compares networks **on the same fires**: one that did not train on a fire against four that did.
 
@@ -15,7 +17,7 @@ The current data cannot separate them, because the trained and the unseen fires 
 
 **Difficult** means growth above 50 ha without aircraft. No controller takes part in that definition.
 
-**Fires.** The ten training fires with at least 15 difficult cases, 230 of the 277 in training. They are paired, largest with smallest, so that each fold removes a similar number. The choice uses only that count, never the result of a network.
+**Fires.** The ten training fires with at least 15 difficult cases, 230 of the 277 in training. They are paired, largest with smallest, so that each fold removes a similar number. "Fire" here means one activation; one of the ten, EMSR900, has three separate burnt areas, which are always left out together. The choice uses only that count, never the result of a network.
 
 | Fold | Left out | Difficult cases removed |
 |---|---|---|
@@ -43,13 +45,15 @@ Intervals are 95 %, from 10,000 bootstrap resamples of the ten fires (seed 0).
 
 | Verdict | Condition | What follows |
 |---|---|---|
-| **It generalises** | Share kept of at least 50 %, and the upper limit of "outside" below 0 | EMSR837 is unusual. The next step is a new set of difficult reserved fires, to confirm the advantage over direct attack |
+| **It generalises** | Share kept of at least 50 %, and the upper limit of "outside" below 0 | The difference between training and EMSR837 would have to come from something other than memorising. The next step is a new set of difficult reserved fires, to confirm the advantage over direct attack |
 | **It memorises** | Share kept under 50 %, and the lower limit of "outside minus inside" above 0 | More difficult fires or more variety in training, before changing the architecture |
 | **Not clear** | Anything else | Reported as such. A second seed per fold may be added once, and both results are published |
 
 If "inside" is not below 0, the new networks have not repeated D-107 and there is no verdict: the training is checked first.
 
 Also reported, without changing the verdict: each fire, the cases that grow 10 to 50 ha, the comparison with the fair rule, and the published D-107 networks on the same cases.
+
+Added on 2026-12-24, after an audit and before any result was seen: the same table against direct attack that finishes a started cell first, up to three drops ([D-128](EVALUATION.md#audit-of-the-simulator-and-the-training-d-128-2026-12-24)). It has no weights, so what it gains on a fire cannot be memory. It does not change the verdict.
 
 ## Chance of a clear answer
 

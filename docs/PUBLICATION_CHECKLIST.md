@@ -9,7 +9,7 @@ The owner will decide when to publish the repository after reviewing it. Git his
 - [x] Choose a software license; include the actual `LICENSE` file. (MIT, D-122, 2026-12-24)
 - [ ] Confirm rights for any code or assets reused from the old prototype.
 - [ ] Review each dataset's license and decide whether to publish data, a small permitted sample, or download scripts only.
-- [ ] Add citation metadata with the real human authors and correct affiliations if publication is planned.
+- [x] Add citation metadata with the real human authors. ([CITATION.cff](../CITATION.cff), 2026-12-24; it gives no affiliation)
 
 ## Technical quality
 
