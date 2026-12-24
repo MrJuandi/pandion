@@ -1162,6 +1162,30 @@ The reserved fires EMSR592 (France) and EMSR600 (Italy), 24 scenarios, were flow
 
 These fires are no longer unseen and cannot confirm a later policy. Full tables, reading and files: [RESERVED_TEST.md](RESERVED_TEST.md#result).
 
+### D-107 against direct attack by difficulty (2026-12-24)
+
+`runs/difficulty-d107-20261224` (`analyse.py`, `gap.py`, `power_holdout.py`; outputs `summary.txt`, `gap.txt`, `power_holdout.txt`). Stored flights only: nothing was flown or trained. The bands of growth without aircraft are those fixed on 2026-11-24, before D-107, and use no controller, so they favour neither side.
+
+Policy (mean of three seeds) minus direct attack, in hectares; intervals are 95 % by starting configuration:
+
+| Growth without aircraft | Unseen (312) | Selection (128) | Training (928) |
+|---|---|---|---|
+| Up to 2 ha | +0.01 [0.00, +0.03], n = 101 | 0.00, n = 16 | +0.01 [0.00, +0.02], n = 244 |
+| 2 to 10 ha | −0.01 [−0.13, +0.13], n = 77 | 0.00, n = 27 | −0.06 [−0.13, −0.01], n = 194 |
+| 10 to 50 ha | −0.65 [−1.35, +0.01], n = 78 | −2.71 [−6.15, −0.16], n = 16 | −2.54 [−3.20, −1.90], n = 213 |
+| Over 50 ha | **−0.93 [−2.33, +0.71]**, n = 56 | −4.94 [−8.21, −1.52], n = 69 | **−5.55 [−7.24, −3.83]**, n = 277 |
+| All | −0.33 [−0.67, +0.03] | −3.00 [−4.95, −1.07] | −2.25 [−2.87, −1.65] |
+
+- **More than half of the unseen cases cannot tell the two apart.** In 178 of 312 the fire grows 10 ha or less, and direct attack stops nearly all of them at the start.
+- **On difficult unseen fires there is a small advantage that is not established.** Better in 34 of 56, equal in 3, worse in 19. By mapped area the interval is [−1.37, −0.32], but only five areas have such cases.
+- **The advantage falls from 5.6 to 0.9 ha outside training, and size does not explain it:** training cases weighted to the sizes of the unseen ones still give −5.6 ha, and selection cases −5.0.
+- **The seeds disagree:** in 39 % of the difficult unseen cases they differ by more than 5 ha. One case (`emsr837_aoi07-06-mf01`: 227, 345 and 225 ha against 227) moves the mean from −1.65 to −0.93.
+- **Against the fair rule** the policy is better in every band of growth: −8.63 ha over 50 ha on the unseen fires.
+
+Reading: either the network has memorised part of its fires or EMSR837, which has 51 of the 56 difficult unseen cases, is unusual. Among the training fires with five or more difficult cases the advantage goes from −14 to +1 ha, so a single fire says little. The selection fires, which were not trained on, point to the second explanation, but they chose the weights and are optimistic. [GENERALISATION_PLAN.md](GENERALISATION_PLAN.md) proposes the experiment that separates both (D-126).
+
+Limits: `gap.py` was written after seeing the first table and is exploratory. The training and selection flights were made before the fixes of D-116.
+
 ### Runs that no longer exist
 
 Checked on 2026-12-24. The run folders below are cited in this repository but are gone. Their figures stay as recorded when they were measured; they cannot be recomputed from weights or per-scenario records, only by training again.

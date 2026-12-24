@@ -1,0 +1,83 @@
+# Plan: does D-107 keep its advantage on fires it did not train on?
+
+Written on 2026-12-24, before any training. Decision D-126. **Status: planned, not started. Needs the owner's approval.**
+
+## Question
+
+On difficult fires D-107 beats direct attack by 5.6 ha where it trained and by 0.9 ha on the unseen fires ([analysis](EVALUATION.md#d-107-against-direct-attack-by-difficulty-2026-12-24)). Fire size does not explain it. Two explanations remain:
+
+- **Memorising:** the network learned part of its own fires and carries less to new ones.
+- **An unusual test fire:** 51 of the 56 difficult unseen cases come from one fire, EMSR837.
+
+The current data cannot separate them, because the trained and the unseen fires are different fires. This plan compares networks **on the same fires**: one that did not train on a fire against four that did.
+
+## Design
+
+**Difficult** means growth above 50 ha without aircraft. No controller takes part in that definition.
+
+**Fires.** The ten training fires with at least 15 difficult cases, 230 of the 277 in training. They are paired, largest with smallest, so that each fold removes a similar number. The choice uses only that count, never the result of a network.
+
+| Fold | Left out | Difficult cases removed |
+|---|---|---|
+| 1 | EMSR538, EMSR898 | 49 |
+| 2 | EMSR375, EMSR704 | 46 |
+| 3 | EMSR522, EMSR597 | 47 |
+| 4 | EMSR900, EMSR583 | 44 |
+| 5 | EMSR458, EMSR578 | 44 |
+
+**Networks.** One per fold, seed 42, with the options of `experiments/headline-d107/train.sh`. The same four fires choose the checkpoint (EMSR457, EMSR632, EMSR719, EMSR892). EMSR837 stays out of training as before.
+
+**Learned maps.** The three maps the network reads (speed, water effect, arrival) were fitted on all 928 training scenarios, so they have already seen the fires to be left out. They are fitted again in every fold without its two fires. Otherwise the test would not be clean.
+
+**Flights.** Each network and direct attack fly all the scenarios of the ten fires, with the same code. Every fire is then flown by one network that never saw it and four that trained on it. EMSR837, EMSR590 and the reserved fires are not flown.
+
+## Measure and criterion
+
+On the 230 difficult cases, in hectares, as network minus direct attack (negative is better):
+
+- **Outside:** the network that did not train on the fire.
+- **Inside:** the mean of the four that did.
+- **Share kept:** outside divided by inside.
+
+Intervals are 95 %, from 10,000 bootstrap resamples of the ten fires (seed 0).
+
+| Verdict | Condition | What follows |
+|---|---|---|
+| **It generalises** | Share kept of at least 50 %, and the upper limit of "outside" below 0 | EMSR837 is unusual. The next step is a new set of difficult reserved fires, to confirm the advantage over direct attack |
+| **It memorises** | Share kept under 50 %, and the lower limit of "outside minus inside" above 0 | More difficult fires or more variety in training, before changing the architecture |
+| **Not clear** | Anything else | Reported as such. A second seed per fold may be added once, and both results are published |
+
+If "inside" is not below 0, the new networks have not repeated D-107 and there is no verdict: the training is checked first.
+
+Also reported, without changing the verdict: each fire, the cases that grow 10 to 50 ha, the comparison with the fair rule, and the published D-107 networks on the same cases.
+
+## Chance of a clear answer
+
+Simulated with the three published networks on these ten fires, 1,500 draws per row. Memorising was modelled as losing the same share of the advantage in every case, which is a simplification.
+
+| True share kept | Verdict: generalises | Memorises | Not clear |
+|---|---|---|---|
+| 100 % | **89 %** | 1 % | 10 % |
+| 75 % | 85 % | 6 % | 9 % |
+| 50 % | 47 % | 45 % | 9 % |
+| 25 % | 5 % | **79 %** | 16 % |
+| 17 % (what the unseen fires suggest) | 2 % | **81 %** | 17 % |
+
+Around 50 % the verdict is a coin toss, so the share and its interval matter more than the label.
+
+## Steps
+
+1. **Code.** Add `--exclude-activations` to `pandion.geographic_ppo`: today only one fire can be held out besides the selection ones. Test that no excluded scenario reaches training.
+2. **Maps.** Turn the ad hoc scripts that fitted the three maps into one command that takes the excluded fires. Check first that, with nothing excluded, it gives maps equivalent to the published ones.
+3. **Rehearsal.** A short training of fold 1 (a few updates) to check the splits recorded in the report, the maps and the time.
+4. **Training.** The five folds, one after another. Everything is written in `runs/` of the main checkout, never in a worktree.
+5. **Flights, verdict and documents,** whatever the result.
+
+**Cost.** Seed 42 of D-107 took 2.4 hours for its 250 updates alone on the machine, so five folds are about 12 hours, for one night. Two at a time took 4 hours each and save little. The time to fit the maps again has not been measured; step 3 will tell. Nothing has to be bought or downloaded.
+
+## Limits
+
+- Leaving two fires out also removes about a sixth of the difficult cases, so part of any loss may come from having less data, not from memorising.
+- The published recipe was tuned while looking at these ten fires. This measures what the networks keep, not whether the recipe itself suits them too well.
+- The four fires that choose the checkpoint are the same in every fold.
+- This is a diagnosis on development data. It cannot be published as a test on unseen fires.

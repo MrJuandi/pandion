@@ -63,6 +63,7 @@ The geographic landscape/data contract (incident sources, provenance, axes, crop
 - Done: a fleet of identical aircraft (`--fleet-size`, D-62) with an event-driven decision loop, and a rule that no drop may overlap another aircraft's pending drop, applied to every policy (D-63).
 - Done: uncoordinated and coordinated (D-63) heuristic baselines; one central learned controller decides for whichever aircraft is free. Results from D-61 onwards are two-aircraft results.
 - Done: the reserved test, opened once on 2026-12-24 (D-125, [RESERVED_TEST.md](RESERVED_TEST.md#result)). D-107 beat the rule with the same inputs and matched direct attack on two easy fires.
+- Open: whether the advantage of D-107 over direct attack on difficult fires survives on fires it did not train on ([GENERALISATION_PLAN.md](GENERALISATION_PLAN.md), D-126; planned).
 - Open: a policy or a set of fires that separates the network from direct attack. A new confirmation needs new reserved fires.
 - Open: measure duplicate work, response time, utilization and resource balance per aircraft.
 - Open: evaluate variable starting positions, different loads or speeds, and loss of one aircraft.

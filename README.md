@@ -121,6 +121,7 @@ The project moves from one aircraft to two, and then to heterogeneous resources.
 - [TRAINING_PERFORMANCE.md](docs/TRAINING_PERFORMANCE.md) — measured training costs, acceleration alternatives, and the quality checks needed before adopting them.
 - [EVALUATION.md](docs/EVALUATION.md) — baselines, splits, metrics, statistics, and failure analysis.
 - [RESERVED_TEST.md](docs/RESERVED_TEST.md) — the reserved test: criterion fixed before opening it, and result.
+- [GENERALISATION_PLAN.md](docs/GENERALISATION_PLAN.md) — planned experiment: does the advantage on difficult fires hold on fires left out of training?
 - [ROADMAP.md](docs/ROADMAP.md) — milestones and acceptance criteria.
 - [DECISIONS.md](docs/DECISIONS.md) — settled choices and open decisions.
 - [REFERENCES.md](docs/REFERENCES.md) — related research and official data sources.
