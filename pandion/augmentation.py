@@ -55,6 +55,12 @@ def transform_point(x: float, y: float, t: int, width_m: float, height_m: float)
     return cx + dx, cy + dy
 
 
+def transform_cell(row: int, col: int, t: int, rows: int, cols: int) -> tuple[int, int]:
+    """Row and column where ``transform_grid`` puts the value of a cell."""
+    x, y = transform_point(col, row, t, cols - 1, rows - 1)
+    return int(round(y)), int(round(x))
+
+
 def transform_grid(values: Any, t: int) -> np.ndarray:
     """Transform a [rows][cols] array stored row 0 = south, column 0 = west."""
     array = np.asarray(values)
@@ -123,6 +129,43 @@ def augment_scenario(scenario: dict[str, Any], t: int) -> dict[str, Any]:
     }
     out.pop("scenario_hash", None)
     out["scenario_hash"] = canonical_hash(out)
+    return out
+
+
+def turn_observation(observation: dict[str, Any], t: int) -> dict[str, Any]:
+    """The observation a controller would receive in ``augment_scenario(scenario, t)`` at the same moment."""
+    if t == 0:
+        return observation
+    cells = observation["fire"]["cells"]
+    rows, cols, size = len(cells), len(cells[0]), float(observation["cell_size_m"])
+
+    def point(position: Any) -> Any:
+        return None if position is None else list(transform_point(*position, t, (cols - 1) * size, (rows - 1) * size))
+
+    def aircraft(state: dict[str, Any]) -> dict[str, Any]:
+        return {**state, **{key: point(state[key]) for key in ("position_m", "target_m") if key in state}}
+
+    out = {**observation, "aircraft": aircraft(observation["aircraft"]),
+           "midflame_wind_to_m_s": list(transform_vector(observation["midflame_wind_to_m_s"], t)),
+           "fire": {**observation["fire"], "cells": transform_grid(np.array(cells, dtype=object), t).tolist()}}
+    for key in ("fuel_model", "elevation_m"):
+        out[key] = transform_grid(np.array(observation[key]), t).tolist()
+    weather = observation.get("environment_weather")
+    if weather:
+        out["environment_weather"] = {**weather, "midflame_wind_to_m_s": list(transform_vector(weather["midflame_wind_to_m_s"], t))}
+        station = weather.get("station_weather")
+        if station and station.get("wind_from_deg") is not None:
+            out["environment_weather"]["station_weather"] = {
+                **station, "wind_from_deg": _wind_from_deg(float(station["wind_from_deg"]), t)}
+    if "water_source_m" in observation:
+        out["water_source_m"] = point(observation["water_source_m"])
+    if "water_sources" in observation:
+        out["water_sources"] = [point(position) for position in observation["water_sources"]]
+    for key in ("known_treated_cells", "known_burning_drops"):
+        if key in observation:
+            out[key] = [list(transform_cell(*cell, t, rows, cols)) for cell in observation[key]]
+    if "fleet" in observation:
+        out["fleet"] = [aircraft(state) for state in observation["fleet"]]
     return out
 
 

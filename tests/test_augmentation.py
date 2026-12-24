@@ -8,12 +8,15 @@ from pandion.augmentation import (
     NUM_TRANSFORMS,
     augment_image,
     augment_scenario,
+    transform_cell,
     transform_grid,
     transform_point,
     transform_vector,
+    turn_observation,
 )
 from pandion.geographic_family import build_synthetic_cems_fixture, canonical_hash, generate_geographic_scenario
-from pandion.geographic_integrated import run_geographic_integrated
+from pandion.geographic_integrated import geographic_episode, run_geographic_integrated
+from pandion.policies import choose_order
 
 
 def scenario():
@@ -24,6 +27,21 @@ def scenario():
 
 def arrivals(replay):
     return np.array([[np.nan if v is None else v for v in row] for row in replay["arrival_time_s"]], float)
+
+
+def difference(a, b, where=""):
+    """First place where two observations differ; positions to 0.1 m, brightness to one level."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        if a.keys() != b.keys():
+            return f"{where}: {sorted(a.keys() ^ b.keys())}"
+        return next((found for key in a if (found := difference(a[key], b[key], f"{where}/{key}"))), "")
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        if len(a) != len(b):
+            return f"{where}: {len(a)} and {len(b)} items"
+        return next((found for i, (x, y) in enumerate(zip(a, b)) if (found := difference(x, y, f"{where}/{i}"))), "")
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return "" if abs(a - b) < (1.01 if where.endswith("thermal_byte") else 0.1) else f"{where}: {a} and {b}"
+    return "" if a == b else f"{where}: {a} and {b}"
 
 
 class AugmentationTests(unittest.TestCase):
@@ -57,6 +75,45 @@ class AugmentationTests(unittest.TestCase):
             got = arrivals(replay)
             np.testing.assert_array_equal(np.isnan(got), np.isnan(expected))
             self.assertLess(np.nanmax(np.abs(got - expected)), 0.05)
+
+    def test_turned_observation_is_the_one_of_the_turned_scenario(self):
+        """Along a whole flight of two aircraft that also drop on burning cells."""
+        base = scenario()
+        base["aircraft"]["fleet_size"] = 2
+        base["water_model"] = {"burning_cells": True, "max_stacked_drops": None}
+        base["fire"]["elevation_m"] = [[300.0 + 7.0 * r + 2.0 * c + r * c % 5 for c in range(20)] for r in range(20)]
+        width, height = 1900.0, 1900.0  # between the centres of the first and last cells
+        for t in range(NUM_TRANSFORMS):
+            flight, turned = geographic_episode(base, "test"), geographic_episode(augment_scenario(base, t), "test")
+            seen, expected, decisions = next(flight)[0], next(turned)[0], 0
+            try:
+                while True:
+                    self.assertEqual("", difference(turn_observation(seen, t), expected))
+                    order = choose_order("blind_hold_aware_heuristic", seen)
+                    moved = dict(order)
+                    if order["type"] == "DROP":
+                        moved["target_m"] = [float(round(v)) for v in transform_point(*order["target_m"], t, width, height)]
+                    decisions += 1
+                    try:
+                        seen = flight.send(order)[0]
+                    except StopIteration as end:
+                        area = end.value["affected_area_ha"]
+                        with self.assertRaises(StopIteration) as other:
+                            turned.send(moved)
+                        self.assertEqual(area, other.exception.value["affected_area_ha"])
+                        break
+                    expected = turned.send(moved)[0]
+            finally:
+                flight.close(), turned.close()
+            self.assertGreater(decisions, 5)
+            self.assertTrue(seen["known_burning_drops"] or seen["known_treated_cells"])
+
+    def test_cells_turn_with_the_grid(self):
+        values = np.arange(12).reshape(3, 4)
+        for t in (0, 2, 4, 6):  # the grid is not square
+            for r in range(3):
+                for c in range(4):
+                    self.assertEqual(values[r, c], transform_grid(values, t)[transform_cell(r, c, t, 3, 4)])
 
     def test_augmented_scenario_is_marked_and_identity_is_unchanged(self):
         base = scenario()
