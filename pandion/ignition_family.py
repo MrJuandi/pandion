@@ -28,6 +28,7 @@ from typing import Any
 from .identity import content_hash, without_generation_times
 from .geographic_family import canonical_hash
 from .geographic_ppo import load_geographic_split
+from .policies import _is_burnable_fuel
 
 SCHEMA_VERSION = "nightjar-geographic-ignition-family-0.2"
 SPLITS = ("development", "validation", "reserved")
@@ -45,7 +46,7 @@ def ignition_candidates(fire: dict[str, Any], margin: int = EDGE_MARGIN_CELLS) -
         (r, c)
         for r in range(margin, rows - margin)
         for c in range(margin, cols - margin)
-        if burned[r][c] and all(int(fuel[r + dr][c + dc]) > 0 for dr in (-1, 0, 1) for dc in (-1, 0, 1))
+        if burned[r][c] and all(_is_burnable_fuel(fuel[r + dr][c + dc]) for dr in (-1, 0, 1) for dc in (-1, 0, 1))
     ]
 
 
@@ -56,7 +57,7 @@ def ignite(parent: dict[str, Any], index: int, centre: tuple[int, int], radius: 
     fuel = fire["fuel_grid"]
     r0, c0 = centre
     fire["burn_mask"] = [
-        [abs(r - r0) <= radius and abs(c - c0) <= radius and int(fuel[r][c]) > 0 for c in range(len(fuel[0]))]
+        [abs(r - r0) <= radius and abs(c - c0) <= radius and _is_burnable_fuel(fuel[r][c]) for c in range(len(fuel[0]))]
         for r in range(len(fuel))
     ]
     child["scenario_id"] = f"{parent['scenario_id']}-ig{index:02d}"

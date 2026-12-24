@@ -36,6 +36,7 @@ from .identity import content_hash, without_generation_times
 from .geographic_family import canonical_hash
 from .geographic_ppo import load_geographic_split
 from .ignition_family import IGNITION_SEED_BAND_SIZE, SPLITS, ignition_candidates
+from .policies import _is_burnable_fuel
 
 SCHEMA_VERSION = "nightjar-geographic-multi-ignition-family-0.2"
 FOCI_RANGE = (2, 4)
@@ -97,10 +98,11 @@ def derive_scenario(parent: dict[str, Any], index: int, *, seed: int = 0, min_ca
     rows, cols = len(fuel), len(fuel[0])
     foci = sample_foci(candidates, rng.randint(*FOCI_RANGE), rng)
     if len(foci) < FOCI_RANGE[0]:
-        raise ValueError(f"{parent['scenario_id']}: cannot place {FOCI_RANGE[0]} separated foci")
+        raise ValueError(f"{parent['scenario_id']}: cannot place {FOCI_RANGE[0]} foci at least {MIN_SEPARATION_CELLS} cells apart "
+                         f"({len(candidates)} candidate cells in the mapped burned area)")
     radii = [rng.choice(FOCUS_RADII_CELLS) for _ in foci]
     fire["burn_mask"] = [
-        [int(fuel[r][c]) > 0 and any(abs(r - r0) <= k and abs(c - c0) <= k for (r0, c0), k in zip(foci, radii))
+        [_is_burnable_fuel(fuel[r][c]) and any(abs(r - r0) <= k and abs(c - c0) <= k for (r0, c0), k in zip(foci, radii))
          for c in range(cols)]
         for r in range(rows)
     ]

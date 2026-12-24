@@ -80,6 +80,14 @@ class IgnitionFamilyTests(unittest.TestCase):
         self.assertFalse(child["fire"]["burn_mask"][20][21])
         self.assertEqual(sum(map(sum, child["fire"]["burn_mask"])), 8)
 
+    def test_land_that_does_not_burn_has_positive_codes_too(self):
+        fire = self.parent["fire"]
+        before = ignition_candidates(fire)
+        for code in (91, 92, 93, 98, 99):  # urban, snow, farmland, water and bare ground
+            fire["fuel_grid"][20][21] = code
+            self.assertEqual([cell for cell in before if max(abs(cell[0] - 20), abs(cell[1] - 21)) > 1], ignition_candidates(fire))
+            self.assertFalse(ignite(self.parent, 0, (20, 20), 1)["fire"]["burn_mask"][20][21])
+
     def test_derivation_is_deterministic_and_distinct(self):
         first = derive_split([self.parent], 4)
         second = derive_split([self.parent], 4)
