@@ -1147,6 +1147,10 @@ The one change comes from the brightness rule: flown with that fix alone, the ne
 - **Two intervals:** resampling the ten mapped areas repeats the published ones. Resampling scenarios narrows the one against the fair rule (−3.66 [−4.46, −2.97]) but takes the one against direct attack alone across zero (−0.33 [−0.66, +0.06]; by area [−0.68, −0.01]). That advantage is therefore not established.
 - **D-85 by mapped area** (nine areas, stored flights): −3.09 [−6.24, −0.80] against the downwind heuristic and −0.03 [−0.32, +0.23] against the hold-aware rule. With nine or ten areas these intervals are approximate too.
 
+### Reserved test (D-124)
+
+The reserved fires EMSR592 and EMSR600 have not been flown. What will be flown, the success criterion and the sentences each result allows are fixed in [RESERVED_TEST.md](RESERVED_TEST.md).
+
 ### Runs that no longer exist
 
 Checked on 2026-12-24. The run folders below are cited in this repository but are gone. Their figures stay as recorded when they were measured; they cannot be recomputed from weights or per-scenario records, only by training again.
