@@ -166,6 +166,11 @@ def geographic_episode(
     record_held_burning_drops = water_model.get("record_held_burning_drops", False)
     if not isinstance(record_held_burning_drops, bool):
         raise ValueError("water_model.record_held_burning_drops must be a boolean")
+    drop_failure = water_model.get("drop_failure")
+    if drop_failure is not None:
+        rate = drop_failure.get("rate") if isinstance(drop_failure, dict) else None
+        if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 1 or type(drop_failure.get("seed")) is not int:
+            raise ValueError("water_model.drop_failure needs a rate between 0 and 1 and an integer seed")
 
     # Extract grid and fire parameters
     grid_meta = scenario["grid"]
@@ -505,6 +510,14 @@ def geographic_episode(
     drops_log: list[dict[str, Any]] = []
     known_burning_drops: list[list[int]] = []
 
+    def drop_fails(aircraft_index: int) -> bool:
+        """Whether this drop misses. The n-th drop of an aircraft has the same luck under every controller and every rate."""
+        if drop_failure is None:
+            return False
+        number = sum(drop["aircraft_index"] == aircraft_index for drop in drops_log)
+        luck = Random(f"{scenario.get('scenario_id')}:{drop_failure['seed']}:{aircraft_index}:{number}").random()
+        return luck < drop_failure["rate"]
+
     def apply_water_drop(drop_time: float, target_x_m: float, target_y_m: float, aircraft_index: int) -> list[list[int]]:
         """Add one CL-415 drop to the target cell (D-74, D-76); it may stack on earlier drops."""
         target_c = int(round(target_x_m / cell_size))
@@ -512,7 +525,8 @@ def geographic_episode(
         treated = []
         burning_drop = False
         r, c = target_r, target_c
-        if is_burnable(r, c):
+        failed = drop_fails(aircraft_index)
+        if is_burnable(r, c) and not failed:
             reached_at = arrival[r][c]
             if reached_at is None:
                 times = drop_times.setdefault((r, c), [])
@@ -538,6 +552,8 @@ def geographic_episode(
         })
         if water_on_burning:
             drops_log[-1]["burning_drop"] = burning_drop
+        if failed:
+            drops_log[-1]["failed"] = True
         return treated
 
     # Observation schedule
