@@ -8,9 +8,9 @@
 
 ![The same fire under the learned policy, a downwind rule and no aircraft](docs/assets/three-controllers.gif)
 
-*One illustrative held-out episode (Plasencia, Spain; two aircraft, one hour). It is not the average result: see [Results](#results). Contains modified Copernicus Sentinel data 2025 and Copernicus EMS products. Wind and ignitions are synthetic.*
+*One illustrative held-out episode (Plasencia, Spain; two aircraft, one hour). The learned policy shown is the earlier D-85 one, not the main configuration, and this is not the average result: see [Results](#results). Contains modified Copernicus Sentinel data 2025 and Copernicus EMS products. Wind and ignitions are synthetic.*
 
-**Status:** early research prototype. Physical validation is open, the water-effect rule is provisional, and this is not an operational decision tool.
+**Status:** early research prototype. Physical validation is out of scope (D-109), the water-effect rule is provisional, and this is not an operational decision tool.
 
 ## Research question
 
@@ -18,18 +18,26 @@ Can a learned policy choose where and when to deploy firefighting resources more
 
 ## Results
 
-Final burned area on 288 scenarios (nine mapped areas) from one held-out CEMS activation (EMSR837), two aircraft, three training seeds. The policies trained on 928 scenarios from 24 other Spanish fires and chose their weights on 128 scenarios from 4 more. Paired difference, policy − reference, in hectares with 95 % bootstrap intervals over those 288 scenarios (they all come from one activation, so the intervals do not cover variation between fires); lower is better.
+**Main configuration (D-107).** Final burned area on 312 scenarios from two fires the policy never saw (CEMS activations EMSR837, nine mapped areas, and EMSR590), two aircraft, mean of three training seeds. The networks trained on 928 scenarios from 24 other Spanish fires and chose their weights on 128 scenarios from 4 more. They see a thermal image, terrain, fuel and weather, plus maps of fire speed, water effect and arrival learned from watching simulated fires; the spread formula is never an input. Paired difference, policy − rule, in hectares; lower is better.
 
-| Policy | − downwind heuristic | − hold-aware rule |
-|---|---|---|
-| PPO with branched advantages | **−3.09** [−4.52, −1.88] | −0.03 [−0.44, +0.35] |
-| PPO with Monte Carlo/GAE advantages | −1.03 [−1.62, −0.53] | +2.02 [+1.04, +3.28] |
+| Rule | Rule burns | Policy (35.02 ha) − rule | 95 % by mapped area | 95 % by scenario |
+|---|---|---|---|---|
+| Fair rule: same inputs, any target | 38.68 | **−3.66** | [−5.38, −2.21] | [−4.46, −2.97] |
+| Fair rule, burning cells only (direct attack) | 35.35 | −0.33 | [−0.68, −0.01] | [−0.66, +0.06] |
+| Hold-aware rule, burning cells only (knows the water limits) | 35.51 | −0.49 | [−0.78, −0.23] | [−0.88, −0.07] |
+| Downwind heuristic | 39.70 | −4.68 | [−7.09, −2.57] | [−5.74, −3.72] |
+| No aircraft | 46.13 | −11.11 | [−17.23, −5.87] | [−13.43, −9.13] |
 
-The learned policy beats the downwind heuristic and **ties, but does not beat,** the hold-aware rule. Branching the advantage estimates accounts for about 2 ha of the gain. Limits: one held-out activation, three seeds, simulator only. The full record, including negative results, is in [EVALUATION.md](docs/EVALUATION.md).
+The policy clearly beats the fair rule. Against **direct attack alone, the simplest strong rule, it is only about as good**: a third of a hectare better on average, tied in 189 of 312 scenarios, with an interval that includes zero when scenarios are resampled. In this configuration water may fall on burning cells, with no cap on drops per cell, and a cell that is put out never rekindles, which **favours direct attack**. Limits: two unseen activations, one of them used in earlier comparisons of this project; three seeds; simulator only. [REPRODUCING.md](docs/REPRODUCING.md) rebuilds this table.
 
-That policy reads the fire spread formula. Without it (thermal image only, learned fire speed, water effect and arrival map, D-91–D-102), and allowed to drop on any cell of the front (D-104), a policy beats a rule that sees the same inputs: 77.45 against 79.52 ha on the 128 selection scenarios (−2.06 [−3.93, −0.70]) and 47.03 against 49.01 on the 928 training scenarios (−1.98 [−2.81, −1.16]). One seed; the held-out activations have not been flown for it, and its weights and flight records were lost, so these figures [cannot be recomputed](docs/EVALUATION.md#runs-that-no-longer-exist).
+### Earlier configurations
 
-With an opt-in water model in which drops may also fall on burning cells and there is no cap on drops per cell (D-105, D-107; no rekindling, so direct attack is optimistic), the same recipe trained with full freedom over targets burns 70.90 / 43.19 ha (mean of three seeds) on the selection / training scenarios, against 79.92 / 48.84 for the fair rule and 73.90 / 45.44 for the same rule restricted to burning cells. The training-set win holds against every rule; on selection the interval against the burning-only rule reaches zero. On the 312 unseen scenarios (EMSR837, EMSR590) it burns 35.02 ha against 38.68 for the fair rule (−3.66 [−5.38, −2.21]) and 35.35 for the burning-only rule (−0.32 [−0.67, −0.01]): clearly better than the fair rule, about as good as direct attack alone.
+Water only ahead of the fire, at most three drops per cell. These numbers are not comparable with the table above.
+
+- **With the spread formula as an input (D-85),** on the 288 scenarios of EMSR837, three seeds: −3.09 ha against the downwind heuristic (95 % by scenario [−4.52, −1.88], by mapped area [−6.24, −0.80]) and a tie with the hold-aware rule (−0.03 [−0.44, +0.35]). Without branched advantages (D-84): −1.03 [−1.62, −0.53] and +2.02 [+1.04, +3.28].
+- **Without the formula, any cell of the front (D-104),** one seed, development scenarios only: 77.45 against 79.52 ha for the fair rule on selection (−2.06 [−3.93, −0.70]) and 47.03 against 49.01 on training (−1.98 [−2.81, −1.16]). Its weights and flight records were lost, so these figures [cannot be recomputed](docs/EVALUATION.md#runs-that-no-longer-exist).
+
+The full record, including negative results and the D-107 figures on development scenarios, is in [EVALUATION.md](docs/EVALUATION.md).
 
 ## What is built
 
@@ -89,7 +97,7 @@ The project moves from one aircraft to two, and then to heterogeneous resources.
 ## Documentation
 
 - [USAGE.md](docs/USAGE.md) — full command reference: scenario families, training, evaluation, 3D workspace and interface notes.
-- [REPRODUCING.md](docs/REPRODUCING.md) — pinned environment, input hashes and the commands that rebuild the results table from the published checkpoints.
+- [REPRODUCING.md](docs/REPRODUCING.md) — pinned environment, input hashes and the commands that rebuild the results tables from the stored weights.
 - [RESEARCH_WORKFLOWS.md](docs/RESEARCH_WORKFLOWS.md) — reproducible scenario seeds, current checkpoint inference, multi-aircraft replay, searchable artifact catalog and incident-group report audits.
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md) — state, observation, actions, reward, policy, and growth to multiple resources.
 - [PHYSICAL_MODEL_V0.md](docs/PHYSICAL_MODEL_V0.md) — sourced surface-fire and CL-415 references, implemented FM1 subset, and remaining validation limits.
@@ -113,4 +121,9 @@ Pandion is a research environment. Scenarios use a mixture of observed and model
 
 ## License and citation
 
-The project license, data redistribution rules, and citation metadata will be chosen by the project owner before public release. Until then, no license is asserted for this new project or for materials in the earlier FireLab-RL prototype.
+The code and documentation are released under the [MIT license](LICENSE), © 2026 Juan Diego Díaz. It does not cover third-party material, which keeps its own terms:
+
+- **Three.js** in `pandion/viewer_assets/vendor/`: MIT, [its own notice](pandion/viewer_assets/vendor/THREE-LICENSE.txt).
+- **Maps, imagery and terrain** in `docs/assets/`, `site/` and any data you download: PNOA and MDT, CC BY 4.0 scne.es © IGN España; modified Copernicus Sentinel data and Copernicus EMS products, under the Copernicus terms; CORINE Land Cover 2018.
+
+Trained weights and scenario data are not published yet. Citation metadata has not been set.

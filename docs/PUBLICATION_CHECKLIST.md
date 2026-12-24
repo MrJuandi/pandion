@@ -1,12 +1,12 @@
 # Checklist before publishing the GitHub repository
 
-The owner will decide when to publish the repository after reviewing it. Git history exists locally and an `origin` remote is configured; the repository's public visibility has not been verified here.
+The owner will decide when to publish the repository after reviewing it. Git history exists locally and an `origin` remote is configured; the repository is public on GitHub (checked 2026-12-24).
 
 ## Ownership and rights
 
 - [x] Confirm project name: Pandion.
 - [ ] Confirm owner identity.
-- [ ] Choose a software license; include the actual `LICENSE` file.
+- [x] Choose a software license; include the actual `LICENSE` file. (MIT, D-122, 2026-12-24)
 - [ ] Confirm rights for any code or assets reused from the old prototype.
 - [ ] Review each dataset's license and decide whether to publish data, a small permitted sample, or download scripts only.
 - [ ] Add citation metadata with the real human authors and correct affiliations if publication is planned.
@@ -15,7 +15,7 @@ The owner will decide when to publish the repository after reviewing it. Git his
 
 - [x] README commands match working code as of 2026-09-27; commands were executed locally. New commands require a fresh check.
 - [x] CI runs the standard-library unit suite on push and pull request. External-data tests skip when their raw source is absent.
-- [x] Configuration, seeds, source versions, and expected outputs are documented for the headline result ([REPRODUCING.md](REPRODUCING.md), 2026-11-27). Publishing its checkpoints and data is still open.
+- [x] Configuration, seeds, source versions, and expected outputs are documented for the headline result ([REPRODUCING.md](REPRODUCING.md), D-107 since 2026-12-24). Publishing its checkpoints and data is still open.
 - [ ] No large generated checkpoints, private data, credentials, caches, or local paths are committed.
 - [ ] Claims in README match reproducible experiment artifacts.
 - [ ] Public issue and contribution templates are added only if maintainers intend to use them.

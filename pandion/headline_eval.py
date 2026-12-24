@@ -27,6 +27,15 @@ def bootstrap_ci(diff: np.ndarray) -> list[float]:
     return [round(float(value), 2) for value in np.percentile(means, [2.5, 97.5])]
 
 
+def block_bootstrap_ci(diff: np.ndarray, blocks: list[str]) -> list[float]:
+    """Seeded percentile interval for the mean difference, resampling whole blocks (mapped areas)."""
+    groups = np.array(blocks)
+    sums = np.array([[diff[groups == key].sum(), (groups == key).sum()] for key in sorted(set(blocks))])
+    pick = np.random.default_rng(0).integers(0, len(sums), (4000, len(sums)))
+    means = sums[pick, 0].sum(axis=1) / sums[pick, 1].sum(axis=1)
+    return [round(float(value), 2) for value in np.percentile(means, [2.5, 97.5])]
+
+
 def _rounded_mean(values: np.ndarray) -> float:
     return round(float(values.mean()), 2)
 
@@ -50,7 +59,7 @@ def _evaluate_row(item: tuple) -> dict:
     from .geographic_ppo import build_policy_model, rollout_geographic
 
     torch.set_num_threads(1)
-    report, imagery_dir, checkpoints, scenario = item
+    report, imagery_dir, checkpoints, scenario, *rest = item
     config = inference_config(report)
     shared = {
         "input_mode": config["input_mode"],
@@ -65,6 +74,9 @@ def _evaluate_row(item: tuple) -> dict:
     row = {key: scenario[key] for key in ("scenario_id", "activation_id")}
     for name in BASELINES:
         row[name] = run_geographic_integrated(scenario, name, _record_observations=False)["affected_area_ha"]
+    for name, (policy, candidates) in (rest[0] if rest else {}).items():
+        flown = {**scenario, "water_model": {**scenario.get("water_model", {}), "candidates": candidates}} if candidates else scenario
+        row[name] = run_geographic_integrated(flown, policy, _record_observations=False)["affected_area_ha"]
     for label, path in checkpoints.items():
         if path not in _MODELS:
             model = build_policy_model(
@@ -93,13 +105,27 @@ def _evaluate(args: argparse.Namespace) -> None:
 
     checkpoints = {label: Path(path) for label, path in args.checkpoint.items()}
     report = json.loads(args.report.read_text(encoding="utf-8"))
+    learned_dir = getattr(args, "learned_dir", None)
+    if learned_dir:
+        report.update({key: str(learned_dir / Path(report[key]).name)
+                       for key in ("learned_speed", "learned_hold", "learned_burn") if report.get(key)})
     config = inference_config(report)
-    development = with_water_model(
-        with_fleet(load_geographic_split("development", args.scenarios_dir, synthetic=args.synthetic),
-                   config["fleet_size"]),
-        config.get("water_model", {}),
-    )
-    train, held = partition_holdout(development, report["holdout_activation"])
+    references = getattr(args, "reference", None) or {}
+    if any(candidates for _, candidates in references.values()) and not config.get("water_model", {}).get("burning_cells"):
+        raise ValueError("burning_only references need a report with water on burning cells")
+
+    def load(split: str) -> list[dict]:
+        scenarios = load_geographic_split(split, args.scenarios_dir, synthetic=args.synthetic)
+        return with_water_model(with_fleet(scenarios, config["fleet_size"]), config.get("water_model", {}))
+
+    train, held = partition_holdout(load("development"), report["holdout_activation"])
+    validation = getattr(args, "validation_activation", None) or []
+    if validation:
+        extra = [scenario for scenario in load("validation") if scenario["activation_id"] in validation]
+        missing = set(validation) - {scenario["activation_id"] for scenario in extra}
+        if missing:
+            raise ValueError("activations absent from the validation split: " + ", ".join(sorted(missing)))
+        held = held + extra
     random.Random(args.sample_seed).shuffle(train)
     sets = {"holdout": held, "development_sample": train[:args.sample]}
     result = {
@@ -109,18 +135,24 @@ def _evaluate(args: argparse.Namespace) -> None:
         "sample": args.sample,
         "sample_seed": args.sample_seed,
         "synthetic": args.synthetic,
+        **({"references": {name: {"policy": policy, "candidates": candidates or "all"}
+                           for name, (policy, candidates) in references.items()}} if references else {}),
+        **({"validation_activations": sorted(validation)} if validation else {}),
+        **({"learned_files": {key: _file_info(Path(config[key])) for key in ("learned_speed", "learned_hold", "learned_burn")
+                              if config.get(key)}} if learned_dir else {}),
     }
+    compared = (*REFERENCES, *references)
     with get_context("spawn").Pool(args.workers) as pool:
         for name, scenarios in sets.items():
             rows = pool.map(
-                _evaluate_row, [(report, args.imagery_dir, checkpoints, scenario) for scenario in scenarios], chunksize=2,
+                _evaluate_row, [(report, args.imagery_dir, checkpoints, scenario, references) for scenario in scenarios], chunksize=2,
             )
-            columns = {key: np.array([row[key] for row in rows]) for key in (*BASELINES, *checkpoints)}
-            summary = {"n": len(rows), **{ref: _rounded_mean(columns[ref]) for ref in BASELINES}}
+            columns = {key: np.array([row[key] for row in rows]) for key in (*BASELINES, *references, *checkpoints)}
+            summary = {"n": len(rows), **{ref: _rounded_mean(columns[ref]) for ref in (*BASELINES, *references)}}
             for label in checkpoints:
                 policy = columns[label]
                 entry = {"policy": _rounded_mean(policy)}
-                for ref in REFERENCES:
+                for ref in compared:
                     diff = policy - columns[ref]
                     entry[f"minus_{ref}"] = _rounded_mean(diff)
                     entry[f"ci95_{ref}"] = bootstrap_ci(diff)
@@ -154,6 +186,7 @@ def _merge_rows(evaluations: list[tuple[Path, dict]], split: str) -> list[dict]:
 
 def _summarize(args: argparse.Namespace) -> None:
     policies = {name: labels.split(",") for name, labels in args.policy.items()}
+    compared = tuple(getattr(args, "reference", None) or REFERENCES)
     for name, labels in policies.items():
         if any(not label or label in (*BASELINES, "scenario_id", "activation_id") for label in labels):
             raise ValueError(f"{name}: supply checkpoint labels as a comma-separated list")
@@ -175,16 +208,25 @@ def _summarize(args: argparse.Namespace) -> None:
         for label in sorted(labels):
             if any(label not in row for row in rows):
                 raise ValueError(f"missing checkpoint label {label!r} in {split}")
-        columns = {key: np.array([row[key] for row in rows]) for key in (*REFERENCES, *labels)}
+        absent = [ref for ref in compared if any(ref not in row for row in rows)]
+        if absent:
+            raise ValueError(f"missing references {absent} in {split}")
+        columns = {key: np.array([row[key] for row in rows]) for key in (*compared, *labels)}
         summary = {"n": len(rows)}
+        if args.blocks:
+            blocks = [row["activation_id"] for row in rows]
+            summary["blocks"] = len(set(blocks))
+            summary["references"] = {ref: _rounded_mean(columns[ref]) for ref in compared}
         for name, seeds in policies.items():
             policy = np.mean([columns[label] for label in seeds], axis=0)
             entry = {"policy": _rounded_mean(policy)}
-            for ref in REFERENCES:
+            for ref in compared:
                 reference = columns[ref]
                 diff = policy - reference
                 entry[f"minus_{ref}"] = _rounded_mean(diff)
                 entry[f"ci95_{ref}"] = bootstrap_ci(diff)
+                if args.blocks:
+                    entry[f"ci95_blocks_{ref}"] = block_bootstrap_ci(diff, blocks)
                 entry[f"per_seed_minus_{ref}"] = {label: _rounded_mean(columns[label] - reference) for label in seeds}
                 entry[f"bew_{ref}"] = _better_equal_worse(diff)
             summary[name] = entry
@@ -214,6 +256,18 @@ def _named_values(values: list[str], reserved: tuple[str, ...]) -> dict[str, str
     return parsed
 
 
+def _named_references(values: list[str]) -> dict[str, tuple[str, str | None]]:
+    from .geographic_integrated import POLICIES
+
+    parsed = {}
+    for name, item in _named_values(values, (*BASELINES, "n", "scenario_id", "activation_id")).items():
+        policy, _, candidates = item.partition(":")
+        if policy not in POLICIES or candidates not in ("", "burning_only"):
+            raise ValueError(f"unknown reference {item!r}: expected POLICY or POLICY:burning_only")
+        parsed[name] = (policy, candidates or None)
+    return parsed
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -222,6 +276,12 @@ def main(argv: list[str] | None = None) -> None:
     evaluate.add_argument("--scenarios-dir", type=Path, required=True)
     evaluate.add_argument("--imagery-dir", type=Path, required=True)
     evaluate.add_argument("--checkpoint", action="append", required=True, metavar="LABEL=PATH")
+    evaluate.add_argument("--reference", action="append", default=[], metavar="NAME=POLICY[:burning_only]",
+                          help="Fly one more rule; burning_only restricts its drops to burning cells")
+    evaluate.add_argument("--validation-activation", nargs="+", metavar="ACTIVATION",
+                          help="Add these validation incidents to the held-out set")
+    evaluate.add_argument("--learned-dir", type=Path,
+                          help="Folder with the learned files named in the report (default: the paths it records)")
     evaluate.add_argument("--workers", type=int, default=1)
     evaluate.add_argument("--sample", type=int, default=120)
     evaluate.add_argument("--sample-seed", type=int, default=0)
@@ -231,6 +291,9 @@ def main(argv: list[str] | None = None) -> None:
     summarize.add_argument("--evaluation", action="append", type=Path, required=True)
     summarize.add_argument("--policy", action="append", required=True, metavar="NAME=L1,L2,L3")
     summarize.add_argument("--pair", nargs=2, metavar=("NAME_A", "NAME_B"), help="Pair seeds in the supplied label order")
+    summarize.add_argument("--reference", action="append", metavar="NAME",
+                           help="Compare with these evaluated rules (default: heuristic and hold_aware_heuristic)")
+    summarize.add_argument("--blocks", action="store_true", help="Add intervals that resample whole mapped areas")
     summarize.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.command == "evaluate":
@@ -238,6 +301,9 @@ def main(argv: list[str] | None = None) -> None:
             evaluate.error("--workers and --sample must be positive")
         try:
             args.checkpoint = _named_values(args.checkpoint, (*BASELINES, "n", "scenario_id", "activation_id"))
+            args.reference = _named_references(args.reference)
+            if set(args.reference) & set(args.checkpoint):
+                raise ValueError("a reference and a checkpoint share a label")
         except ValueError as exc:
             evaluate.error(str(exc))
         _evaluate(args)

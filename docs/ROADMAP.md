@@ -2,12 +2,12 @@
 
 No dates or performance targets are promised. A stage advances when its evidence gate passes.
 
-## Current status (2026-11-27)
+## Current status (2026-12-24)
 
 - **Scope:** decision research inside a conventional surface-fire simulator (D-109). Independent physical validation (O-18) and rekindling after direct attack (O-20, D-108) are out of scope and kept as future work.
 - **Stage 0:** the data, geodesy, provenance and reproducibility contract is closed for the geographic families. The physical-evidence part of the gate is not pursued under D-109.
 - **Stage 1:** closed for the provisional synthetic simulator (2026-09-29). Superseded in practice by the geographic two-aircraft work below.
-- **Stage 2:** two identical aircraft fly every reported geographic experiment since D-61–D-63. The learned policy beats the downwind heuristic on a held-out activation and ties the hold-aware rule (README, [EVALUATION.md](EVALUATION.md)). The open items are listed under Stage 2.
+- **Stage 2:** two identical aircraft fly every reported geographic experiment since D-61–D-63. The main configuration is D-107 (D-121): on two unseen activations it beats the rule that sees the same inputs and is about as good as direct attack alone (README, [EVALUATION.md](EVALUATION.md)). The open items are listed under Stage 2.
 - **Stage 3:** not started.
 
 The stage sections below are kept as a chronological record; their entries describe what was done when, not the current state.
