@@ -1,5 +1,7 @@
 """Checks for the generalisation experiment of docs/GENERALISATION_PLAN.md: folds, leaks and verdict. No training."""
+from hashlib import sha256
 import importlib.util
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -66,20 +68,57 @@ class VerdictTests(unittest.TestCase):
             G.score([row for row in rows() if row["fire"] != "EMSR583"])
         with self.assertRaisesRegex(ValueError, "repeated"):
             G.score(rows() + rows()[:1])
+        swapped = rows()
+        next(row for row in swapped if row["fire"] == "EMSR538" and row["growth_ha"] > 50)["growth_ha"] = 30.0
+        next(row for row in swapped if row["fire"] == "EMSR375" and row["growth_ha"] < 50)["growth_ha"] = 80.0
+        with self.assertRaisesRegex(ValueError, "per fold differ"):
+            G.score(swapped)
+
+
+def fold_files(fold, trained=None, chosen=G.SELECTION):
+    """Report and map record of a sound fold."""
+    trained = trained or [fire for fire in CASES if fire not in G.FOLDS[fold]] + [f"EMSR{i}" for i in range(100, 114)]
+    split = lambda fires: [{"activation_id": f"{fire}_AOI01"} for fire in fires]
+    return ({"seed": 42, "updates": 250, "dataset": {"splits": {"development": split(trained), "selection": split(sorted(chosen))}}},
+            {"excluded": list(G.FOLDS[fold]), "training_fires": trained})
 
 
 class LeakTests(unittest.TestCase):
     def test_left_out_fires_must_be_absent_from_training_and_maps(self):
-        others = [f"EMSR{i}" for i in range(100, 114)]
-        trained = [fire for fire in CASES if fire not in G.FOLDS[2]] + others
-        report = lambda fires: {"dataset": {"splits": {"development": [{"activation_id": f"{fire}_AOI01"} for fire in fires]}}}
-        maps = {"excluded": list(G.FOLDS[2]), "training_fires": trained}
-        G.check_fold(2, report(trained), maps)
+        report, maps = fold_files(2)
+        G.check_fold(2, report, maps)
         for wrong in ("EMSR375", "EMSR837", "EMSR719"):
             with self.assertRaisesRegex(ValueError, wrong):
-                G.check_fold(2, report([*trained[1:], wrong]), maps)
+                G.check_fold(2, fold_files(2, [*maps["training_fires"][1:], wrong])[0], maps)
         with self.assertRaisesRegex(ValueError, "maps were fitted"):
-            G.check_fold(2, report(trained), {**maps, "excluded": ["EMSR375"]})
+            G.check_fold(2, report, {**maps, "excluded": ["EMSR375"]})
+        with self.assertRaisesRegex(ValueError, "chosen on"):
+            G.check_fold(2, fold_files(2, chosen={"EMSR457", "EMSR632", "EMSR719", "EMSR375"})[0], maps)
+
+    def test_report_weights_and_maps_must_belong_together(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "fold2").mkdir()
+            (out / "maps-fold2").mkdir()
+            digest = lambda path: sha256(path.read_bytes()).hexdigest()
+            report, maps = fold_files(2)
+            weights = out / "fold2/seed42.pt"
+            weights.write_bytes(b"weights")
+            for name in G.MAP_KEYS.values():
+                (out / "maps-fold2" / name).write_bytes(name.encode())
+            maps["sha256"] = {name: digest(out / "maps-fold2" / name) for name in G.MAP_KEYS.values()}
+            report["artifact"] = {"checkpoint_sha256": digest(weights), "auxiliary_sha256": {k: maps["sha256"][v] for k, v in G.MAP_KEYS.items()}}
+            (out / "fold2/seed42.json").write_text(json.dumps(report))
+            (out / "maps-fold2/maps.json").write_text(json.dumps(maps))
+            G.check_files(2, out)
+            with self.assertRaisesRegex(ValueError, "250 updates"):
+                G.check_files(2, out, updates=3)
+            for path, message in ((weights, "weights are not"), (out / "maps-fold2/learned_hold.npz", "learned_hold.npz is not")):
+                good = path.read_bytes()
+                path.write_bytes(b"another fold")
+                with self.assertRaisesRegex(ValueError, message):
+                    G.check_files(2, out)
+                path.write_bytes(good)
 
     def test_train_script_leaves_out_the_fold_and_keeps_the_recipe(self):
         def options(script, *arguments, **environment):

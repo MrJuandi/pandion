@@ -490,7 +490,10 @@ def compare(data: Path, folders: list[Path]) -> dict:
                            for i in range(0, len(grids), 64)]).numpy()
         result[folder.name]["arrival_near_log_loss"] = {f"{limit:g} min": round(_log_loss(p[:, k][near], (minutes <= limit)[near]), 4) for k, limit in enumerate(limits)}
     speeds = {folder.name: [] for folder in folders}
-    for scenario in pickle.loads((data / "speed.pkl").read_bytes())[::8]:
+    areas = set(fires[_parts(fires, np.random.default_rng(0))["test"]].tolist())
+    for scenario in pickle.loads((data / "speed.pkl").read_bytes()):
+        if scenario["activation_id"] not in areas:
+            continue
         first = scenario["forcing"][0]
         observation = {"fuel_model": scenario["fuel"].tolist(), "elevation_m": scenario["elev"].tolist(), "cell_size_m": 100.0,
                        "midflame_wind_to_m_s": first["midflame_wind_to_m_s"], "fuel_moisture": first["moisture"]}

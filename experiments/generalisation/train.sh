@@ -12,10 +12,13 @@ RUNS=${RUNS:-runs}; export RUNS
 OUT=${OUT:-$RUNS/generalisation-d126}
 PYTHONPATH=$(cd "$HERE/../.." && pwd); export PYTHONPATH
 for FOLD in "$@"; do
-  if [ -f "$OUT/fold$FOLD/seed42.json" ]; then echo "fold $FOLD: already trained"; continue; fi
+  if [ -f "$OUT/fold$FOLD/seed42.json" ]; then
+    "$PYTHON" "$HERE/generalisation.py" check --out "$OUT" --updates "${UPDATES:-250}" "$FOLD"
+    echo "fold $FOLD: already trained"; continue
+  fi
   test -f "$OUT/maps-fold$FOLD/maps.json"
   FIRES=$("$PYTHON" "$HERE/generalisation.py" fires "$FOLD")
   # MAPS goes first: a shell may already use the new OUT for what follows it on the line.
   MAPS="$OUT/maps-fold$FOLD" OUT="$OUT/fold$FOLD" HOLDOUT="" EXCLUDE="$FIRES EMSR837" "$HERE/../headline-d107/train.sh" 42
-  "$PYTHON" "$HERE/generalisation.py" check --out "$OUT" "$FOLD"
+  "$PYTHON" "$HERE/generalisation.py" check --out "$OUT" --updates "${UPDATES:-250}" "$FOLD"
 done
