@@ -24,8 +24,8 @@ from __future__ import annotations
 
 import math
 import os
+import pickle
 import random
-import struct
 from typing import Any
 
 try:
@@ -274,27 +274,36 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
 
 
 def _forked_return(run: Any) -> float:
-    """Run ``run()`` in a forked child and return its float result; the parent's state is untouched."""
+    """Run ``run()`` in a forked child and return its float result; the parent's state is untouched.
+
+    The learned speed maps the child had to compute come back too, so the next branch does not repeat
+    them: they are a pure function of the observed map, wind and moisture that key them."""
+    from .learned_spread import _SPEED_CACHE
     read_fd, write_fd = os.pipe()
     pid = os.fork()
     if pid == 0:  # child: compute, report, exit without running the parent's cleanup
         code = 0
         try:
             os.close(read_fd)
-            payload = struct.pack("<d", float(run()))
+            known = set(_SPEED_CACHE)
+            value = float(run())
+            payload = pickle.dumps((value, {k: v for k, v in _SPEED_CACHE.items() if k not in known}))
         except BaseException:  # noqa: BLE001 - any failure is reported to the parent
             payload, code = b"", 1
         try:
-            os.write(write_fd, payload)
+            with os.fdopen(write_fd, "wb") as pipe:
+                pipe.write(payload)
         finally:
             os._exit(code)
     os.close(write_fd)
     with os.fdopen(read_fd, "rb") as pipe:
         payload = pipe.read()
     _, status = os.waitpid(pid, 0)
-    if status != 0 or len(payload) != 8:
+    if status != 0 or not payload:
         raise RuntimeError(f"forked vine branch failed (status {status})")
-    return struct.unpack("<d", payload)[0]
+    value, maps = pickle.loads(payload)
+    _SPEED_CACHE.update(maps)
+    return value
 
 
 def _continue(model: Any, env: Any, mapper: Any, tensorizer: Any, action: int, state: Any, crn_seed: int,
