@@ -235,8 +235,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.output.exists():
         parser.error(f"{args.output.name} already exists")
-    if not 1 <= args.workers <= 4 or (args.limit is not None and args.limit < 1):
-        parser.error("--workers must be between 1 and 4 and --limit must be positive")
+    if args.workers < 1 or (args.limit is not None and args.limit < 1):
+        parser.error("--workers and --limit must be positive")
     if not args.checkpoint and not args.reference:
         parser.error("supply at least one --checkpoint or --reference")
 

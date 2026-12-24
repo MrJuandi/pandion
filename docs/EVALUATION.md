@@ -362,6 +362,18 @@ Declare one primary endpoint, initially **affected area at a fixed horizon** in 
 
 Report reward for training diagnostics only. Report outcomes per scenario and by severity group, including cases where a learned policy loses to a baseline. Define containment and affected area once and version any later change.
 
+### Per-aircraft activity
+
+`pandion.fleet_metrics` measures finished flights. No controller reads these values.
+
+- **Time:** seconds each aircraft spends flying to a drop, flying to water, refilling and waiting. They add up to the horizon; `unaccounted_s` keeps the rounding difference.
+- **Response:** time of the first drop, per aircraft and for the fleet, and the median time between consecutive drops of the fleet.
+- **Balance:** drops of the aircraft with fewest divided by those of the aircraft with most.
+- **Repeated work:** each drop is `no_effect` (it treated no cell), `first` (no earlier effective drop aimed at that cell), `repeat_own` or `repeat_other` (the earlier ones came from the same aircraft, or at least one from another). A repeat is not waste by itself: strong fronts can need up to three drops. Drops aimed at neighbouring cells count as different targets even if they overlap.
+- **Late work:** `overtaken` counts drops whose target the fire reached between the order and the water, and `same_target_orders` counts orders for a cell another aircraft was already flying to.
+
+Check (2026-12-24): on 48 development scenarios, the three D-107 networks, the fair rule and direct attack burned exactly the recorded areas, and at most 0.26 s per aircraft stayed unaccounted for. Results on all the development scenarios are pending.
+
 ## 2. Baselines
 
 - No intervention: establishes scenario difficulty and marginal benefit.
