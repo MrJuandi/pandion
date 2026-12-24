@@ -51,7 +51,7 @@ Water only ahead of the fire, at most three drops per cell. These numbers are no
 - **With the spread formula as an input (D-85),** on the 288 scenarios of EMSR837, three seeds: −3.09 ha against the downwind heuristic (95 % by scenario [−4.52, −1.88], by mapped area [−6.24, −0.80]) and a tie with the hold-aware rule (−0.03 [−0.44, +0.35]). Without branched advantages (D-84): −1.03 [−1.62, −0.53] and +2.02 [+1.04, +3.28].
 - **Without the formula, any cell of the front (D-104),** one seed, development scenarios only: 77.45 against 79.52 ha for the fair rule on selection (−2.06 [−3.93, −0.70]) and 47.03 against 49.01 on training (−1.98 [−2.81, −1.16]). Its weights and flight records were lost, so these figures [cannot be recomputed](docs/EVALUATION.md#runs-that-no-longer-exist).
 
-The full record, including negative results and the D-107 figures on development scenarios, is in [EVALUATION.md](docs/EVALUATION.md).
+[EVALUATION.md](docs/EVALUATION.md) has the full tables, with the D-107 figures on development scenarios; [EVALUATION_HISTORY.md](docs/EVALUATION_HISTORY.md) keeps what came before, including what did not work.
 
 ## What is built
 
@@ -126,7 +126,7 @@ The project moves from one aircraft to two, and then to heterogeneous resources.
 - [VALIDATION_ANNABURROO.md](docs/VALIDATION_ANNABURROO.md) — no-fit comparison of FM1 head rate with experimental grass fires.
 - [TRAINING_READINESS.md](docs/TRAINING_READINESS.md) — evidence gate for physical claims and the separate scope of exploratory synthetic training.
 - [TRAINING_PERFORMANCE.md](docs/TRAINING_PERFORMANCE.md) — measured training costs, acceleration alternatives, and the quality checks needed before adopting them.
-- [EVALUATION.md](docs/EVALUATION.md) — baselines, splits, metrics, statistics, and failure analysis.
+- [EVALUATION.md](docs/EVALUATION.md) — where the evidence stands, the results of the main configuration and the protocol.
 - [RESERVED_TEST.md](docs/RESERVED_TEST.md) — the reserved test: criterion fixed before opening it, and result.
 - [GENERALISATION_PLAN.md](docs/GENERALISATION_PLAN.md) — experiment in training, no result yet: does the advantage on difficult fires hold on fires left out of training?
 - [ROADMAP.md](docs/ROADMAP.md) — milestones and acceptance criteria.

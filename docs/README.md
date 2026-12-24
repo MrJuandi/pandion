@@ -12,7 +12,7 @@ Start with the [project README](../README.md): the question, the results and the
 ## Repeating the results
 
 1. [REPRODUCING.md](REPRODUCING.md): environment, input files and commands behind the README tables.
-2. [EVALUATION.md](EVALUATION.md): how policies are compared, and every result, including the negative ones. Long, and mostly in the order things happened.
+2. [EVALUATION.md](EVALUATION.md): where the evidence stands, the results of the main configuration and how policies are compared.
 3. [USAGE.md](USAGE.md): all the commands, from building scenarios to training and the viewer.
 4. [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md): data sources, their limits and what validation would need.
 5. [ENVIRONMENT_INTEGRATION.md](ENVIRONMENT_INTEGRATION.md): where terrain, weather and imagery come from.
@@ -35,6 +35,7 @@ Start with the [project README](../README.md): the question, the results and the
 
 These record one moment of the project. They are kept as evidence and do not describe the current configuration.
 
+- [EVALUATION_HISTORY.md](EVALUATION_HISTORY.md): every earlier result, including the negative ones, mostly in the order things happened.
 - [STANDARD_FUEL_PATH.md](STANDARD_FUEL_PATH.md): the first example with standard vegetation types.
 - [TRAINING_READINESS.md](TRAINING_READINESS.md): what had to be proved before any claim about real fires.
 - [GEOGRAPHIC_PPO_VERIFICATION.md](GEOGRAPHIC_PPO_VERIFICATION.md): first technical check of training on real maps.

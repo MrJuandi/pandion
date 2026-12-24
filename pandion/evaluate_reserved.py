@@ -2,7 +2,7 @@
 
 Evaluates reserved discrimination scenarios strictly once against observation-matched
 baselines (no_intervention, greedy heuristic, containment heuristic, and valid random choice)
-under the predeclared improvement criteria from docs/EVALUATION.md.
+under the predeclared improvement criteria from docs/EVALUATION_HISTORY.md.
 Supports both the original 8-scenario opened split (v1) for comparative diagnostic and
 the fresh 32-scenario held-out split (v2) for Stage 1 Gate closure.
 """
