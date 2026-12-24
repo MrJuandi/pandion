@@ -108,6 +108,23 @@ class AugmentationTests(unittest.TestCase):
             self.assertGreater(decisions, 5)
             self.assertTrue(seen["known_burning_drops"] or seen["known_treated_cells"])
 
+    def test_delayed_pictures_cover_the_turned_cells(self):
+        base = scenario()
+        corner = [[r, c] for r in range(12) for c in range(14)]
+        base["observation_schedule"] = [
+            {"source_id": "corner", "observed_at_s": 0.0, "available_at_s": 60.0, "coverage_cells": corner},
+            {"source_id": "all", "observed_at_s": 300.0, "available_at_s": 600.0, "coverage": "all"}]
+        for t in range(NUM_TRANSFORMS):
+            flight, turned = (geographic_episode(s, "test", observation_mode="scheduled") for s in (base, augment_scenario(base, t)))
+            seen, expected = next(flight)[0], next(turned)[0]
+            for _ in range(12):
+                there = [[cell and cell["source_id"] for cell in row] for row in seen["fire"]["cells"]]
+                self.assertEqual(transform_grid(np.array(there, object), t).tolist(),
+                                 [[cell and cell["source_id"] for cell in row] for row in expected["fire"]["cells"]])
+                seen, expected = flight.send({"type": "HOLD"})[0], turned.send({"type": "HOLD"})[0]
+            flight.close(), turned.close()
+            self.assertGreater(sum(cell is not None for row in there for cell in row), 0)
+
     def test_cells_turn_with_the_grid(self):
         values = np.arange(12).reshape(3, 4)
         for t in (0, 2, 4, 6):  # the grid is not square

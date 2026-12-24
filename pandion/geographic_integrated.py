@@ -18,7 +18,7 @@ from typing import Any
 
 from pyretechnics import fuel_models, surface_fire
 
-from .environment import MOISTURE_KEYS, delivered_weather, edge_arrival, validate_forcing
+from .environment import MOISTURE_KEYS, delivered_weather, edge_arrival, validate_forcing, without_end
 from .fire_standard import spread_distance_mode
 from .observation import build_reports, observe
 from .policies import MAX_STACKED_DROPS, candidate_cells, choose_order
@@ -809,7 +809,7 @@ def geographic_episode(
             "water_sources": [[refill_x, refill_y]],
             "water_source_m": [refill_x, refill_y],
             "midflame_wind_to_m_s": list(reported_wind),
-            "environment_weather": weather_report,
+            "environment_weather": without_end(weather_report, cur_sim_time),
             "weather_status": weather_status,
             "fuel_moisture": fuel_moisture,
             "observation_mode": observation_mode,

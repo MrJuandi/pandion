@@ -4,7 +4,7 @@ from math import inf
 import unittest
 
 from pandion.environment import (build_station_environment, delivered_weather,
-                                  edge_arrival, equilibrium_moisture, validate_forcing)
+                                  edge_arrival, equilibrium_moisture, validate_forcing, without_end)
 from pandion.geographic_integrated import run_geographic_integrated
 
 
@@ -103,5 +103,30 @@ class EnvironmentTests(unittest.TestCase):
         changed=run_geographic_integrated(altered,'no_intervention',_stop_after_steps=25)
         self.assertEqual(first['decisions'],changed['decisions'])
         self.assertEqual(first['pending_observation'],changed['pending_observation'])
+
+    def test_a_controller_is_not_told_when_the_weather_will_change(self):
+        s,_=fixture();s['grid']['cell_size_m']=100
+        def flown(change_s,mode):
+            changing=deepcopy(s)
+            changing['environment']={'schema_version':'nightjar-environment-0.1','weather_mode':'synthetic_intervals','forcing':[
+                {'start_s':a,'end_s':b,'available_at_s':a,'midflame_wind_to_m_s':wind,'moisture':s['fire']['moisture']}
+                for a,b,wind in ((0,change_s,[2,0]),(change_s,3600,[0,2]))]}
+            replay=run_geographic_integrated(changing,'no_intervention',observation_mode=mode,_stop_after_steps=40)
+            return [d['observation'] for d in replay['decisions']]+[replay['pending_observation']]
+        for mode in ('realtime','scheduled'):
+            soon,late=flown(900,mode),flown(1500,mode)
+            before=[(a,b) for a,b in zip(soon,late) if a['time_s']<900]
+            self.assertGreater(len(before),3)
+            for a,b in before:
+                self.assertEqual(a,b)
+            self.assertEqual([0,2],next(o for o in soon if o['time_s']>=900)['midflame_wind_to_m_s'])
+            self.assertEqual([2,0],late[len(before)]['midflame_wind_to_m_s'])
+
+    def test_a_finished_interval_keeps_its_end(self):
+        s,a=fixture();forcing=build_station_environment(s,a)['forcing']
+        self.assertIsNone(without_end(None,0))
+        self.assertEqual(delivered_weather(forcing,1500),without_end(delivered_weather(forcing,1500),1500))
+        running=without_end(forcing[0],600)
+        self.assertEqual({'end_s','interval_end_utc','available_at_s'},forcing[0].keys()-running.keys())
 
 if __name__=='__main__':unittest.main()

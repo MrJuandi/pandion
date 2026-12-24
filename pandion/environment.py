@@ -205,6 +205,14 @@ def delivered_weather(forcing: list[dict], time_s: float) -> dict | None:
     return deepcopy(ready[-1]) if ready else None
 
 
+def without_end(segment: dict | None, time_s: float) -> dict | None:
+    """The interval as a controller sees it: when it will end, and so when the weather changes, is not told."""
+    if segment is None or segment['end_s']<=time_s:
+        return segment
+    hidden={'end_s','interval_end_utc'} | ({'available_at_s'} if segment['available_at_s']>time_s else set())
+    return {k: v for k, v in segment.items() if k not in hidden}
+
+
 def edge_arrival(start_s: float, distance_m: float, forcing: list[dict], speed_at: Callable[[int], float]) -> float:
     """Integrate remaining edge distance across bounded piecewise constant speeds."""
     remaining, cursor = distance_m, start_s

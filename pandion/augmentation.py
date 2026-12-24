@@ -98,6 +98,9 @@ def augment_scenario(scenario: dict[str, Any], t: int) -> dict[str, Any]:
         if key in fire:
             fire[key] = transform_grid(fire[key], t).tolist()
     fire["wind_to_m_s"] = list(transform_vector(fire["wind_to_m_s"], t))
+    for report in out.get("observation_schedule") or []:
+        if report.get("coverage_cells") is not None:
+            report["coverage_cells"] = [list(transform_cell(int(r), int(c), t, rows, cols)) for r, c in report["coverage_cells"]]
     environment = out.get("environment") or {}
     for segment in environment.get("forcing", []) or []:
         segment["midflame_wind_to_m_s"] = list(transform_vector(segment["midflame_wind_to_m_s"], t))

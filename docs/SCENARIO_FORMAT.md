@@ -188,14 +188,13 @@ In `realtime` mode, the one used for every result in the README. "Seen" means th
 | How hot a burning cell looks | Seen | `thermal_byte`: one brightness per cell, computed from the simulator's intensity (D-94, D-96) |
 | Vegetation and heights of the whole grid | Seen | `fuel_model`, `elevation_m` |
 | Wind and moisture now | Seen | One value for the whole grid, exact |
-| When the current weather interval ends | Seen, not used | `environment_weather.end_s`. No rule or network reads it, and neither should yours |
 | Drops already made, by any aircraft | Seen | `known_treated_cells`, `known_burning_drops` |
 | Position, tank and target of every aircraft | Seen | `aircraft`, `fleet` |
 | That an aircraft has been lost | Seen from that moment | Its phase becomes `holding` until the end |
 | Whether water already holds a front | **Hidden** from networks and the fair rule | `fire_state` gives it away, because a held cell turns `burned`. Read `visible_state` instead (D-95). A burning cell put out by direct drops does look out afterwards, to everybody (D-116) |
 | How strong a front water can stop | **Hidden** | It is not in the observation. The hold-aware rule has it by design and is reported as a privileged reference (D-95) |
 | Speed and direction of spread | **Hidden** | Not in the observation. The hold-aware rule computes intensity from it. The main networks receive maps learned from watching simulated fires (D-107) |
-| Weather to come | **Hidden** | The simulator holds the full series |
+| Weather to come, and when the current one ends | **Hidden** | The simulator holds the full series. Until D-136 `environment_weather.end_s` gave away the moment of the next change; no rule or network read it |
 | Cells that will burn | **Hidden** | `arrival_time_s` is null until the fire arrives |
 | That an aircraft will be lost | **Hidden** | `fleet_available_until_s` never reaches the observation (D-132) |
 | That a drop has failed | **Hidden** | It is missing from `known_treated_cells` and `known_burning_drops`, but nothing says why |
@@ -217,7 +216,7 @@ What `geographic_episode` hands over at each decision. The replay keeps a copy i
 | `elevation_m` | grid of numbers | m | always | Heights; 0 everywhere if the scenario has none | D-45 |
 | `midflame_wind_to_m_s` | two numbers | m/s | always | Wind now. In `scheduled` mode, the last delivered one, and `[0, 0]` before the first | D-49 |
 | `fuel_moisture` | object or null | fraction | always | The six moisture values now | D-49 |
-| `environment_weather` | object or null | — | always | The current item of `environment.forcing`; null with constant weather | D-49 |
+| `environment_weather` | object or null | — | always | The current item of `environment.forcing` without its end; null with constant weather | D-49, D-136 |
 | `weather_status` | text | — | always | Where the weather comes from: `modeled_constant`, `realtime_station_interval`, `realtime_synthetic_interval`, `delivered_station_interval` or `not_yet_delivered` | D-49 |
 | `fire.time_s` | number | s | always | Time of the view | D-49 |
 | `fire.cells` | grid of objects | — | always | One record per cell, below. In `scheduled` mode a cell without a report is null | D-49 |
