@@ -1,6 +1,6 @@
 # Geographic heights and environmental forcing
 
-**Implemented, 2026-10-01:** the derived `nightjar-geographic-environment-family-0.1` contains 24 scenario-0.2 cases with sourced heights. Geographic replay 0.3 records the physical forcing and each decision's causally delivered weather separately. The Spanish offline viewer exposes 3D terrain, altitude/slope colors, cell height/slope tooltips, UTC time, wind, station temperature/RH/rain and estimated dead-fuel moisture. This is an exploratory environment, not a validated incident reconstruction or operational tool.
+**Implemented, 2026-10-01:** the derived `nightjar-geographic-environment-family-0.1` contains 24 scenario-0.2 cases with sourced heights. Geographic replay 0.3 records the physical forcing and each decision's causally delivered weather separately. The offline viewer shows 3D terrain, altitude/slope colors, cell height/slope tooltips, UTC time, wind, station temperature/RH/rain and estimated dead-fuel moisture. This is an exploratory environment, not a validated incident reconstruction or operational tool.
 
 ## Corrected source identity
 

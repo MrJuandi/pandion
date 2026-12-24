@@ -17,6 +17,7 @@ Start with the [project README](../README.md): the question, the results and the
 4. [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md): data sources, their limits and what validation would need.
 5. [ENVIRONMENT_INTEGRATION.md](ENVIRONMENT_INTEGRATION.md): where terrain, weather and imagery come from.
 6. [GENERALISATION_PLAN.md](GENERALISATION_PLAN.md): the experiment on fires left out of training, planned before its result.
+7. [NEW_FIRES.md](NEW_FIRES.md): the search for fires that nobody has used yet.
 
 ## Changing the code
 
@@ -27,7 +28,8 @@ Start with the [project README](../README.md): the question, the results and the
 5. [RESEARCH_WORKFLOWS.md](RESEARCH_WORKFLOWS.md): seeds, file identity, stored policies and comparable reports.
 6. [PHYSICAL_MODEL_V0.md](PHYSICAL_MODEL_V0.md): sources of the fire and aircraft figures.
 7. [REFERENCES.md](REFERENCES.md): papers and data sources.
-8. [PUBLICATION_CHECKLIST.md](PUBLICATION_CHECKLIST.md): checks before publishing files.
+8. [RELATED_WORK.md](RELATED_WORK.md): what others have done, how Pandion differs and what it could take from them.
+9. [PUBLICATION_CHECKLIST.md](PUBLICATION_CHECKLIST.md): checks before publishing files.
 
 ## History
 

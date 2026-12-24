@@ -17,7 +17,8 @@ KNOWN_MODULES = {
 # Options of other programs in the text of USAGE.md: http.server and site/render_media.cjs.
 KNOWN_OPTIONS = {"--bind", "--still"}
 
-FORMAT_MODULES = ("geographic_integrated", "geographic_family", "environment", "observation", "fleet_variants")
+FORMAT_MODULES = ("geographic_integrated", "geographic_family", "environment", "observation", "fleet_variants",
+                  "stress_variants", "multi_ignition_family")
 # Keys of the simulator's own working dictionaries; they never leave it.
 INTERNAL_KEYS = {"pos", "water", "free_at", "task", "t0", "from", "to", "arrive", "dist"}
 

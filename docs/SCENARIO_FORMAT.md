@@ -1,6 +1,6 @@
 # Scenario and replay files
 
-Every field that the geographic simulator reads or writes. The source is the code: `pandion.geographic_integrated` (simulator), `pandion.geographic_family` (makes scenarios), `pandion.environment` (weather), `pandion.observation` (delayed reports) and `pandion.fleet_variants`. Written on 2026-12-24.
+Every field that the geographic simulator reads or writes. The source is the code: `pandion.geographic_integrated` (simulator), `pandion.geographic_family` (makes scenarios), `pandion.environment` (weather), `pandion.observation` (delayed reports) `pandion.fleet_variants` and `pandion.stress_variants`. Written on 2026-12-24.
 
 The files under `examples/` belong to earlier, simpler simulators; [ARCHITECTURE.md](ARCHITECTURE.md) describes them.
 
@@ -70,6 +70,7 @@ If `fire` is missing, the simulator looks for these fields at the top level, as 
 | `fire.moisture.live_herbaceous` | number | fraction | 0.30 | Green grass | D-74 |
 | `fire.moisture.live_woody` | number | fraction | 0.60 | Live shrubs | D-74 |
 | `fire.horizon_s` | number | s | 3600 | Length of the episode | D-35 |
+| `fire.spread_distance` | text | — | `horizontal` | How far the fire must travel to cross a cell: `horizontal` uses the map distance and `along_slope` the longer one over the ground. Every published result uses `horizontal`; the effect is in D-128 | D-129 |
 
 The moisture defaults apply only if the whole object is missing; an incomplete one is an error.
 
@@ -126,7 +127,7 @@ All aircraft are identical. They always start with a full tank.
 
 Each water body also carries a description for people: name, type, latitude and longitude, area, length, and whether an aircraft can scoop there (`eligible_for_scooping`).
 
-`pandion.fleet_variants` makes copies of a scenario that change one of these: `initial_position_utm`, `fleet_initial_positions_utm`, `cruise_speed_m_s`, `refill_service_time_s` or `fleet_available_until_s`.
+`pandion.fleet_variants` makes copies of a scenario that change one of these: `initial_position_utm`, `fleet_initial_positions_utm`, `cruise_speed_m_s`, `refill_service_time_s` or `fleet_available_until_s`. `pandion.stress_variants` changes the wind, the dead fuel moisture or `water_model.drop_failure`.
 
 ### water_model
 
@@ -135,6 +136,10 @@ Each water body also carries a description for people: name, type, latitude and 
 | `water_model.burning_cells` | boolean | — | false | Drops may fall on burning cells (direct attack). True in the main configuration | D-105 |
 | `water_model.max_stacked_drops` | integer or null | drops | 3 | Drops a cell accepts; null removes the limit, as in the main configuration | D-107 |
 | `water_model.candidates` | text | — | absent | `burning_only` allows only burning cells. It needs `burning_cells`; with any other value nothing changes | D-105 |
+| `water_model.record_held_burning_drops` | boolean | — | false | A drop on a cell that looks alight but is already held is also listed in `known_burning_drops`. Without it the controller is not told | D-129 |
+| `water_model.drop_failure` | object | — | absent | Some drops wet nothing. The trip and the water are spent, and the drop is not listed among the known ones | D-130 |
+| `water_model.drop_failure.rate` | number | fraction | required | Share of the drops that fail, from 0 to 1 | D-130 |
+| `water_model.drop_failure.seed` | integer | — | required | Fixes which ones fail: the n-th drop of each aircraft has the same luck under every controller | D-130 |
 
 How much fire a drop stops is not in the file. It is fixed in the code: 1,000 kW/m with one drop on the cell and 3,200 kW/m with three (D-74, D-76). A stronger front crosses after the time it needs to boil the water away (D-78).
 
@@ -168,7 +173,9 @@ The simulator reads only `image_acquired_at_utc`; the replay copies the whole ob
 | `provenance.coordinate_contract` | object | — | not read | The conventions above, in words: `grid_origin`, `array_axes`, `source_sampling`, `drop_targets`, `terrain_coverage` | D-39 |
 | `provenance.water_source` | object | — | not read | Water body chosen for refilling: `name`, `origin`, position, `area_ha`, `extent_m`, `shore_clearance_m`, `distance_km`, `reference` | D-70 |
 | `provenance.assumptions` | object | — | not read | What is invented or inferred: `fuel_crosswalk`, `wind`, `moisture`, `survey_schedule`, `topography` | D-38 |
+| `provenance.ignition_candidate_count` | integer | cells | not read | Cells where the fire could have started. Only in families made with `--min-candidates` | D-129 |
 | `provenance.fleet_variant` | object | — | not read | `name` of the variant and `original_scenario_hash` | — |
+| `provenance.stress_variant` | object | — | not read | The same for a stress test | D-130 |
 
 ## What a controller sees
 
@@ -191,6 +198,7 @@ In `realtime` mode, the one used for every result in the README. "Seen" means th
 | Weather to come | **Hidden** | The simulator holds the full series |
 | Cells that will burn | **Hidden** | `arrival_time_s` is null until the fire arrives |
 | That an aircraft will be lost | **Hidden** | `fleet_available_until_s` never reaches the observation |
+| That a drop has failed | **Hidden** | It is missing from `known_treated_cells` and `known_burning_drops`, but nothing says why |
 | Length of the episode | Not in the observation | The networks do know it: one input is the fraction of the hour that has passed |
 | Name, seed and origin of the scenario | **Hidden** | Only in the scenario and the replay |
 
@@ -287,6 +295,7 @@ Version `nightjar-geographic-replay-0.4`. Every field is always written unless t
 | `arrival_time_s` | grid | s | When the fire reached each cell; null if it did not | D-49 |
 | `burnout_time_s` | grid | s | When each cell stopped burning | D-67 |
 | `burning_model` | text | — | How "burning" is defined | D-67 |
+| `spread_distance` | text | — | Only if the scenario asks for it: `along_slope` | D-129 |
 | `fuel_grid` | grid of integers | code | From the scenario | D-35 |
 | `water_mask` | grid of booleans | — | From the scenario | D-35 |
 | `elevation_m` | grid of numbers | m | Heights used; 350 everywhere if the scenario has none | D-45 |
@@ -326,5 +335,6 @@ Version `nightjar-geographic-replay-0.4`. Every field is always written unless t
 | `drops[].treated_cells` | list of `[row, col]` | — | The cell that took the water; empty if none did | D-74 |
 | `drops[].treated_cells_count` | integer | cells | 1, or 0 if the drop had no effect | D-74 |
 | `drops[].burning_drop` | boolean | — | Only with `burning_cells`: it fell on a burning cell | D-105 |
+| `drops[].failed` | boolean | — | Only on a drop that failed (`water_model.drop_failure`) | D-130 |
 
 The viewer accepts more fields, such as names and images, which `pandion.workspace` adds. They are for display and are not part of the simulator.
