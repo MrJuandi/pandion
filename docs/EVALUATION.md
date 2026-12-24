@@ -1149,7 +1149,18 @@ The one change comes from the brightness rule: flown with that fix alone, the ne
 
 ### Reserved test (D-124)
 
-The reserved fires EMSR592 and EMSR600 have not been flown. What will be flown, the success criterion and the sentences each result allows are fixed in [RESERVED_TEST.md](RESERVED_TEST.md).
+The reserved fires EMSR592 (France) and EMSR600 (Italy), 24 scenarios, were flown once on 2026-12-24 with a criterion fixed before (D-124, D-125).
+
+| Mean burned ha | Policy | Fair rule | Direct attack | Downwind | No aircraft |
+|---|---|---|---|---|---|
+| Reserved fires (24) | 3.56 | 5.25 | 3.50 | 5.21 | 10.58 |
+| Unseen fires (312) | 35.02 | 38.68 | 35.35 | 39.70 | 46.13 |
+
+- **Against the fair rule: met.** −1.69 ha, 99 % upper limit −0.50, lower in both fires; better in 12 scenarios, equal in 12, worse in none.
+- **Against direct attack: not worse by 1 ha or more** (+0.06 ha, upper limit +0.15), **and not better:** equal in 21 scenarios, worse in 3.
+- **Limit:** the fires were easy. They start at 3.21 ha and direct attack stopped 22 of 24 without growth, so the comparison with direct attack says little about difficult fires.
+
+These fires are no longer unseen and cannot confirm a later policy. Full tables, reading and files: [RESERVED_TEST.md](RESERVED_TEST.md#result).
 
 ### Runs that no longer exist
 

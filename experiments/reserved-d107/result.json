@@ -1,0 +1,258 @@
+{
+ "set": "reserved",
+ "commit": "da552f463fc62d85d19446dbb8b7f08331b8728b",
+ "flown_at_utc": "2026-12-24T14:41:43+00:00",
+ "execution": {
+  "source_sha256": "e0a7ed3f9922fc506afb10906476a289e04a568e8f0ccf2e84913d411ba6a2d3",
+  "source_files": {
+   "__init__.py": "479a7bbe23a36d61819f744992f3c4a3606b021fc42d7adc3d4a47b7ad210a95",
+   "__main__.py": "91bced3f16e25f148de21af039a3a2a4d39026acd60b0429e612408c1ece8407",
+   "action_features.py": "9c2e12fea3a4a46fa3de4c233963d3f51dafcc466c9ad5849e7087a546117fbc",
+   "aircraft.py": "6d872c533f5b9459ca570211c2e806975f6674127349176e34768020e96b8ae2",
+   "annaburroo.py": "2e90e44347da872fd20e69b7d521efe3d20e5ecae2ab197fa26dc2253cb16096",
+   "annaburroo_compare.py": "e478821d30e2935d90fd051daebfcf32373867e29cc73d80d9561bd6765fa99c",
+   "augmentation.py": "42845d6f4ac1efd03e33476037cf159aae3d2bad64aa994cc19777e8df218533",
+   "cems_catalog.py": "a328b2d31a9aa5ead9125a084b055153a0d928a9e3597da3372887ce8991be87",
+   "challenge_family.py": "467b39d9ab60c023c0388a8f39d8fe789e9e29aa31cc2bc4058dbef9b8354342",
+   "discrimination_family.py": "d7008eddb4c62b938b4a21e9d732ce9238cad91a40be6f437660254c6bc9f5c0",
+   "emsr578.py": "5073a6256fb8748732a643b64b8f4772d2f4a6894776d9d8da6160818ff6391a",
+   "environment.py": "6cf49927f5ec82d37baca6c944235863a3cfb044b3115a7195e97db45388196b",
+   "environment_family.py": "e5d97cf1f238e0a4975b504fdcfa0e2ed568a61758a1aa5598ea416f84d54f60",
+   "evaluate_reserved.py": "0ab5cfc340c53228bf688ff0204b5abf35279b16ac5db160caf346093537aa73",
+   "experiment_catalog.py": "0d047c863a11230081966443de309abc80ef4aa53d47d3f479bcbd3e7a8b4513",
+   "fire.py": "a866d50e937b557804ea45e6cf2ab1d52d683046f43c4eb452c6b77edd8c3cd5",
+   "fire_rothermel.py": "2b69c36964fcc40774383dbc98bee8fb0fc07a1b850606b6de5d9e7ef4664e42",
+   "fire_standard.py": "d41106b1d1382d8b7e7d16fe3a7db7027c0b0ff4869bfdf1b7d2885d70031572",
+   "fold_report.py": "b57d695908104c8ec28a8a31129d08133906b5c146095e9e5ffa6a7de1fe7249",
+   "geodesy.py": "4fd98cf67df101477bc389439f084499b406290aed9dde64aef516f192ca9a47",
+   "geographic_benchmark.py": "3c92cb0444605ab8a0b8728577043d123ef439c8d0878bc882eead8156bac7ca",
+   "geographic_family.py": "523a8c6774ea5e006d89f6b88e5b4833a5d18b2e8487f985afd60167d326693e",
+   "geographic_integrated.py": "560a23f8a815fb88fb49dce1130fa0c979ac6ef5ffb3d7cf648aa6b74ff7be02",
+   "geographic_ppo.py": "c0546a0a7cd5668e09500869b96b689671f134b4a0b13bf66058ff7e6aa9a359",
+   "geographic_rollouts.py": "89f503fdd14822f22ac2a92791664de1ce7c64cab602032fe113dd44bf541bea",
+   "geographic_training_env.py": "9fa63de166ef4a8895e8f6b16a7ea0b78a9761968e6b62b68587fc564827ea2f",
+   "headline_eval.py": "07d2ebacc2cad497248c198be1aa2b7db1d1e2e128eb479f0b5410ab4eab5a0e",
+   "identity.py": "7ecc52b9d66cb02743fc78f633c398d3bd27621e2c3f306186e66b42c1acdf10",
+   "ignition_family.py": "d82c7b2e1a7b1ed1b3cdf906969a5343ac9345a9f3718219f85879be701d48f6",
+   "image_model.py": "aa73c2a0dcdbbe89a571da7d47caa71b128222df664600d125e558cb8e2e3d14",
+   "imagery_acquire.py": "2b1cfd2ab80ecf2998a52e7f81dd24fb2be510003019ee8a18ff3b4e2cddc654",
+   "imagery_composite.py": "d766b17ed4c5ca4f2b6223a8a6c064c2d4be3aa1ddcd4e59919cd3ed2113e205",
+   "integrated.py": "5493383ef96862eb2a1f69e4ed08f3e8cf45e5bab23b59fd96d008858c7e75ad",
+   "integrated_benchmark.py": "8713146f6903ecb035c4f55ae2fa077f9308e53b5fb806063169c3f2e9747833",
+   "landscape.py": "1e3bd071ff4a9a74780ba9db96c2a01bb3e012152dbe4c359dee042897357718",
+   "learned_burn.py": "7afb645000cbefa2e0f65535cbaed011a1d1907d9ce9c5245eaec9503db89d6e",
+   "learned_hold.py": "7b727c7792ef7198262f27b010de198a35d70769c6a0ccd925f2e8c8242a2183",
+   "learned_spread.py": "b76127edd345b503a227c79ed089aff60e84fcddd5d58c6398364d1529b42f2e",
+   "model.py": "37cc7c04a9a71883deb3c2bfe80a1ebbc6fc9d159cf70fc2c960ddebeebda085",
+   "multi_ignition_family.py": "a130ce77ee2d088932118c4ac01c4b1261436e167dc80b822108a0992269aaf8",
+   "observation.py": "3ca5e3667aa0071e2380a5595e60ec4b79050406f1b796a5b34e0c91a418a8f3",
+   "parametric_actions.py": "314fd3f7cbe8632e6b31a89b5bbb4bb52ac0020fa8ffc25491f53f302cde5590",
+   "pilot_emsr578.py": "8ce616e5f9c3ebc207236f95d0f2f8d8fb717321ba809a9281aafcdaf604999e",
+   "pilot_simulation.py": "04d74dba9aea9426a766c22bef1be521aabc91ccc818f27965f5e2653826a30e",
+   "pilot_terrain.py": "43dfb0387a8999da16682b1e1bd88b0a410c91a0119d63230c9a591f38c49d3d",
+   "pilot_weather.py": "1a41d4ea63253e7ba2409355bd89d59aad97decec061aed8fdccab8a154aa669",
+   "policies.py": "7665b45a34cab8f76fc6bd87801a828fdff0fb370b5589fa496a875aa5d7761b",
+   "policy_artifact.py": "8b3c73c6ae7de72ebebf2d6e71b94aa0936352fb149a84c98b60021fde261219",
+   "policy_inputs.py": "077b32741af71adf6b59b985e3fd9f61075b9e3d12c5360fa120a2c1e58f10f4",
+   "ppo.py": "058b967d620c45212cbd3008aa105cf18a0d3a85efe8667c99adbc523d234861",
+   "replay_view.py": "33922cd9a84d47005ff920aa630dcdde4217be73f4e7e6d867816e2cf61e7e62",
+   "reserved_test.py": "3c0cb983448ddf496dfe28071e0adcd523234a4c788f6ca68300c733e13824fc",
+   "rothermel.py": "b4cf2ead7a0875574fa4cefee5383263066c31a2ee236811bea5eefcec6622f5",
+   "scenario_family.py": "abe3912d71f69e588699c0021badcfb086e99c895eb45b2a01aab641d3b0c0c5",
+   "sensitivity.py": "da835bbc717b6d3d4cf2be543b795c0e721884f1340d615973db4ef658825a3d",
+   "terrain_acquire.py": "0929a778144382b0fb14a2d8c460bfb537e12d46796cf92e6ed9094b102adadd",
+   "training_env.py": "c71d1a379829f654806391f77c9b5ae0687560677edd59a0fadd00a1d9c36c58",
+   "viewer.py": "2392bac6bdc9abda9dc4c946aedb123ae342c1a958a0b7d4ba5a3b5449286283",
+   "vine.py": "d1fff6063750965b7d5a8982b6331ba277a74245f57c3226078af48771ea02ff",
+   "water_sensitivity.py": "0f5ae63b9f43389cadc7ca4cf94e0a845790f9bd3b73476f15c5b036acfe682d",
+   "workspace.py": "170c88421bbbe0a335925fe1dd6ff00c25d42b39c92b96d5488b780933122468"
+  },
+  "commit": "da552f463fc62d85d19446dbb8b7f08331b8728b",
+  "python": "3.12.8",
+  "packages": {
+   "torch": "2.14.0",
+   "numpy": "1.26.4",
+   "pyretechnics": "2026.8.10"
+  }
+ },
+ "inputs": {
+  "filename": "SHA256SUMS",
+  "sha256": "1f7fdfbc7d1e246c8768674a432b176ea097be2ef7b3971347a0f3a23893bcbd"
+ },
+ "checkpoints": {
+  "seed42": {
+   "filename": "v1.pt",
+   "sha256": "976630b95409f8eb884679d59ac9900f9f241caffbead7c683f447b49996dab6"
+  },
+  "seed43": {
+   "filename": "v2.pt",
+   "sha256": "ac0dbee66c14b2fec27484a8592ea875746978d7d284bf092cbaf31a29018325"
+  },
+  "seed44": {
+   "filename": "v3.pt",
+   "sha256": "a08c3e647da09730f255f5d68268cca73da87dbbbeb91be24ab005c11dcace8b"
+  }
+ },
+ "rehearsal": {
+  "filename": "reserved-rehearsal-20261224.json",
+  "sha256": "ee7c1c8313b912a9f2d13d9fcc0e9a337c83454185fe2fa732f99706f830af46"
+ },
+ "rows_file": {
+  "filename": "rows.json",
+  "sha256": "431c11e75164b5d14f6d91c16bb61fc7a5ff277e0e7e35487b5778ff5d6e30d4"
+ },
+ "starts": [
+  {
+   "at_utc": "2026-12-24T14:41:14+00:00",
+   "commit": "da552f463fc62d85d19446dbb8b7f08331b8728b",
+   "source_sha256": "e0a7ed3f9922fc506afb10906476a289e04a568e8f0ccf2e84913d411ba6a2d3",
+   "restart_reason": null
+  }
+ ],
+ "result": {
+  "n": 24,
+  "primary": true,
+  "not_worse_than_direct_attack": true,
+  "better_than_direct_attack": false,
+  "sentence": "On two reserved fires, opened once, the policy burned 1.69 ha less than the rule with the same information; it is not worse than direct attack alone by more than 1 ha",
+  "burned_ha": {
+   "policy": {
+    "all": 3.555555555555556,
+    "EMSR592": 3.8333333333333335,
+    "EMSR600": 3.277777777777778
+   },
+   "fair_rule": {
+    "all": 5.25,
+    "EMSR592": 5.666666666666667,
+    "EMSR600": 4.833333333333333
+   },
+   "direct_attack": {
+    "all": 3.5,
+    "EMSR592": 3.75,
+    "EMSR600": 3.25
+   },
+   "hold_aware_burning_only": {
+    "all": 3.5416666666666665,
+    "EMSR592": 3.8333333333333335,
+    "EMSR600": 3.25
+   },
+   "heuristic": {
+    "all": 5.208333333333333,
+    "EMSR592": 5.833333333333333,
+    "EMSR600": 4.583333333333333
+   },
+   "no_intervention": {
+    "all": 10.583333333333334,
+    "EMSR592": 9.416666666666666,
+    "EMSR600": 11.75
+   },
+   "seed42": {
+    "all": 3.5416666666666665,
+    "EMSR592": 3.8333333333333335,
+    "EMSR600": 3.25
+   },
+   "seed43": {
+    "all": 3.5,
+    "EMSR592": 3.6666666666666665,
+    "EMSR600": 3.3333333333333335
+   },
+   "seed44": {
+    "all": 3.625,
+    "EMSR592": 4.0,
+    "EMSR600": 3.25
+   }
+  },
+  "policy_minus": {
+   "fair_rule": {
+    "mean": {
+     "all": -1.6944444444444444,
+     "EMSR592": -1.8333333333333333,
+     "EMSR600": -1.5555555555555554
+    },
+    "upper_limit": -0.5,
+    "per_seed": {
+     "seed42": -1.7083333333333333,
+     "seed43": -1.75,
+     "seed44": -1.625
+    },
+    "better_equal_worse": [
+     12,
+     12,
+     0
+    ]
+   },
+   "direct_attack": {
+    "mean": {
+     "all": 0.0555555555555556,
+     "EMSR592": 0.08333333333333341,
+     "EMSR600": 0.02777777777777779
+    },
+    "upper_limit": 0.1527777777777779,
+    "per_seed": {
+     "seed42": 0.041666666666666664,
+     "seed43": 0.0,
+     "seed44": 0.125
+    },
+    "better_equal_worse": [
+     0,
+     21,
+     3
+    ]
+   },
+   "hold_aware_burning_only": {
+    "mean": {
+     "all": 0.013888888888888931,
+     "EMSR592": 7.401486830834377e-17,
+     "EMSR600": 0.02777777777777779
+    },
+    "upper_limit": 0.04166666666666676,
+    "per_seed": {
+     "seed42": 0.0,
+     "seed43": -0.041666666666666664,
+     "seed44": 0.08333333333333333
+    },
+    "better_equal_worse": [
+     1,
+     21,
+     2
+    ]
+   },
+   "heuristic": {
+    "mean": {
+     "all": -1.6527777777777777,
+     "EMSR592": -2.0,
+     "EMSR600": -1.3055555555555556
+    },
+    "upper_limit": -0.5833333333333334,
+    "per_seed": {
+     "seed42": -1.6666666666666667,
+     "seed43": -1.7083333333333333,
+     "seed44": -1.5833333333333333
+    },
+    "better_equal_worse": [
+     12,
+     12,
+     0
+    ]
+   },
+   "no_intervention": {
+    "mean": {
+     "all": -7.027777777777779,
+     "EMSR592": -5.583333333333333,
+     "EMSR600": -8.472222222222223
+    },
+    "upper_limit": -2.25,
+    "per_seed": {
+     "seed42": -7.041666666666667,
+     "seed43": -7.083333333333333,
+     "seed44": -6.958333333333333
+    },
+    "better_equal_worse": [
+     23,
+     1,
+     0
+    ]
+   }
+  }
+ }
+}

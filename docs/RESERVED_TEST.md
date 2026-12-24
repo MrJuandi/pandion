@@ -1,6 +1,6 @@
 # Success criterion for the reserved test
 
-Written on 2026-12-24, before any flight on the reserved split. Decision D-124. **Status: not opened.**
+Written on 2026-12-24, before any flight on the reserved split. Decision D-124. **Status: opened once, on 2026-12-24. The criterion was met: see [Result](#result).** Everything above that section is as it was before the flight.
 
 The reserved split can be opened once. This page fixes what will be flown, how it will be scored and which result allows which sentence. After the first flight nothing here changes; the result is added below it.
 
@@ -103,4 +103,40 @@ If the policy really were 1 ha worse than direct attack, "not worse" would be me
 
 ## Result
 
-Not opened.
+Opened on 2026-12-24 at 14:41 UTC from commit `da552f4`, in one run, with no failed controller and no restart.
+
+> On two reserved fires, opened once, the policy burned 1.69 ha less than the rule with the same information; it is not worse than direct attack alone by more than 1 ha.
+
+| Criterion | Upper limit | Both fires below 0 | Met |
+|---|---|---|---|
+| Primary: better than the fair rule | −0.50 ha (needed < 0) | Yes | **Yes** |
+| Not worse than direct attack | +0.15 ha (needed < +1) | Not required | **Yes** |
+| Better than direct attack | +0.15 ha (needed < 0) | No | **No** |
+
+Mean burned area in hectares, and policy minus each controller:
+
+| Controller | All 24 | EMSR592 | EMSR600 | Policy minus it | Seeds 42 / 43 / 44 | Upper limit | Policy better / equal / worse |
+|---|---|---|---|---|---|---|---|
+| Policy (three networks) | 3.56 | 3.83 | 3.28 | | | | |
+| Fair rule | 5.25 | 5.67 | 4.83 | −1.69 | −1.71 / −1.75 / −1.63 | −0.50 | 12 / 12 / 0 |
+| Direct attack | 3.50 | 3.75 | 3.25 | +0.06 | +0.04 / 0.00 / +0.13 | +0.15 | 0 / 21 / 3 |
+| Hold-aware rule, burning cells only | 3.54 | 3.83 | 3.25 | +0.01 | 0.00 / −0.04 / +0.08 | +0.04 | 1 / 21 / 2 |
+| Downwind heuristic | 5.21 | 5.83 | 4.58 | −1.65 | −1.67 / −1.71 / −1.58 | −0.58 | 12 / 12 / 0 |
+| No aircraft | 10.58 | 9.42 | 11.75 | −7.03 | −7.04 / −7.08 / −6.96 | −2.25 | 23 / 1 / 0 |
+
+Networks alone: 3.54, 3.50 and 3.63 ha for seeds 42, 43 and 44.
+
+### How to read it (written after the flight)
+
+- **The primary result repeats what was seen on the unseen fires:** the policy never burned more than the fair rule in any of the 24 scenarios. The reduction is smaller in hectares because these fires are much smaller.
+- **These fires were easy, so "not worse" says little.** They start with 3.21 ha burned on average, and direct attack stopped 22 of the 24 with no further growth. A controller could hardly do better, and few chances were left to do worse. The 1 ha margin was chosen from fires that burned 35 ha; here it is more than a quarter of the burned area. It was fixed before the flight and is not changed, but this test does not show that the two are equal on difficult fires.
+- **The policy was never better than direct attack here,** and was slightly worse in three scenarios.
+- Two fires, one simulator, no rekindling. Nothing here is evidence about real fires.
+
+### Files
+
+[`experiments/reserved-d107/`](../experiments/reserved-d107) keeps the record of the opening, the 24 rows and the verdict. The verdict can be rebuilt without flying:
+
+```sh
+python3 -m pandion.reserved_test score --rows experiments/reserved-d107/rows.json
+```

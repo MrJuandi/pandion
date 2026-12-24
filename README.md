@@ -28,7 +28,19 @@ Can a learned policy choose where and when to deploy firefighting resources more
 | Downwind heuristic | 39.70 | −4.68 | [−7.09, −2.57] | [−5.74, −3.72] |
 | No aircraft | 46.13 | −11.11 | [−17.23, −5.87] | [−13.43, −9.13] |
 
-The policy clearly beats the fair rule. Against **direct attack alone, the simplest strong rule, it is only about as good**: a third of a hectare better on average, tied in 189 of 312 scenarios, with an interval that includes zero when scenarios are resampled. In this configuration water may fall on burning cells, with no cap on drops per cell, and a cell that is put out never rekindles, which **favours direct attack**. Limits: two unseen activations, one of them used in earlier comparisons of this project; three seeds; simulator only. [REPRODUCING.md](docs/REPRODUCING.md) rebuilds this table.
+The policy clearly beats the fair rule. Against **direct attack alone, the simplest strong rule, it is only about as good**: a third of a hectare better on average, tied in 189 of 312 scenarios, with an interval that includes zero when scenarios are resampled. In this configuration water may fall on burning cells, with no cap on drops per cell, and a cell that is put out never rekindles, which **favours direct attack**. Limits of this table: two unseen activations, one of them used in earlier comparisons of this project; three seeds; simulator only. [REPRODUCING.md](docs/REPRODUCING.md) rebuilds this table.
+
+**Reserved test, opened once.** Two more fires, in France (EMSR592) and Italy (EMSR600), 24 scenarios, were kept until the end and flown once, with a [criterion written before](docs/RESERVED_TEST.md). Same networks and conditions.
+
+| Rule | Rule burns | Policy (3.56 ha) − rule | 99 % upper limit | Better / equal / worse |
+|---|---|---|---|---|
+| Fair rule: same inputs, any target | 5.25 | **−1.69** | −0.50 | 12 / 12 / 0 |
+| Fair rule, burning cells only (direct attack) | 3.50 | +0.06 | +0.15 | 0 / 21 / 3 |
+| Hold-aware rule, burning cells only | 3.54 | +0.01 | +0.04 | 1 / 21 / 2 |
+| Downwind heuristic | 5.21 | −1.65 | −0.58 | 12 / 12 / 0 |
+| No aircraft | 10.58 | −7.03 | −2.25 | 23 / 1 / 0 |
+
+The criterion was met: the policy burned less than the fair rule in both fires. It is not worse than direct attack alone by more than 1 ha, and not better either. **These fires were easy:** direct attack stopped 22 of the 24 with no growth, so the test says little about how the two compare on difficult fires.
 
 ### Earlier configurations
 
@@ -87,7 +99,7 @@ The simulator's true state is kept separate from what a controller can observe. 
 - **Physical state and observed state are separate.** The simulator tracks the best justified approximation of the fire and resources. A controller sees only information that its specified sensors and data feeds could have delivered by that time.
 - **Spatial data has provenance.** Every terrain, land-cover, weather, population, and fire-observation layer records its source, resolution, timestamp, transformation, and uncertainty. A real elevation layer does not make every other layer real.
 - **Actions have operational consequences.** Orders consume time and resources. Aircraft travel, drop, return, and refill; they do not teleport.
-- **Results are reproducible.** Scenarios, seeds, simulator version, controller version, training settings, and evaluation splits are recorded. Checkpoints are selected on validation data; the reserved test is not used for tuning.
+- **Results are reproducible.** Scenarios, seeds, simulator version, controller version, training settings, and evaluation splits are recorded. Checkpoints are selected on validation data; the reserved test was opened once, after everything was frozen, and is not used for tuning.
 - **Claims follow evidence.** A policy can outperform a baseline in a simulator without being safe or effective in a real incident. Failures and worst cases are reported alongside averages.
 
 ## Roadmap
@@ -108,7 +120,7 @@ The project moves from one aircraft to two, and then to heterogeneous resources.
 - [TRAINING_READINESS.md](docs/TRAINING_READINESS.md) — evidence gate for physical claims and the separate scope of exploratory synthetic training.
 - [TRAINING_PERFORMANCE.md](docs/TRAINING_PERFORMANCE.md) — measured training costs, acceleration alternatives, and the quality checks needed before adopting them.
 - [EVALUATION.md](docs/EVALUATION.md) — baselines, splits, metrics, statistics, and failure analysis.
-- [RESERVED_TEST.md](docs/RESERVED_TEST.md) — success criterion for the reserved test, fixed before opening it.
+- [RESERVED_TEST.md](docs/RESERVED_TEST.md) — the reserved test: criterion fixed before opening it, and result.
 - [ROADMAP.md](docs/ROADMAP.md) — milestones and acceptance criteria.
 - [DECISIONS.md](docs/DECISIONS.md) — settled choices and open decisions.
 - [REFERENCES.md](docs/REFERENCES.md) — related research and official data sources.
