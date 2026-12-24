@@ -74,7 +74,7 @@ def learned_head_speed(observation: dict, path: str | Path) -> np.ndarray:
 
 
 _SPEED_CACHE: dict[tuple, np.ndarray] = {}
-_SPEED_CACHE_LIMIT = 8192
+_SPEED_CACHE_LIMIT = 2048  # more than the decisions of one episode and its branches; about 13 MB on a 40 x 40 grid
 
 
 def cached_head_speed(observation: dict, path: str | Path) -> np.ndarray:

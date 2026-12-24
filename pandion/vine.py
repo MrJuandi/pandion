@@ -281,7 +281,7 @@ def _forked_return(run: Any) -> float:
 
     The learned speed maps the child had to compute come back too, so the next branch does not repeat
     them: they are a pure function of the observed map, wind and moisture that key them."""
-    from .learned_spread import _SPEED_CACHE
+    from .learned_spread import _SPEED_CACHE, _SPEED_CACHE_LIMIT
     read_fd, write_fd = os.pipe()
     pid = os.fork()
     if pid == 0:  # child: compute, report, exit without running the parent's cleanup
@@ -305,6 +305,8 @@ def _forked_return(run: Any) -> float:
     if status != 0 or not payload:
         raise RuntimeError(f"forked vine branch failed (status {status})")
     value, maps = pickle.loads(payload)
+    if len(_SPEED_CACHE) + len(maps) > _SPEED_CACHE_LIMIT:
+        _SPEED_CACHE.clear()
     _SPEED_CACHE.update(maps)
     return value
 

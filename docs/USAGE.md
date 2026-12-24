@@ -254,7 +254,7 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python -m pandion.geographic_ppo -
 
 For an interruptible training run, add `--state PATH --continue-state` to the training command. It starts fresh if the state file is missing and otherwise resumes after the last saved update, using the original total `--updates`. The trainer saves atomically before the first update, after each update by default, and at the end of each candidate. Set `--state-every N` to save less often between those points.
 
-Reuse the same training options, input files, code and numeric runtime. The state includes the optimizer, random generators and selection history. Reports record the candidate index (starting at 0) and update of each recorded continuation. Bit-for-bit continuation is tested on CPU. Accelerator execution can be nondeterministic.
+Reuse the same training options, input files, code and numeric runtime. The state includes the optimizer, random generators and selection history. Reports record the candidate index (starting at 0) and update of each recorded continuation. Bit-for-bit continuation is tested on CPU. Accelerator execution can be nondeterministic; one short check on Apple's GPU (three updates with the D-107 options, stopped after the first) gave the same weights as the run in one go. `experiments/headline-d107/train.sh` accepts the file in `STATE`.
 
 A mismatch is refused with a list of what differs. An existing state is never overwritten without `--continue-state`. With `--state`, a non-finite loss or gradient, a full disk, a dead rollout worker or exhausted memory stops the run with a message and leaves the last complete state in place. For the D-107 network the state takes 4.3 MB and about 10 ms per save on CPU.
 
