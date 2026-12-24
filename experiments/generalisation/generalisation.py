@@ -1,0 +1,168 @@
+"""Folds, flights and verdict of docs/GENERALISATION_PLAN.md (D-126).
+
+    generalisation.py fires FOLD                                  the two fires that a fold leaves out
+    generalisation.py check --out DIR FOLD...                     nothing left out reached the training or the maps
+    generalisation.py evaluate --runs RUNS --out DIR [--workers 9]
+    generalisation.py score --rows ROWS.json
+"""
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ProcessPoolExecutor
+import json
+from multiprocessing import get_context
+from pathlib import Path
+
+import numpy as np
+
+from pandion.headline_eval import _evaluate_row, _file_info
+from pandion.identity import incident_group
+from pandion.policy_artifact import execution_provenance, file_hash, inference_config
+from pandion.viewer import strip_local_paths
+
+FAMILY = "geographic-multi-ignition-family-d73-20261006"
+IMAGERY = "geographic-imagery-s2-d73-px4-20261006"
+PUBLISHED = {"d107_seed42": "v1.pt", "d107_seed43": "v2.pt", "d107_seed44": "v3.pt"}
+FOLDS = {1: ("EMSR538", "EMSR898"), 2: ("EMSR375", "EMSR704"), 3: ("EMSR522", "EMSR597"),
+         4: ("EMSR900", "EMSR583"), 5: ("EMSR458", "EMSR578")}
+FOLD_OF = {fire: fold for fold, fires in FOLDS.items() for fire in fires}
+NEVER_TRAINED = {"EMSR837", "EMSR457", "EMSR632", "EMSR719", "EMSR892"}
+RULES = {"direct_attack": ("blind_hold_aware_heuristic", "burning_only"), "fair_rule": ("blind_hold_aware_heuristic", None)}
+MAP_KEYS = {"learned_speed": "learned_spread.npz", "learned_hold": "learned_hold.npz", "learned_burn": "learned_arrival.npz"}
+DIFFICULT_HA, DIFFICULT_CASES, RESAMPLES = 50.0, 230, 10_000
+
+
+def check_fold(fold: int, report: dict, maps: dict) -> None:
+    """The fires of the fold, EMSR837 and the selection fires must be absent from the training, and the fold's from the maps."""
+    trained = {incident_group(row["activation_id"]) for row in report["dataset"]["splits"]["development"]}
+    leaked = trained & (set(FOLDS[fold]) | NEVER_TRAINED)
+    if leaked or len(trained) != 22:
+        raise ValueError(f"fold {fold}: trained on {len(trained)} fires, among them {sorted(leaked)}")
+    if set(maps["excluded"]) != set(FOLDS[fold]) or set(maps["training_fires"]) != trained:
+        raise ValueError(f"fold {fold}: the maps were fitted on other fires")
+
+
+def score(rows: list[dict]) -> dict:
+    """Verdict on the difficult cases; every row has a value per fold network (fold1 to fold5) and per rule."""
+    if len({row["scenario_id"] for row in rows}) != len(rows):
+        raise ValueError("repeated scenarios")
+    hard = [row for row in rows if row["growth_ha"] > DIFFICULT_HA]
+    fires = sorted({row["fire"] for row in hard})
+    if fires != sorted(FOLD_OF) or len(hard) != DIFFICULT_CASES:
+        raise ValueError(f"expected {DIFFICULT_CASES} difficult cases in ten fires, not {len(hard)} in {len(fires)}")
+
+    def gains(selected: list[dict], reference: str) -> tuple[np.ndarray, np.ndarray]:
+        outside = np.array([row[f"fold{FOLD_OF[row['fire']]}"] - row[reference] for row in selected])
+        inside = np.array([np.mean([row[f"fold{k}"] for k in FOLDS if k != FOLD_OF[row["fire"]]]) - row[reference] for row in selected])
+        return outside, inside
+
+    outside, inside = gains(hard, "direct_attack")
+    names = np.array([row["fire"] for row in hard])
+    sums = np.array([[outside[names == f].sum(), inside[names == f].sum(), (names == f).sum()] for f in fires])
+    pick = sums[np.random.default_rng(0).integers(0, len(fires), (RESAMPLES, len(fires)))].sum(axis=1)
+    interval = lambda values: [round(float(v), 2) for v in np.percentile(values, [2.5, 97.5])]
+    out, within, loss = pick[:, 0] / pick[:, 2], pick[:, 1] / pick[:, 2], (pick[:, 0] - pick[:, 1]) / pick[:, 2]
+    share = float(outside.mean() / inside.mean()) if inside.mean() < 0 else None
+    if share is None:
+        verdict = "no verdict: the new networks do not repeat the advantage inside their own training"
+    elif share >= 0.5 and np.percentile(out, 97.5) < 0:
+        verdict = "it generalises"
+    elif share < 0.5 and np.percentile(loss, 2.5) > 0:
+        verdict = "it memorises"
+    else:
+        verdict = "not clear"
+    result = {"verdict": verdict, "difficult_cases": len(hard), "share_kept": None if share is None else round(share, 3),
+              "outside_ha": round(float(outside.mean()), 2), "outside_ci95": interval(out),
+              "inside_ha": round(float(inside.mean()), 2), "inside_ci95": interval(within),
+              "outside_minus_inside_ha": round(float((outside - inside).mean()), 2), "outside_minus_inside_ci95": interval(loss)}
+    if share is not None and (pick[:, 1] < 0).all():
+        result["share_kept_ci95"] = interval(pick[:, 0] / pick[:, 1])
+    medium = [row for row in rows if 10 < row["growth_ha"] <= DIFFICULT_HA]
+    result["by_fire"] = {f: {"cases": int((names == f).sum()), "outside_ha": round(float(outside[names == f].mean()), 2),
+                             "inside_ha": round(float(inside[names == f].mean()), 2)} for f in fires}
+    result["other"] = {}
+    for label, selected, reference in (("growth 10 to 50 ha, minus direct attack", medium, "direct_attack"),
+                                       ("difficult, minus the fair rule", hard, "fair_rule")):
+        a, b = gains(selected, reference)
+        result["other"][label] = {"cases": len(selected), "outside_ha": round(float(a.mean()), 2), "inside_ha": round(float(b.mean()), 2)}
+    if all(name in hard[0] for name in PUBLISHED):
+        published = [np.mean([row[name] for name in PUBLISHED]) - row["direct_attack"] for row in hard]
+        result["other"]["published D-107, difficult, minus direct attack"] = {"cases": len(hard), "ha": round(float(np.mean(published)), 2)}
+    return result
+
+
+def _reports(runs: Path, out: Path) -> dict[str, tuple[dict, dict]]:
+    """For each group of networks that share maps: the report with those maps, and its checkpoints."""
+    groups = {}
+    for fold in FOLDS:
+        report = json.loads((out / f"fold{fold}/seed42.json").read_text(encoding="utf-8"))
+        maps = out / f"maps-fold{fold}"
+        check_fold(fold, report, json.loads((maps / "maps.json").read_text(encoding="utf-8")))
+        groups[f"fold{fold}"] = {**report, **{k: str(maps / v) for k, v in MAP_KEYS.items()}}, {f"fold{fold}": out / f"fold{fold}/seed42.pt"}
+    folder = runs / "geographic-free-water-20261126"
+    report = json.loads((folder / "v1.json").read_text(encoding="utf-8"))
+    groups["d107"] = {**report, **{k: str(folder / v) for k, v in MAP_KEYS.items()}}, {k: folder / v for k, v in PUBLISHED.items()}
+    return groups
+
+
+def evaluate(runs: Path, out: Path, workers: int) -> dict:
+    """Fly every network and rule over all the scenarios of the ten fires, with today's code."""
+    from pandion.geographic_ppo import load_geographic_split, with_fleet, with_water_model
+    target = out / "evaluation.json"
+    if target.exists():
+        raise ValueError("evaluation.json already exists")
+    groups = _reports(runs, out)
+    settings = [inference_config(report) for report, _ in groups.values()]
+    same = [{k: v for k, v in config.items() if k not in MAP_KEYS} for config in settings]
+    if any(config != same[0] for config in same):
+        raise ValueError("the networks do not share their options")
+    scenarios = [s for s in load_geographic_split("development", runs / FAMILY) if incident_group(s["activation_id"]) in FOLD_OF]
+    scenarios = with_water_model(with_fleet(scenarios, same[0]["fleet_size"]), same[0]["water_model"])
+    rows = {s["scenario_id"]: {"scenario_id": s["scenario_id"], "fire": incident_group(s["activation_id"]),
+                               "initial_ha": float(np.sum(s["fire"]["burn_mask"]))} for s in scenarios}
+    items = [(report, runs / IMAGERY, checkpoints, scenario, RULES if name == "d107" else {})
+             for scenario in scenarios for name, (report, checkpoints) in groups.items()]
+    with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
+        for flown in pool.map(_evaluate_row, items, chunksize=4):
+            row = rows[flown["scenario_id"]]
+            for key, value in flown.items():
+                if row.setdefault(key, value) != value:
+                    raise ValueError(f"{row['scenario_id']}: two values of {key}")
+    for row in rows.values():
+        row["growth_ha"] = row["no_intervention"] - row["initial_ha"]
+    record = {"execution": execution_provenance(), "script_sha256": file_hash(__file__),
+              "checkpoints": {k: _file_info(v) for _, checkpoints in groups.values() for k, v in checkpoints.items()},
+              "rows": list(rows.values())}
+    target.write_text(json.dumps(strip_local_paths(record), indent=1), encoding="utf-8")
+    result = score(record["rows"])
+    (out / "verdict.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+    return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("fires").add_argument("fold", type=int, choices=FOLDS)
+    checking = commands.add_parser("check")
+    checking.add_argument("folds", type=int, nargs="+", choices=FOLDS)
+    checking.add_argument("--out", type=Path, required=True)
+    flying = commands.add_parser("evaluate")
+    flying.add_argument("--runs", type=Path, default=Path("runs"))
+    flying.add_argument("--out", type=Path, required=True)
+    flying.add_argument("--workers", type=int, default=9)
+    commands.add_parser("score").add_argument("--rows", type=Path, required=True)
+    args = parser.parse_args()
+    if args.command == "fires":
+        print(*FOLDS[args.fold])
+    elif args.command == "check":
+        for fold in args.folds:
+            check_fold(fold, json.loads((args.out / f"fold{fold}/seed42.json").read_text()), json.loads((args.out / f"maps-fold{fold}/maps.json").read_text()))
+            print(f"fold {fold}: {' and '.join(FOLDS[fold])} absent from the training and the maps")
+    elif args.command == "evaluate":
+        print(json.dumps(evaluate(args.runs, args.out, args.workers), indent=1))
+    else:
+        print(json.dumps(score(json.loads(args.rows.read_text())["rows"]), indent=1))
+
+
+if __name__ == "__main__":
+    main()

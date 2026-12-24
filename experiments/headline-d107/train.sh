@@ -9,6 +9,8 @@
 #   OUT      [runs/headline-d107-train]
 #   DEVICE   [auto]           the recorded runs used mps
 #   WORKERS  [9]              rollout workers (seeds 43 and 44 used 5)
+#   MAPS, HOLDOUT, EXCLUDE, UPDATES   learned maps, held-out fire, other fires left out and length; the
+#                             defaults are the recipe, and experiments/generalisation/train.sh changes them
 #
 # The recorded networks were trained from commit cad7d58 (code archived with the runs), before the
 # fixes of D-111 and D-116. Training on a GPU is not bit-for-bit deterministic, so a new run reproduces
@@ -21,7 +23,9 @@ RUNS=${RUNS:-runs}
 OUT=${OUT:-runs/headline-d107-train}
 DEVICE=${DEVICE:-auto}
 WORKERS=${WORKERS:-9}
-MAPS="$RUNS/geographic-free-water-20261126"
+MAPS=${MAPS:-$RUNS/geographic-free-water-20261126}
+HOLDOUT=${HOLDOUT-EMSR837_AOI06}
+UPDATES=${UPDATES:-250}
 mkdir -p "$OUT"
 LOG="$OUT/seed$SEED.log"
 FIFO="$OUT/seed$SEED.pipe.$$"
@@ -40,8 +44,8 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTORCH_ENABLE_MPS_FALLBACK=1 "$PYTHON" -u -
   --drop-distances 0 --gamma 1.0 --reward-reference heuristic --action-features --action-skip \
   --learned-speed "$MAPS/learned_spread.npz" --learned-hold "$MAPS/learned_hold.npz" \
   --learned-burn "$MAPS/learned_arrival.npz" --water-on-burning --drop-cap none \
-  --holdout-activation EMSR837_AOI06 --selection-activations EMSR719 EMSR892 EMSR632 EMSR457 \
-  --updates 250 --episodes-per-update 32 --checkpoint-every 25 --eval-every 25 \
+  ${HOLDOUT:+--holdout-activation "$HOLDOUT"} ${EXCLUDE:+--exclude-activations $EXCLUDE} --selection-activations EMSR719 EMSR892 EMSR632 EMSR457 \
+  --updates "$UPDATES" --episodes-per-update 32 --checkpoint-every 25 --eval-every 25 \
   --rollout-workers "$WORKERS" --vine-states 4 --vine-actions 4 --seed "$SEED" \
   --checkpoint "$OUT/seed$SEED.pt" --output "$OUT/seed$SEED.json" > "$FIFO" 2>&1
 STATUS=$?
