@@ -66,6 +66,25 @@ No result supports a claim about real fires, about other countries in general (t
 6. No scenario is left out. If a controller fails on one, the criterion is not met, unless rule 4 applies.
 7. Once opened, these fires are no longer unseen: they cannot confirm any later policy, and nothing is tuned on them and then reported as a test on them.
 
+## Commands
+
+`pandion.reserved_test` applies this page. Run it from a checkout, with the files of `experiments/headline-d107/SHA256SUMS` in the folder given by `--runs`:
+
+```sh
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+python3 -m pandion.reserved_test rehearse --runs runs --workers 9 --output runs/reserved-rehearsal.json
+python3 -m pandion.reserved_test open --runs runs --workers 9 --rehearsal runs/reserved-rehearsal.json --once
+```
+
+- `rehearse` flies the 312 unseen scenarios, never the reserved ones, and fails if a mean or a per-seed difference is not the published one.
+- `open` refuses to start unless the checkout is clean, its commit is in `origin/main` and the rehearsal was made with the same code, Python and packages. It always writes to `reserved-test-d107` inside `--runs`: `OPENED.json` before flying, then `rows.json` and `result.json`.
+- After the flight it refuses to fly again. If a technical fault stops it before `rows.json` exists, `--restart-reason "..."` starts it from the beginning and the reason is kept (rule 4).
+- `score --rows runs/reserved-test-d107/rows.json` rebuilds the verdict without flying.
+
+**Rehearsal of 2026-12-24:** with 9 workers, all 312 scenarios flew without a failed controller and every compared mean and per-seed difference equals the published one. It has to be repeated if any Python file of the package changes before the opening.
+
+These checks prevent an accidental second opening. They cannot prevent a deliberate one, for example with a copied folder.
+
 ## Expected behaviour of the criterion
 
 Simulated on 2026-12-24 with the stored flights of the 312 unseen scenarios: 5,000 draws of two of their ten mapped areas, four configurations of each and three variants of each configuration. For the false positives, the sign of the difference was drawn at random for each configuration, so there was no true advantage.
