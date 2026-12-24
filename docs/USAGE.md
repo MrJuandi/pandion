@@ -335,7 +335,7 @@ episode horizon do not teleport or complete a refill.
 
 `python -m pandion.headline_eval evaluate --report REPORT.json --scenarios-dir FAMILY --imagery-dir IMAGERY --checkpoint LABEL=PATH [...] --output EVAL.json` scores checkpoints deterministically against `heuristic`, `hold_aware_heuristic` and `no_intervention` on the report's held-out activation and on a seeded development sample (`--sample 120 --sample-seed 0`), with paired 95 % bootstrap intervals. `python -m pandion.headline_eval summarize --evaluation EVAL.json --policy NAME=L1,L2,L3 [--pair A B] --output SUMMARY.json` averages seeds per scenario before the bootstrap.
 
-Options for `evaluate`: `--reference NAME=POLICY[:burning_only]` flies one more rule (repeatable), `--validation-activation ACTIVATION ...` adds validation incidents to the held-out set, and `--learned-dir DIR` looks for the learned maps named in the report in another folder. Options for `summarize`: `--reference NAME` chooses the rules to compare with (repeatable), and `--blocks` adds intervals that resample whole mapped areas.
+Options for `evaluate`: `--reference NAME=POLICY[:burning_only]` flies one more rule (repeatable), `--validation-activation ACTIVATION ...` adds validation incidents to the held-out set, and `--learned-dir DIR` looks for the learned maps named in the report in another folder. Options for `summarize`: `--reference NAME` chooses the rules to compare with (repeatable), `--blocks` adds intervals that resample whole mapped areas, and `--seed-intervals`, with `--blocks`, adds others that resample the training seeds as well.
 
 `python -m pandion.reserved_test` rehearses, opens (once) and scores the reserved test: see [RESERVED_TEST.md](RESERVED_TEST.md#commands).
 

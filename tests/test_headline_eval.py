@@ -13,7 +13,7 @@ import unittest
 import numpy as np
 
 from pandion.geographic_family import build_synthetic_cems_fixture, canonical_hash, generate_geographic_scenario
-from pandion.headline_eval import block_bootstrap_ci, bootstrap_ci, main
+from pandion.headline_eval import block_bootstrap_ci, bootstrap_ci, main, seed_block_bootstrap_ci
 from pandion.model import HAS_TORCH
 
 
@@ -50,6 +50,32 @@ class HeadlineSummaryTests(unittest.TestCase):
             self.assertNotIn("minus_heuristic", summary["p"])
             with self.assertRaisesRegex(ValueError, "missing references"):
                 main([*argv, "--reference", "other"])
+
+    def test_seed_intervals_add_the_variation_between_trainings(self):
+        blocks = ["a"] * 3 + ["b"]
+        area = np.array([-4.0, -4.0, -4.0, 2.0])
+        # Equal seeds add nothing; one area leaves only the seeds, whose means go from -1 to 3.
+        self.assertEqual(seed_block_bootstrap_ci(np.array([area, area]), blocks), block_bootstrap_ci(area, blocks))
+        seeds = np.array([[-1.0] * 4, [3.0] * 4])
+        self.assertEqual(seed_block_bootstrap_ci(seeds, ["a"] * 4), [-1.0, 3.0])
+        self.assertEqual(block_bootstrap_ci(seeds.mean(axis=0), ["a"] * 4), [1.0, 1.0])
+        # Both vary: from the best area with the best seed to the worst area with the worst seed.
+        low, high = seed_block_bootstrap_ci(np.array([area - 1, area + 1]), blocks)
+        self.assertEqual((low, high), (-5.0, 3.0))
+
+    def test_seed_intervals_option(self):
+        rows = [{"scenario_id": f"s{i}", "activation_id": "AB"[i % 2], "fair": 5.0, "p1": 4.0, "p2": 6.0} for i in range(4)]
+        with tempfile.TemporaryDirectory() as tmp:
+            source, output = Path(tmp) / "e.json", Path(tmp) / "s.json"
+            source.write_text(json.dumps({split: {"rows": rows} for split in ("holdout", "development_sample")}))
+            argv = ["summarize", "--evaluation", str(source), "--reference", "fair", "--output", str(output), "--seed-intervals"]
+            with redirect_stdout(StringIO()):
+                main([*argv, "--blocks", "--policy", "p=p1,p2"])
+            entry = json.loads(output.read_text())["holdout"]["p"]
+            self.assertEqual((entry["ci95_blocks_fair"], entry["ci95_seeds_blocks_fair"]), ([0.0, 0.0], [-1.0, 1.0]))
+            for wrong in (["--policy", "p=p1,p2"], ["--blocks", "--policy", "p=p1"]):
+                with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "at least two seeds"):
+                    main([*argv, *wrong])
 
     def test_unknown_references_are_rejected(self):
         base = ["evaluate", "--report", "r", "--scenarios-dir", "s", "--imagery-dir", "i", "--output", "o", "--checkpoint", "m=x"]
