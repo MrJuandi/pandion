@@ -163,6 +163,7 @@ def _write_json(target: Path, record: dict) -> None:
 
 
 def evaluate(runs: Path, out: Path, workers: int) -> dict:
+    """Write the verdict; the flights are made only if they are not recorded yet."""
     target, verdict = out / "evaluation.json", out / "verdict.json"
     if verdict.exists():
         if target.exists():
