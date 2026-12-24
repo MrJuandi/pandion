@@ -120,7 +120,7 @@ All aircraft are identical. They always start with a full tank.
 | `aircraft.initial_position_utm` | two numbers | m | 80 % of the grid to the east and to the north | Start of the first aircraft | D-35 |
 | `aircraft.fleet_size` | integer | aircraft | 1 | Number of aircraft; 2 in the main configuration | D-62 |
 | `aircraft.fleet_initial_positions_utm` | list of positions | m | at the water | Starts of the second aircraft and the next ones | D-62 |
-| `aircraft.fleet_available_until_s` | list | s | all null | One entry per aircraft. From that time the aircraft gets no new orders: it finishes the current one and stays there. At least one entry must be null | — |
+| `aircraft.fleet_available_until_s` | list | s | all null | One entry per aircraft. From that time the aircraft gets no new orders: it finishes the current one and stays there. At least one entry must be null | D-132 |
 | `aircraft.model` | text | — | not read | `CL-415` | D-35 |
 | `aircraft.initial_water_l` | integer | L | not read | Written by the builder; a different value changes nothing | — |
 | `aircraft.drop_speed_m_s` | number | m/s | not read | Written by the builder; a different value changes nothing | — |
@@ -174,7 +174,7 @@ The simulator reads only `image_acquired_at_utc`; the replay copies the whole ob
 | `provenance.water_source` | object | — | not read | Water body chosen for refilling: `name`, `origin`, position, `area_ha`, `extent_m`, `shore_clearance_m`, `distance_km`, `reference` | D-70 |
 | `provenance.assumptions` | object | — | not read | What is invented or inferred: `fuel_crosswalk`, `wind`, `moisture`, `survey_schedule`, `topography` | D-38 |
 | `provenance.ignition_candidate_count` | integer | cells | not read | Cells where the fire could have started. Only in families made with `--min-candidates` | D-129 |
-| `provenance.fleet_variant` | object | — | not read | `name` of the variant and `original_scenario_hash` | — |
+| `provenance.fleet_variant` | object | — | not read | `name` of the variant and `original_scenario_hash` | D-132 |
 | `provenance.stress_variant` | object | — | not read | The same for a stress test | D-130 |
 
 ## What a controller sees
@@ -197,7 +197,7 @@ In `realtime` mode, the one used for every result in the README. "Seen" means th
 | Speed and direction of spread | **Hidden** | Not in the observation. The hold-aware rule computes intensity from it. The main networks receive maps learned from watching simulated fires (D-107) |
 | Weather to come | **Hidden** | The simulator holds the full series |
 | Cells that will burn | **Hidden** | `arrival_time_s` is null until the fire arrives |
-| That an aircraft will be lost | **Hidden** | `fleet_available_until_s` never reaches the observation |
+| That an aircraft will be lost | **Hidden** | `fleet_available_until_s` never reaches the observation (D-132) |
 | That a drop has failed | **Hidden** | It is missing from `known_treated_cells` and `known_burning_drops`, but nothing says why |
 | Length of the episode | Not in the observation | The networks do know it: one input is the fraction of the hour that has passed |
 | Name, seed and origin of the scenario | **Hidden** | Only in the scenario and the replay |
@@ -315,7 +315,7 @@ Version `nightjar-geographic-replay-0.4`. Every field is always written unless t
 | `aircraft_initial_state[].position_m` | two numbers | m | Start, local position | D-62 |
 | `aircraft_initial_state[].water_l` | integer | L | Water at the start | D-62 |
 | `aircraft_initial_state[].capacity_l` | integer | L | Size of the tank | D-62 |
-| `aircraft_initial_state[].lost_at_s` | number or null | s | When it stopped taking orders. Only if the scenario has `fleet_available_until_s` | — |
+| `aircraft_initial_state[].lost_at_s` | number or null | s | When it stopped taking orders. Only if the scenario has `fleet_available_until_s` | D-132 |
 | `aircraft_track[].time_s` | number | s | Time of a point of the flight | D-35 |
 | `aircraft_track[].position_m` | two numbers | m | Local position. Straight lines join the points | D-35 |
 | `aircraft_track[].aircraft_index` | integer | — | Only with several aircraft | D-62 |
