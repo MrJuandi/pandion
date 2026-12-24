@@ -126,6 +126,7 @@ The project moves from one aircraft to two, and then to heterogeneous resources.
 - [GENERALISATION_PLAN.md](docs/GENERALISATION_PLAN.md) — experiment in training, no result yet: does the advantage on difficult fires hold on fires left out of training?
 - [ROADMAP.md](docs/ROADMAP.md) — milestones and acceptance criteria.
 - [DECISIONS.md](docs/DECISIONS.md) — settled choices and open decisions.
+- [RELATED_WORK.md](docs/RELATED_WORK.md) — what other studies found, what it means for Pandion, and ranked next steps.
 - [REFERENCES.md](docs/REFERENCES.md) — related research and official data sources.
 - [PUBLICATION_CHECKLIST.md](docs/PUBLICATION_CHECKLIST.md) — checks before creating and publishing the GitHub repository.
 - [MAINTENANCE.md](docs/MAINTENANCE.md) — documentation ownership and change review rules.
