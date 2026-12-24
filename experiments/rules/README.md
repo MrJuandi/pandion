@@ -38,3 +38,14 @@ Fixed on 2026-12-24 after the design flights and before any flight of them on th
 | `most+score5_1_0` | The same, plus five levels per minute of flight to the cell |
 | `wait` | The same, and an aircraft waits instead of starting a new cell while the other is about to water a started one |
 | `learnquit2+leftover+most+score5_1_0` | The same as `most+score5_1_0`, leaving for last a cell that has taken two more drops than any cell that went out, and cells with at most two neighbours left to burn |
+
+## Final rules
+
+Frozen on 2026-12-25, after the confirmation half and before any selection flight, in `pandion/policies.py`:
+
+- **`finish_urgent_heuristic`** (`most+score0_1_0`). Attack only burning cells. First the cell that has taken most drops and is still alight; among equals, the lowest value of brightness (0 to 255) minus the minutes it has burned. A weak fire is likelier to go out, and one that has burned longer is closer to lighting its neighbours.
+- **`finish_dimmest_heuristic`** (`most+dim+near`). The same without the clock: among equals, the dimmest cell and then the nearest.
+
+If no burning cell is available, the aircraft waits instead of watering unburned ground, so both give the same flight with any target and with burning cells only.
+
+How the protocol decided: `learnquit2+leftover+most+score5_1_0` (46.57 ha), `most+score0_1_0` (46.66) and `wait` (46.67) had the lowest means on the confirmation half. The first two are 0.09 ha apart and the last two 0.01, so they count as near copies and the simplest stays. `most+score5_1_0` (46.87) came next. It would also have qualified, but it is the first final rule with one more term and burns more, so it was left out; this is the only choice the protocol did not make by itself. `most+dim+near` (47.36) follows.

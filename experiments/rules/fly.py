@@ -17,10 +17,11 @@ _SCENARIOS: list[dict] = []
 
 
 def _open(cache: Path) -> None:
-    """Load the scenarios in a worker. Variants share the maps instead of copying them at each decision, which nothing modifies."""
-    from pandion import geographic_integrated
+    """Load the scenarios in a worker. On the training stages observations share the maps, which nothing modifies, to fly faster."""
+    if cache.parent.name != "selection":
+        from pandion import geographic_integrated
 
-    geographic_integrated.deepcopy = lambda value: value
+        geographic_integrated.deepcopy = lambda value: value
     _SCENARIOS.extend(pickle.loads(cache.read_bytes()))
 
 
