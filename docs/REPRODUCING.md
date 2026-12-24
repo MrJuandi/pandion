@@ -40,7 +40,7 @@ PPO with branched advantages (D-85) and with Monte Carlo/GAE advantages (D-84), 
 
 ## Environment
 
-Python 3.12 with the pinned extras:
+Python 3.12, not a later version, with the pinned extras. A C compiler is needed ([why](GETTING_STARTED.md#2-install-the-simulator)):
 
 ```sh
 python3.12 -m venv .venv

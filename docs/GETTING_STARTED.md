@@ -2,7 +2,7 @@
 
 From a clean clone to your own rule flying against a simulated fire. Words you do not know are in the [glossary](GLOSSARY.md).
 
-You need Git, Python 3.12 or later and a browser with WebGL. Nothing here downloads maps or needs a graphics card. Every command below was run in order, in a new clone and a new environment, on 2026-12-24 (Apple M3 Pro, busy with other work). Your times will differ; the hectares should not.
+You need Git, **Python 3.12**, a C compiler and a browser with WebGL. Step 1 also works with later versions of Python and without a compiler; the simulator does not, because the NumPy and SciPy versions it needs were never packaged for them. Nothing here downloads maps or needs a graphics card. Every command below was run in order, in a new clone and a new environment, on 2026-12-24 (Apple M3 Pro, busy with other work). Your times will differ; the hectares should not.
 
 | Step | Extra packages | Time measured |
 |---|---|---|
@@ -38,7 +38,7 @@ python3.12 -m venv .venv
 .venv/bin/python -m pip install -e ".[standard]"
 ```
 
-`standard` brings [Pyretechnics](https://github.com/pyregence/pyretechnics), the fire-spread library. PyTorch is only needed for the networks.
+`standard` brings [Pyretechnics](https://github.com/pyregence/pyretechnics), the fire-spread library. It is published only as source, so `pip` compiles it: on macOS run `xcode-select --install` first, and on Debian or Ubuntu `sudo apt install build-essential python3.12-dev`. Windows has not been tried. PyTorch is only needed for the networks.
 
 ## 3. Compare two rules
 
