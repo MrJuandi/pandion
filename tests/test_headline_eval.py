@@ -13,7 +13,7 @@ import unittest
 import numpy as np
 
 from pandion.geographic_family import build_synthetic_cems_fixture, canonical_hash, generate_geographic_scenario
-from pandion.headline_eval import block_bootstrap_ci, bootstrap_ci, main, seed_block_bootstrap_ci
+from pandion.headline_eval import _t_quantile, block_bootstrap_ci, bootstrap_ci, few_blocks_test, main, seed_block_bootstrap_ci
 from pandion.model import HAS_TORCH
 
 
@@ -63,16 +63,34 @@ class HeadlineSummaryTests(unittest.TestCase):
         low, high = seed_block_bootstrap_ci(np.array([area - 1, area + 1]), blocks)
         self.assertEqual((low, high), (-5.0, 3.0))
 
+    def test_few_areas_t_interval_and_sign_flips(self):
+        for df, expected in ((1, 12.706), (4, 2.776), (9, 2.262), (30, 2.042)):  # printed tables
+            self.assertAlmostEqual(_t_quantile(df), expected, places=2)
+        # One value per area is the ordinary t interval: mean -2, deviation sqrt(2.5), five areas.
+        diff = np.array([-4.0, -3.0, -2.0, -1.0, 0.0])
+        half = 2.776 * (2.5 / 5) ** 0.5
+        result = few_blocks_test(diff, list("abcde"))
+        self.assertEqual(result["t95"], [round(-2 - half, 2), round(-2 + half, 2)])
+        # Of the 32 sign choices only four reach a total of 10: all minus or all plus, with either sign for the zero.
+        self.assertEqual(result["sign_flip_p"], 4 / 32)
+        # Repeating the scenarios of an area adds no information.
+        self.assertEqual(few_blocks_test(np.repeat(diff, 3), [b for b in "abcde" for _ in range(3)]), result)
+        self.assertEqual(few_blocks_test(np.array([-1.0, 1.0]), ["a", "b"])["sign_flip_p"], 1.0)
+        for blocks in (["a"] * 5, [str(i) for i in range(21)]):
+            with self.subTest(areas=len(set(blocks))), self.assertRaisesRegex(ValueError, "between 2 and 20"):
+                few_blocks_test(np.zeros(len(blocks)), blocks)
+
     def test_seed_intervals_option(self):
         rows = [{"scenario_id": f"s{i}", "activation_id": "AB"[i % 2], "fair": 5.0, "p1": 4.0, "p2": 6.0} for i in range(4)]
         with tempfile.TemporaryDirectory() as tmp:
             source, output = Path(tmp) / "e.json", Path(tmp) / "s.json"
             source.write_text(json.dumps({split: {"rows": rows} for split in ("holdout", "development_sample")}))
-            argv = ["summarize", "--evaluation", str(source), "--reference", "fair", "--output", str(output), "--seed-intervals"]
+            argv = ["summarize", "--evaluation", str(source), "--reference", "fair", "--output", str(output), "--seed-intervals", "--few-blocks"]
             with redirect_stdout(StringIO()):
                 main([*argv, "--blocks", "--policy", "p=p1,p2"])
             entry = json.loads(output.read_text())["holdout"]["p"]
             self.assertEqual((entry["ci95_blocks_fair"], entry["ci95_seeds_blocks_fair"]), ([0.0, 0.0], [-1.0, 1.0]))
+            self.assertEqual(entry["few_blocks_fair"], {"t95": [0.0, 0.0], "sign_flip_p": 1.0})
             for wrong in (["--policy", "p=p1,p2"], ["--blocks", "--policy", "p=p1"]):
                 with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "at least two seeds"):
                     main([*argv, *wrong])
