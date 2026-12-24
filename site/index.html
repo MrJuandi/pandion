@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>pandion</title>
-  <meta name="description" content="Pandion learns where to send firefighting aircraft, on real terrain, and tests every decision against rules written by people.">
+  <meta name="description" content="Pandion learns where to send firefighting aircraft, on real terrain, and is compared with rules written by people.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 28'%3E%3Crect width='40' height='28' rx='5' fill='%230a0e13'/%3E%3Cpath d='M5 15 Q10 7 16 11 L20 17 L24 11 Q30 7 35 15' fill='none' stroke='%23e9ece6' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M7 22 H17 M23 22 H33' stroke='%234cc3e0' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -29,7 +29,7 @@
 
       <div class="hero-copy">
         <h1 id="hero-title">Where should<br>the next drop go?</h1>
-        <p class="lede">Pandion learns where to send firefighting aircraft, on real terrain, and tests every decision against rules written by people.</p>
+        <p class="lede">Pandion learns where to send firefighting aircraft, on real terrain, and is compared with rules written by people.</p>
         <div class="cta">
           <a class="btn btn-water" href="#compare">Watch the same fire three ways</a>
           <a class="btn btn-ghost" href="viewer.html">Open the 3D viewer</a>
@@ -56,8 +56,8 @@
           <figcaption><span class="who">Learned policy</span><span class="live"><b data-live="learned">0</b> ha</span></figcaption>
         </figure>
         <figure class="panel">
-          <video data-run="heuristic" poster="media/heuristic.jpg" muted playsinline preload="none" tabindex="-1" role="img" aria-label="Fire under the downwind rule"></video>
-          <figcaption><span class="who">Downwind rule</span><span class="live"><b data-live="heuristic">0</b> ha</span></figcaption>
+          <video data-run="rule" poster="media/rule.jpg" muted playsinline preload="none" tabindex="-1" role="img" aria-label="Fire under the written rule"></video>
+          <figcaption><span class="who">Written rule, same information</span><span class="live"><b data-live="rule">0</b> ha</span></figcaption>
         </figure>
         <figure class="panel panel-none">
           <video data-run="none" poster="media/none.jpg" muted playsinline preload="none" tabindex="-1" role="img" aria-label="Fire with no aircraft"></video>
@@ -73,18 +73,19 @@
         </div>
         <span class="clock mono" id="clock">00:00</span>
       </div>
+      <p class="scene-note">One example, not the average. It shows the first of the three trained networks; the second one only ties the written rule on this fire.</p>
       <p class="scene-note">Real terrain and aerial photography from before the fire. The simulator decides where the fire is and every figure; the smooth outline, flames, smoke and trees are illustrative.</p>
       <a class="viewer-link" href="viewer.html">Explore this fire in the 3D viewer <span aria-hidden="true">→</span></a>
     </section>
 
     <section class="claim" aria-labelledby="claim-title">
-      <h2 id="claim-title">Trained on 24 Spanish wildfires.<br><span>Tested on one it never saw.</span></h2>
+      <h2 id="claim-title">Trained on 24 Spanish wildfires.<br><span>Tested on two it never saw.</span></h2>
       <dl class="figures">
-        <div><dd>1,344</dd><dt>scenarios built from Copernicus EMS fire maps</dt></div>
-        <div><dd>288</dd><dt>held-out scenarios from the unseen fire (nine mapped areas)</dt></div>
-        <div class="win"><dd>−3.1 ha</dd><dt>burned on average against the downwind rule; a tie with the hold-aware rule</dt></div>
+        <div><dd>1,368</dd><dt>scenarios built from Copernicus EMS fire maps</dt></div>
+        <div><dd>312</dd><dt>of them from the two unseen fires (ten mapped areas)</dt></div>
+        <div class="win"><dd>−3.7 ha</dd><dt>burned on average against the written rule that gets the same information</dt></div>
       </dl>
-      <p class="claim-note">Four more fires chose which training checkpoint to keep. The tested fire took no part in either step.</p>
+      <p class="claim-note">Average of three trained networks: 35.0 ha against 38.7. A simpler rule that only drops on the flames burns 35.4, so the network is about as good as attacking the fire directly, not clearly better. In this simulator a flame put out never comes back, which favours that rule. Four more fires chose which training checkpoint to keep; the tested fires took no part in either step.</p>
     </section>
 
     <section class="outro" aria-labelledby="outro-title">

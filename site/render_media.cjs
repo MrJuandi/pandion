@@ -1,6 +1,6 @@
 /* Record the project-page videos from the 3D viewer: node site/render_media.cjs [NAME ...] [--still SECONDS]
  *
- * Reads site/viewer.html and writes site/media/NAME.mp4 and NAME.jpg for hero, learned, heuristic and none.
+ * Reads site/viewer.html and writes site/media/NAME.mp4 and NAME.jpg for hero, learned, rule and none.
  * Needs Playwright, Chrome with a GPU and ffmpeg. Each frame draws the recorded state at one episode time,
  * so a video position maps to an episode time: see CLIPS (site/landing.js uses the same numbers).
  */
@@ -15,7 +15,7 @@ const FPS = 24, PANEL = {width: 640, height: 640, from: 0, to: 3600, seconds: 45
 const CLIPS = {
   hero: {policy: 'Geographic PPO', width: 1600, height: 900, from: 1500, to: 2700, seconds: 24, crf: 32, key: 240, poster: 2100, thin: 0,
     view: (k) => ({x: 1060 + 60 * k, y: 3900, distance: 3500 - 250 * k, polar: 75 - 2 * k, azimuth: -52 + 10 * k})},
-  learned: {policy: 'Geographic PPO', ...PANEL}, heuristic: {policy: 'heuristic', ...PANEL}, none: {policy: 'no_intervention', ...PANEL},
+  learned: {policy: 'Geographic PPO', ...PANEL}, rule: {policy: 'blind_hold_aware_heuristic', ...PANEL}, none: {policy: 'no_intervention', ...PANEL},
 };
 
 async function record(name, still) {

@@ -138,12 +138,29 @@ def policy_replay(model, scenario: dict) -> dict:
     return replay
 
 
+def reference_replays(scenario: dict, inference: dict | None) -> list[dict]:
+    """The rules on one scenario, with the fleet and the water model of the policy they are compared with.
+
+    A policy with the measured sensor is also compared with the fair rule, which sees the same inputs."""
+    from .geographic_ppo import with_fleet, with_water_model
+    inference = inference or {}
+    flown = with_water_model(with_fleet([scenario], inference.get("fleet_size", 1)), inference.get("water_model") or {})[0]
+    rules = ["heuristic", "containment_heuristic", "no_intervention"]
+    if inference.get("measured_intensity"):
+        rules.insert(0, "blind_hold_aware_heuristic")
+    return [run_geographic_integrated(flown, policy=rule) for rule in rules]
+
+
 def build_workspace(scenarios_dir: Path, output_dir: Path, *, episodes: int = 2,
                     terrain_path: Path | None = None, terrain_scenario: Path | None = None,
                     checkpoint: Path | None = None, training_report: Path | None = None,
                     synthetic: bool = False, imagery_dir: Path | None = None,
                     display_imagery_dirs: list[Path] | None = None,
-                    device: str = "cpu", skip_forced: bool | None = None) -> dict:
+                    device: str = "cpu", skip_forced: bool | None = None,
+                    scenario_ids: list[str] | None = None) -> dict:
+    """``scenario_ids`` replays exactly those development cases, which the policy must not have used, and draws no other map."""
+    if scenario_ids and not checkpoint:
+        raise ValueError("chosen scenarios need a checkpoint and its training report")
     if episodes < 0:
         raise ValueError("episodes must be nonnegative")
     if bool(terrain_path) != bool(terrain_scenario):
@@ -157,6 +174,14 @@ def build_workspace(scenarios_dir: Path, output_dir: Path, *, episodes: int = 2,
     terrain = load_terrain(terrain_path, pilot) if terrain_path else None
     model, training = load_policy(checkpoint, training_report, splits["development"], imagery_dir=imagery_dir,
                                   device=device, skip_forced=skip_forced) if checkpoint else (None, None)
+    if scenario_ids:
+        seen = {entry["scenario_id"] for split in ("development", "selection")
+                for entry in training["dataset"].get("splits", {}).get(split, [])}
+        chosen = [case for case in splits["development"] if case["scenario_id"] in scenario_ids]
+        missing = set(scenario_ids) - {case["scenario_id"] for case in chosen}
+        if missing or seen & set(scenario_ids):
+            raise ValueError("not held out by this policy: " + ", ".join(sorted(missing | (seen & set(scenario_ids)))))
+        splits, episodes = {"development": chosen}, len(chosen)
     output_dir.mkdir(parents=True, exist_ok=True)
     replays = [pilot_map(pilot, terrain)] if terrain else []
     if replays:
@@ -167,10 +192,7 @@ def build_workspace(scenarios_dir: Path, output_dir: Path, *, episodes: int = 2,
             if split == "development" and index < episodes:
                 if model is not None:
                     episodes_here.append(policy_replay(model, scenario))
-                from .geographic_ppo import with_fleet
-                baseline_scenario = with_fleet([scenario], training["inference"]["fleet_size"] if training else 1)[0]
-                episodes_here.extend(run_geographic_integrated(baseline_scenario, policy=p) for p in
-                                     ("heuristic", "containment_heuristic", "no_intervention"))
+                episodes_here.extend(reference_replays(scenario, training["inference"] if training else None))
             else:
                 episodes_here.append(static_map(scenario))
             for replay in episodes_here:
@@ -255,9 +277,7 @@ def build_fold_workspace(scenarios_dir: Path, folds_dir: Path, output_dir: Path,
         training_runs.append(training)
         for case in selected:
             episodes_here = [policy_replay(model, case)]
-            baseline = with_fleet([case], training["inference"]["fleet_size"])[0]
-            episodes_here.extend(run_geographic_integrated(baseline, policy=p) for p in
-                                 ("heuristic", "containment_heuristic", "no_intervention"))
+            episodes_here.extend(reference_replays(case, training["inference"]))
             for replay in episodes_here:
                 decorated = decorate(replay, case, training=training if replay["policy"] == "Geographic PPO" else None)
                 replays.append(decorated)
@@ -288,7 +308,8 @@ def main() -> None:
     p.add_argument("--terrain-scenario", type=Path)
     p.add_argument("--folds-dir", type=Path, help="Completed fold reports and matching .pt checkpoints; replays held-out development cases per fold")
     p.add_argument("--scenario", action="append", metavar="ID",
-                   help="With --folds-dir: replay this held-out scenario instead of the first --episodes ones; repeatable")
+                   help="Replay this held-out scenario instead of the first --episodes ones; repeatable. "
+                   "Needs --folds-dir or --checkpoint")
     p.add_argument("--checkpoint", type=Path)
     p.add_argument("--training-report", type=Path)
     p.add_argument("--imagery-dir", type=Path, help="Relocated imagery directory, verified against report when bound; "
@@ -310,13 +331,11 @@ def main() -> None:
                 display_imagery_dirs=args.display_imagery_dir, device=args.device, skip_forced=args.skip_forced,
                 scenario_ids=args.scenario)
         else:
-            if args.scenario:
-                raise ValueError("--scenario requires --folds-dir")
             manifest = build_workspace(args.scenarios_dir, args.output_dir, episodes=args.episodes,
                                        terrain_path=args.terrain, terrain_scenario=args.terrain_scenario,
                                        checkpoint=args.checkpoint, training_report=args.training_report, synthetic=args.synthetic, imagery_dir=args.imagery_dir,
                                        display_imagery_dirs=args.display_imagery_dir,
-                                       device=args.device, skip_forced=args.skip_forced)
+                                       device=args.device, skip_forced=args.skip_forced, scenario_ids=args.scenario)
     except (OSError, ValueError) as exc:
         p.error(str(exc))
     print(f"Workspace: {args.output_dir / 'index.html'} ({manifest['scenario_count']} scenarios)")

@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pandion.viewer import build_viewer_html, strip_local_paths  # noqa: E402
 
 SCENARIO = "geographic-dev-emsr837_aoi07-06-mf00"
-POLICIES = {"PPO geográfico": "learned", "Geographic PPO": "learned", "heuristic": "heuristic", "no_intervention": "none"}
+POLICIES = {"PPO geográfico": "learned", "Geographic PPO": "learned", "blind_hold_aware_heuristic": "rule", "no_intervention": "none"}
 OUT = Path(__file__).with_name("data")
 
 
