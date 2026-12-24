@@ -17,7 +17,7 @@ from pandion.identity import audit_independence, content_hash, partition_holdout
 from pandion.multi_ignition_family import derive_scenario
 from pandion.parametric_actions import num_actions
 from pandion.policy_artifact import file_hash, load_policy_artifact, write_report
-from pandion.workspace import policy_replay, build_fold_workspace
+from pandion.workspace import build_fold_workspace, build_workspace, policy_replay, reference_replays
 
 
 def scenario(rows=12, horizon=180):
@@ -332,6 +332,50 @@ class FoldWorkspaceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "hash mismatch"):
                     build_fold_workspace(family, folds, root / "out")
                 loader.assert_not_called()
+
+    def test_references_fly_with_the_policy_fleet_and_water_model(self):
+        case = scenario(horizon=60)
+        water = {"burning_cells": True, "max_stacked_drops": None}
+        flown = []
+        def fly(given, policy):
+            flown.append((given["aircraft"]["fleet_size"], given["water_model"]))
+            return {"policy": policy}
+        with patch("pandion.workspace.run_geographic_integrated", side_effect=fly):
+            replays = reference_replays(case, {"fleet_size": 2, "water_model": water, "measured_intensity": True})
+            self.assertEqual([r["policy"] for r in replays],
+                             ["blind_hold_aware_heuristic", "heuristic", "containment_heuristic", "no_intervention"])
+            for fleet, model in flown:
+                self.assertEqual((fleet, {k: model[k] for k in water}), (2, water))
+            self.assertNotIn("burning_cells", case.get("water_model", {}))
+        self.assertEqual([r["policy"] for r in reference_replays(case, None)],
+                         ["heuristic", "containment_heuristic", "no_intervention"])
+
+    def test_chosen_scenarios_must_be_held_out_by_the_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); family, _, cases = self._fixture(root)
+            (root / "policy.pt").write_bytes(b"weights"); (root / "policy.json").write_text("{}")
+            used, unseen = (case["scenario_id"] for case in cases)
+            training = {"inference": {"fleet_size": 1}, "dataset": {"splits": {"development": [{"scenario_id": used}]}}}
+            def replay(model, case):
+                result = reference_replays(case, None)[-1]
+                result["policy"] = "Geographic PPO"
+                return result
+            def build(name, ids, checkpoint=root / "policy.pt"):
+                return build_workspace(family, root / name, checkpoint=checkpoint, training_report=checkpoint and root / "policy.json",
+                                       scenario_ids=ids)
+            with patch("pandion.workspace.load_geographic_split",
+                       side_effect=lambda split, *_, **__: cases if split == "development" else []), \
+                 patch("pandion.workspace.load_policy", return_value=("model", training)), \
+                 patch("pandion.workspace.policy_replay", side_effect=replay) as flown:
+                for name, ids in (("used", [used]), ("absent", [unseen, "absent"])):
+                    with self.assertRaisesRegex(ValueError, "not held out by this policy"):
+                        build(name, ids)
+                    self.assertFalse((root / name).exists())
+                with self.assertRaisesRegex(ValueError, "need a checkpoint"):
+                    build("none", [unseen], checkpoint=None)
+                flown.assert_not_called()
+                manifest = build("out", [unseen])
+            self.assertEqual((manifest["scenario_count"], manifest["replay_count"]), (1, 4))
 
 
 if __name__ == "__main__":

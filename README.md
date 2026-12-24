@@ -6,9 +6,9 @@
 
 **Where should the next drop go?** Pandion is a research simulator for wildfire response. A reinforcement-learning policy decides where and when water-dropping aircraft act, and is evaluated against transparent rules that receive the same observation. In the reported experiments that observation is an idealised real-time sensor: the whole grid's current fire state and the current weather interval, with no delay or noise (D-49, D-85).
 
-![The same fire under the learned policy, a downwind rule and no aircraft](docs/assets/three-controllers.gif)
+![The same fire under the learned policy, a written rule with the same information and no aircraft](docs/assets/three-controllers.gif)
 
-*One illustrative held-out episode (Plasencia, Spain; two aircraft, one hour). The learned policy shown is the earlier D-85 one, not the main configuration, and this is not the average result: see [Results](#results). Contains modified Copernicus Sentinel data 2025 and Copernicus EMS products. Wind and ignitions are synthetic.*
+*One illustrative held-out episode (Plasencia, Spain; two aircraft, one hour). The learned policy is the first of the three trained networks of the main configuration (141 ha; the written rule 152 ha, no aircraft 336 ha). The second network only ties the rule on this fire, and this is not the average result: see [Results](#results). Contains modified Copernicus Sentinel data 2025 and Copernicus EMS products. Wind and ignitions are synthetic.*
 
 **Status:** early research prototype. Physical validation is out of scope (D-109), the water-effect rule is provisional, and this is not an operational decision tool.
 
@@ -113,7 +113,7 @@ The project moves from one aircraft to two, and then to heterogeneous resources.
 - [REFERENCES.md](docs/REFERENCES.md) — related research and official data sources.
 - [PUBLICATION_CHECKLIST.md](docs/PUBLICATION_CHECKLIST.md) — checks before creating and publishing the GitHub repository.
 - [MAINTENANCE.md](docs/MAINTENANCE.md) — documentation ownership and change review rules.
-- [site/](site/index.html) — static project page. Serve `site/` locally with `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://127.0.0.1:8000/`. Its replay is copied, not recomputed, from a built workspace by `python3 site/extract_episode.py <workspace>/index.html` ([how to rebuild it](docs/USAGE.md#rebuilding-the-project-page)), which writes `site/data/` and `site/viewer.html`, the offline 3D viewer for the same scenario that the page links to. The page's videos are recorded from that viewer by `node site/render_media.cjs`.
+- [site/](site/index.html) — static project page. Serve `site/` locally with `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://127.0.0.1:8000/`. Its replay is copied, not recomputed, from a built workspace by `python3 site/extract_episode.py <workspace>/index.html` ([how to rebuild it](docs/USAGE.md#rebuilding-the-project-page)), which writes `site/data/` and `site/viewer.html`, the offline 3D viewer for the same scenario that the page links to. The page's videos are recorded from that viewer by `node site/render_media.cjs`, and the two pictures in this README by `node site/render_readme.cjs`.
 
 ## Scope and limitations
 

@@ -56,7 +56,7 @@ const server = createServer((request, response) => {
         assert(p.ha === p.expected[0], JSON.stringify(p));
       }
     }
-    assert.deepEqual((await state(page)).panels.map((p) => p.ha), [166, 279, 336]);
+    assert.deepEqual((await state(page)).panels.map((p) => p.ha), [141, 152, 336]);
 
     const calm = await open({viewport: {width: 390, height: 844}, reducedMotion: 'reduce'});
     await calm.evaluate(() => document.querySelector('.panels').scrollIntoView());

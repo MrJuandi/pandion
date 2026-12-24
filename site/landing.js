@@ -6,7 +6,7 @@
   // Video positions map to episode times exactly as site/render_media.cjs recorded them.
   const FPS = 24, HERO = { from: 1500, to: 2700, seconds: 24, poster: 2100 }, PANEL = { from: 0, to: E.horizon_s, seconds: 45, poster: 1800 };
   const T_END = E.horizon_s, CELL_HA = E.grid.cell_size_m ** 2 / 10000;
-  const RUN_ORDER = ["learned", "heuristic", "none"];
+  const RUN_ORDER = ["learned", "rule", "none"];
   const COLORS = { water: "#4cc3e0", plumage: "#e9ece6" };
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -76,13 +76,13 @@
     cctx.fillStyle = "#0f141b"; cctx.fillRect(0, 0, w, h);
     const cx = (t / T_END) * w;
     cctx.fillStyle = "rgba(233,236,230,0.05)"; cctx.fillRect(0, 0, cx, h);
-    for (const k of ["none", "heuristic", "learned"]) {
+    for (const k of ["none", "rule", "learned"]) {
       cctx.beginPath();
       for (let s = 0; s <= 160; s++) {
         const tt = (s / 160) * T_END, y = h - 6 * d - (areaAt(k, tt) / maxHa) * (h - 12 * d);
         s ? cctx.lineTo((tt / T_END) * w, y) : cctx.moveTo(0, y);
       }
-      cctx.strokeStyle = k === "learned" ? COLORS.water : k === "heuristic" ? "rgba(233,236,230,0.6)" : "rgba(255,107,44,0.75)";
+      cctx.strokeStyle = k === "learned" ? COLORS.water : k === "rule" ? "rgba(233,236,230,0.6)" : "rgba(255,107,44,0.75)";
       cctx.lineWidth = (k === "learned" ? 2 : 1.25) * d; cctx.stroke();
     }
     cctx.fillStyle = COLORS.plumage; cctx.fillRect(Math.round(cx) - d, 0, 2 * d, h);

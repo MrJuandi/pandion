@@ -281,7 +281,7 @@ cases from the development family and shows the fold/checkpoint in the viewer:
 python3 -m pandion.workspace --scenarios-dir runs/geographic-multi-ignition-family-d71-20261006 --folds-dir runs/geographic-holdout-folds-d71-20261006 --output-dir runs/workspace-d71 --episodes 1 --skip-forced
 ```
 
-`--scenario ID` (repeatable) replays exactly those held-out cases instead of the first ones.
+`--scenario ID` (repeatable) replays exactly those held-out cases instead of the first ones. It also works with `--checkpoint`, where a case the policy trained on or was selected with is rejected.
 
 ### Real surroundings
 
@@ -303,21 +303,24 @@ export SSL_CERT_FILE=runs/macos-roots.pem
 
 Repeat `--landscape` to put several places in one page. Replays on exactly that grid are then drawn inside the real landscape, at true scale, with daylight, haze, trees, flames and smoke. This adds about 11 MB to the page per place. Check the flight dates printed by the command: a photograph taken after the fire already shows the burn.
 
-The landscape is for display only. The simulator keeps its 100 m cells and its own elevations, and the fire cannot leave the dashed **Simulated area**. The recorded cells decide where the fire is; the smooth outline, flames, smoke and trees are illustrative. For the four published Plasencia episodes the drawn outline covers within 3 % of the recorded area from 29 ha upwards, and about 1 ha more than recorded when the fire is 8 to 10 ha. **Exact cells** in **Layers** draws the simulated cells, and every figure on the page comes from them.
+The landscape is for display only. The simulator keeps its 100 m cells and its own elevations, and the fire cannot leave the dashed **Simulated area**. The recorded cells decide where the fire is; the smooth outline, flames, smoke and trees are illustrative. For the five published Plasencia episodes, sampled every five minutes, the drawn outline covers within 4 % of the recorded area from 16 ha upwards, and about 1 ha more than recorded when the fire is 5 to 10 ha. **Exact cells** in **Layers** draws the simulated cells, and every figure on the page comes from them.
 
 ### Rebuilding the project page
 
-`site/` shows one held-out scenario of the D-85 policy, seed 43. Put `seed43.json`, `seed43.pt` and `seed43.pt.artifact.json` of `runs/geographic-vine-d85-20261117` in their own folder (`runs/folds-vine` below), then:
+`site/` shows one held-out scenario of the main configuration (D-107), first seed (42):
 
 ```sh
-python3 -m pandion.workspace --scenarios-dir runs/geographic-multi-ignition-family-d73-20261006 --folds-dir runs/folds-vine --output-dir runs/workspace-site --imagery-dir runs/geographic-imagery-s2-d73-px4-20261006 --display-imagery-dir runs/geographic-imagery-s2-d73-new-20261006 --scenario geographic-dev-emsr837_aoi07-06-mf00
+python3 -m pandion.workspace --scenarios-dir runs/geographic-multi-ignition-family-d73-20261006 --checkpoint runs/geographic-free-water-20261126/v1.pt --training-report runs/geographic-free-water-20261126/v1.json --output-dir runs/workspace-site --imagery-dir runs/geographic-imagery-s2-d73-px4-20261006 --display-imagery-dir runs/geographic-imagery-s2-d73-new-20261006 --scenario geographic-dev-emsr837_aoi07-06-mf00
 python3 site/extract_episode.py runs/workspace-site/index.html data/raw/ign-context-plasencia-20261222
 node site/render_media.cjs
+node site/render_readme.cjs
 ```
 
-The run is inference only. It must give 166 ha for the policy, 279 ha for the downwind rule and 336 ha without aircraft.
+The run is inference only. It must give 141 ha for the policy, 152 ha for the fair rule (`blind_hold_aware_heuristic`, same inputs) and 336 ha without aircraft. On this fire seed 44 also gives 141 ha and seed 43 gives 152 ha, a tie with the rule; the page says so.
 
-The last command records the page's videos and posters (`site/media/`, about 7 MB) from `site/viewer.html`. It needs Playwright, ffmpeg and a computer with a graphics card; `--still SECONDS` writes one picture to check a camera. Each video position stands for one episode time, so the hectares on the page are counted from the recorded cells at the frame shown. If a clip's times change, change them in `site/landing.js` too; `tests/site_browser.cjs` compares both.
+The rules fly with the fleet and the water model of the policy they are compared with.
+
+`render_media.cjs` records the page's videos and posters (`site/media/`, about 7 MB) from `site/viewer.html`. It needs Playwright, ffmpeg and a computer with a graphics card; `--still SECONDS` writes one picture to check a camera. Each video position stands for one episode time, so the hectares on the page are counted from the recorded cells at the frame shown. If a clip's times change, change them in `site/landing.js` too; `tests/site_browser.cjs` compares both. `render_readme.cjs` then records the README animation and viewer picture from the finished page.
 
 ### Notes on fold workspaces
 
