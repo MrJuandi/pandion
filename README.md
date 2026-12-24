@@ -140,4 +140,4 @@ The code and documentation are released under the [MIT license](LICENSE), © 202
 - **Three.js** in `pandion/viewer_assets/vendor/`: MIT, [its own notice](pandion/viewer_assets/vendor/THREE-LICENSE.txt).
 - **Maps, imagery and terrain** in `docs/assets/`, `site/` and any data you download: PNOA and MDT, CC BY 4.0 scne.es © IGN España; modified Copernicus Sentinel data and Copernicus EMS products, under the Copernicus terms; CORINE Land Cover 2018.
 
-Trained weights and scenario data are not published yet. Citation metadata has not been set.
+To cite Pandion, use [CITATION.cff](CITATION.cff). Trained weights and scenario data are not published yet, and the weights have no license.
