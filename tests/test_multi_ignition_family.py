@@ -1,10 +1,18 @@
 """Tests for the multi-focus, shifting-wind family and synthetic interval forcing."""
 
+import json
 from math import hypot
 from pathlib import Path
 import random
+import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+
+try:
+    import pyretechnics  # noqa: F401
+except ImportError as exc:
+    raise unittest.SkipTest("install requirements-standard.txt") from exc
 
 from pandion.environment import validate_forcing
 from pandion.geographic_family import build_synthetic_cems_fixture, canonical_hash, generate_geographic_scenario
@@ -16,6 +24,7 @@ from pandion.multi_ignition_family import (
     WIND_SEGMENT_S,
     build_multi_ignition_family,
     derive_scenario,
+    main,
     sample_foci,
     shifting_wind,
 )
@@ -37,6 +46,43 @@ def parent_scenario():
 
 
 class MultiIgnitionFamilyTests(unittest.TestCase):
+    def test_candidate_minimum_and_opt_in_provenance(self):
+        parent = parent_scenario()
+        parent["fire"]["fuel_grid"] = [[102] * 40 for _ in range(40)]
+        parent["fire"]["fuel_grid"][19][20] = 0
+        parent["fire"]["burn_mask"] = [[(r, c) in ((10, 10), (20, 20), (30, 30))
+                                        for c in range(40)] for r in range(40)]
+        parent.pop("scenario_hash")
+        parent["scenario_hash"] = canonical_hash(parent)
+        default = derive_scenario(parent, 0)
+        self.assertNotIn("ignition_candidate_count", default["provenance"])
+        self.assertEqual(default, derive_scenario(parent, 0, min_candidates=None))
+        accepted = derive_scenario(parent, 0, min_candidates=2)
+        self.assertEqual(accepted["provenance"].pop("ignition_candidate_count"), 2)
+        self.assertNotEqual(accepted.pop("scenario_hash"), default.pop("scenario_hash"))
+        self.assertEqual(accepted, default)
+        with self.assertRaisesRegex(ValueError, f"{parent['scenario_id']}: 2 ignition candidate cells, minimum is 3"):
+            derive_scenario(parent, 0, min_candidates=3)
+
+    def test_cli_passes_candidate_minimum_to_builder(self):
+        parent = parent_scenario()
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "manifest.json").write_text("{}")
+            output = root / "output"
+            args = ["multi_ignition_family", "--scenarios-dir", str(root), "--output-dir", str(output), "--synthetic", "--min-candidates", "10000"]
+            with patch.object(sys, "argv", args), patch("pandion.multi_ignition_family.load_geographic_split", return_value=[parent]):
+                with self.assertRaisesRegex(ValueError, "ignition candidate cells, minimum is 10000"):
+                    main()
+                self.assertFalse(output.exists())
+                args[-1] = "2"
+                main()
+            manifest = json.loads((output / "manifest.json").read_text())
+            self.assertEqual(manifest["multi_ignition"]["min_candidates"], 2)
+            for record in manifest["scenarios"]["development"]:
+                child = json.loads((output / "development" / (record["scenario_id"] + ".json")).read_text())
+                self.assertGreaterEqual(child["provenance"]["ignition_candidate_count"], 2)
+
     def test_rejects_multi_ignition_counts_that_overlap_next_parent_seeds(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

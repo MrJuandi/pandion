@@ -22,6 +22,7 @@ from typing import Any, Sequence
 import numpy as np
 from pyretechnics import fuel_models, surface_fire
 
+from .fire_standard import spread_distance_mode
 from .pilot_emsr578 import evaluate_spatial_overlap, extract_observed_mask
 from .pilot_terrain import load_terrain, scenario_sha256
 from .emsr578 import PRODUCTS
@@ -75,6 +76,7 @@ def simulate_pilot_spread(
     cell_area_ha = float(scenario["grid"]["cell_area_ha"])
     fuel = scenario["fuel_model"]
     init_mask = scenario["initial_burn_mask"]
+    along_slope = spread_distance_mode(scenario.get("fire", scenario)) == "along_slope"
 
     if moisture is None:
         moisture = deepcopy(DEFAULT_MOISTURE)
@@ -138,7 +140,10 @@ def simulate_pilot_spread(
         gx, gy = gradients[r][c]
         norm = hypot(dc, dr, gx * dc + gy * dr)
         direction = (dc / norm, dr / norm, (gx * dc + gy * dr) / norm)
-        return surface_fire.calc_surface_fire_behavior_in_direction(behavior[r][c], direction)["spread_rate"] / 60.0
+        rate_m_s = surface_fire.calc_surface_fire_behavior_in_direction(behavior[r][c], direction)["spread_rate"] / 60.0
+        if along_slope and direction[2]:
+            rate_m_s *= hypot(direction[0], direction[1])
+        return rate_m_s
 
     # Initialize arrival grid with initial burned perimeter
     arrival = [[float("inf") for _ in range(cols)] for _ in range(rows)]
@@ -189,7 +194,7 @@ def simulate_pilot_spread(
     if "min_x" in bounds and "min_y" in bounds:
         grid.update(origin_utm_easting_m=bounds["min_x"], origin_utm_northing_m=bounds["min_y"])
 
-    return {
+    result = {
         "schema_version": SIMULATION_SCHEMA_VERSION,
         "created_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "seed": None,
@@ -224,6 +229,9 @@ def simulate_pilot_spread(
         "arrival_time_s": [[round(v, 2) if isfinite(v) else None for v in row] for row in arrival],
         "simulated_burn_mask": simulated_mask,
     }
+    if along_slope:
+        result["parameters"]["spread_distance"] = "along_slope"
+    return result
 
 
 def evaluate_simulation_vs_satellite(

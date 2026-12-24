@@ -19,6 +19,7 @@ from typing import Any
 from pyretechnics import fuel_models, surface_fire
 
 from .environment import MOISTURE_KEYS, delivered_weather, edge_arrival, validate_forcing
+from .fire_standard import spread_distance_mode
 from .observation import build_reports, observe
 from .policies import MAX_STACKED_DROPS, candidate_cells, choose_order
 
@@ -162,6 +163,9 @@ def geographic_episode(
         raise ValueError("water_model.max_stacked_drops must be a positive integer or None")
     water_on_burning = water_model.get("burning_cells", False)
     burning_only = water_on_burning and water_model.get("candidates") == "burning_only"
+    record_held_burning_drops = water_model.get("record_held_burning_drops", False)
+    if not isinstance(record_held_burning_drops, bool):
+        raise ValueError("water_model.record_held_burning_drops must be a boolean")
 
     # Extract grid and fire parameters
     grid_meta = scenario["grid"]
@@ -172,6 +176,7 @@ def geographic_episode(
 
     # Fuel grid: integer codes (Scott & Burgan)
     fire_dict = scenario.get("fire", scenario)
+    along_slope = spread_distance_mode(fire_dict) == "along_slope"
     fuel_grid = fire_dict["fuel_grid"]
     init_mask = fire_dict.get("burn_mask", fire_dict.get("initial_burn_mask"))
     horizon_s = float(fire_dict.get("horizon_s", scenario.get("horizon_s", 3600.0)))
@@ -258,7 +263,10 @@ def geographic_episode(
         norm = hypot(dc, dr, gx * dc + gy * dr)
         direction = (dc / norm, dr / norm, (gx * dc + gy * dr) / norm)
         res = surface_fire.calc_surface_fire_behavior_in_direction(behavior, direction)
-        rate_cache[key] = max(0.001, float(res["spread_rate"]) / 60.0)
+        rate_m_s = max(0.001, float(res["spread_rate"]) / 60.0)
+        if along_slope and direction[2]:
+            rate_m_s *= hypot(direction[0], direction[1])
+        rate_cache[key] = rate_m_s
         intensity_cache[key] = float(res["fireline_intensity"])
 
     def spread_rate(r: int, c: int, dr: int, dc: int, index: int = 0) -> float:
@@ -312,6 +320,10 @@ def geographic_episode(
         if behavior is None:
             return 0.0
         head_rate_m_s = max(0.001, float(behavior["max_spread_rate"]) / 60.0)
+        if along_slope:
+            x, y, z = behavior["max_spread_direction"]
+            if z:
+                head_rate_m_s *= hypot(x, y)
         return cell_size / head_rate_m_s + anderson_residence_s(int(fuel_grid[r][c]), index)
 
     def is_burnable(r: int, c: int) -> bool:
@@ -514,6 +526,8 @@ def geographic_episode(
                     known_burning_drops.append([r, c])
                     burning_drop = True
                     update_knockdown(r, c)
+            elif water_on_burning and record_held_burning_drops and reached_at <= drop_time and (r, c) not in knocked_down and front_open(r, c):
+                known_burning_drops.append([r, c])
         drops_log.append({
             "time_s": round(drop_time, 2),
             "aircraft_index": aircraft_index, "water_l": capacity_l,
@@ -1000,6 +1014,8 @@ def geographic_episode(
         "decisions": decisions_log,
         "drops": drops_log,
     }
+    if along_slope:
+        result["spread_distance"] = "along_slope"
     if availability_field in ac_config:
         for state in result["aircraft_initial_state"]:
             stop = stopped_at(state["index"])

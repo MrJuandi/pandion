@@ -82,14 +82,19 @@ def shifting_wind(base_wind: tuple[float, float], horizon_s: float, moisture: di
     return forcing
 
 
-def derive_scenario(parent: dict[str, Any], index: int, *, seed: int = 0) -> dict[str, Any]:
+def derive_scenario(parent: dict[str, Any], index: int, *, seed: int = 0, min_candidates: int | None = None) -> dict[str, Any]:
     """Child scenario with several foci and, unless the parent has station forcing, shifting wind."""
+    candidates = ignition_candidates(parent["fire"])
+    if min_candidates is not None:
+        if type(min_candidates) is not int or min_candidates < 1:
+            raise ValueError("min_candidates must be a positive integer or None")
+        if len(candidates) < min_candidates:
+            raise ValueError(f"{parent['scenario_id']}: {len(candidates)} ignition candidate cells, minimum is {min_candidates}")
     rng = random.Random(f"{content_hash(parent)}:multi:{seed}:{index}")
     child = without_generation_times(parent)
     fire = child["fire"]
     fuel = fire["fuel_grid"]
     rows, cols = len(fuel), len(fuel[0])
-    candidates = ignition_candidates(parent["fire"])
     foci = sample_foci(candidates, rng.randint(*FOCI_RANGE), rng)
     if len(foci) < FOCI_RANGE[0]:
         raise ValueError(f"{parent['scenario_id']}: cannot place {FOCI_RANGE[0]} separated foci")
@@ -137,6 +142,8 @@ def derive_scenario(parent: dict[str, Any], index: int, *, seed: int = 0) -> dic
     ]
     provenance["foci_sampling"] = ("burnable cells inside the CEMS mapped burned area, at least "
                                    f"{MIN_SEPARATION_CELLS} cells apart; not reported ignition origins")
+    if min_candidates is not None:
+        provenance["ignition_candidate_count"] = len(candidates)
     provenance["initial_burned_cells"] = sum(map(sum, fire["burn_mask"]))
     assumptions = provenance.setdefault("assumptions", {})
     assumptions["initial_state"] = "synthetic_multi_focus_inside_cems_burned_area"
@@ -153,6 +160,7 @@ def build_multi_ignition_family(
     *,
     synthetic: bool = False,
     seed: int = 0,
+    min_candidates: int | None = None,
 ) -> dict[str, Any]:
     """Derive and save the family from a manifest-verified geographic environment family."""
     scenarios_dir, output_dir = Path(scenarios_dir), Path(output_dir)
@@ -165,7 +173,7 @@ def build_multi_ignition_family(
         raise ValueError(f"At most {IGNITION_SEED_BAND_SIZE} scenarios per parent fit in the multi-ignition seed band")
     parent_manifest = json.loads((scenarios_dir / "manifest.json").read_text(encoding="utf-8"))
     derived = {
-        split: [derive_scenario(parent, i, seed=seed)
+        split: [derive_scenario(parent, i, seed=seed, min_candidates=min_candidates)
                 for parent in load_geographic_split(split, scenarios_dir, synthetic=synthetic)
                 for i in range(counts[split])]
         for split in SPLITS
@@ -194,6 +202,8 @@ def build_multi_ignition_family(
             for split, items in derived.items()
         },
     })
+    if min_candidates is not None:
+        manifest["multi_ignition"]["min_candidates"] = min_candidates
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     for split, items in derived.items():
@@ -212,11 +222,12 @@ def main() -> None:
         parser.add_argument(f"--{split}-scenarios", type=int, default=DEFAULT_SCENARIOS[split],
                             help=f"Scenarios per {split} parent")
     parser.add_argument("--seed", type=int, default=0, help="Explicit experimental seed (independent of generation time)")
+    parser.add_argument("--min-candidates", type=int, help="Minimum number of eligible ignition cells required per parent")
     parser.add_argument("--synthetic", action="store_true", help="Parent is an explicitly generated synthetic family")
     args = parser.parse_args()
     result = build_multi_ignition_family(args.scenarios_dir, args.output_dir,
                                          {split: getattr(args, f"{split}_scenarios") for split in SPLITS},
-                                         synthetic=args.synthetic, seed=args.seed)
+                                         synthetic=args.synthetic, seed=args.seed, min_candidates=args.min_candidates)
     print(json.dumps(result["manifest"]["counts"]))
 
 
