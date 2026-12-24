@@ -107,16 +107,28 @@ def dilate(mask: np.ndarray, radius_px: int) -> np.ndarray:
     return out
 
 
-def obscured_mask(scl: np.ndarray, buffer_px: int = 0) -> np.ndarray:
-    """Pixels whose surface is hidden or invalid, buffered by buffer_px."""
-    if scl.size == 0:
+def with_margin(grid: dict, margin_px: int) -> dict:
+    """The same raster grid with margin_px more pixels on every side."""
+    a, b, c, d, e, f = grid["transform"]
+    return {**grid, "width": grid["width"] + 2 * margin_px, "height": grid["height"] + 2 * margin_px,
+            "transform": [a, b, c - margin_px * a, d, e, f - margin_px * e]}
+
+
+def obscured_mask(scl: np.ndarray, buffer_px: int = 0, margin_px: int = 0) -> np.ndarray:
+    """Pixels whose surface is hidden or invalid, buffered by buffer_px.
+
+    ``scl`` may carry margin_px extra pixels on every side (see ``with_margin``): they are
+    buffered too and then cut off, so a cloud just outside the crop still hides its edge.
+    """
+    if min(scl.shape) <= 2 * margin_px:
         raise ValueError("empty SCL crop")
-    return dilate(np.isin(scl, OBSCURED_SCL_CLASSES), buffer_px)
+    mask = dilate(np.isin(scl, OBSCURED_SCL_CLASSES), buffer_px)
+    return mask[margin_px:mask.shape[0] - margin_px, margin_px:mask.shape[1] - margin_px]
 
 
-def obscured_fraction(scl: np.ndarray, buffer_px: int = 0) -> float:
-    """Fraction of SCL pixels whose surface is hidden, invalid or within the buffer."""
-    return float(obscured_mask(scl, buffer_px).mean())
+def obscured_fraction(scl: np.ndarray, buffer_px: int = 0, margin_px: int = 0) -> float:
+    """Fraction of the crop whose surface is hidden, invalid or within the buffer."""
+    return float(obscured_mask(scl, buffer_px, margin_px).mean())
 
 
 def buffer_pixels(pixel_size_m: float) -> int:
@@ -155,15 +167,21 @@ def _read_aligned(href: str, crs: str, grid: dict, resampling_name: str) -> np.n
                 return vrt.read()
 
 
+def _read_scl(item: dict, crs: str, grid: dict, buffer_px: int) -> np.ndarray:
+    """Scene classification of the crop plus buffer_px pixels on every side."""
+    return _read_aligned(item["assets"]["scl"]["href"], crs, with_margin(grid, buffer_px), "nearest")[0]
+
+
 def rank_scenes(items: list[dict], scl_reader, buffer_px: int = 0) -> list[tuple[dict, float]]:
     """Rank scenes by obscured fraction inside the crop (then newest first).
 
     Tile-wide eo:cloud_cover is a poor proxy for a 4 km crop, so every scene in
-    the window is screened with its own SCL layer.
+    the window is screened with its own SCL layer. ``scl_reader`` returns the
+    crop with buffer_px extra pixels on every side.
     """
     if not items:
         raise ValueError("no Sentinel-2 scenes in the search window")
-    scored = [(item, obscured_fraction(scl_reader(item), buffer_px)) for item in items]
+    scored = [(item, obscured_fraction(scl_reader(item), buffer_px, buffer_px)) for item in items]
     return sorted(scored, key=lambda pair: (pair[1], -_utc(pair[0]["properties"]["datetime"]).timestamp()))
 
 
@@ -241,15 +259,14 @@ def acquire_imagery(scenarios_dir: Path, output_dir: Path, *, px_per_cell: int =
         })
         items = [it for it in found.get("features", []) if "visual" in it["assets"] and "scl" in it["assets"]]
         scl_grid = target_grid(rows, cols, size, x0, y0, 1)
-        ranked = rank_scenes(
-            items, lambda it: _read_aligned(it["assets"]["scl"]["href"], crs, scl_grid, "nearest")[0],
-            buffer_pixels(scl_grid["pixel_size_m"]))
+        scl_buffer, buffer = buffer_pixels(scl_grid["pixel_size_m"]), buffer_pixels(grid["pixel_size_m"])
+        ranked = rank_scenes(items, lambda it: _read_scl(it, crs, scl_grid, scl_buffer), scl_buffer)
         layers, used = [], []
         for item, fraction in ranked[:MAX_SCENES_COMPOSITED]:
             visual = np.moveaxis(_read_aligned(item["assets"]["visual"]["href"], crs, grid, "bilinear"), 0, -1)
-            scl = _read_aligned(item["assets"]["scl"]["href"], crs, grid, "nearest")[0]
+            scl = _read_scl(item, crs, grid, buffer)
             # Bilinear TCI is zero where the scene has no data.
-            clear = ~obscured_mask(scl, buffer_pixels(grid["pixel_size_m"])) & (visual.max(axis=-1) > 0)
+            clear = ~obscured_mask(scl, buffer, buffer) & (visual.max(axis=-1) > 0)
             visual = visual.astype(np.uint8)
             if layers:
                 visual = match_to_reference(visual, clear, layers[0][0], layers[0][1])

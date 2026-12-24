@@ -1,6 +1,8 @@
 """Offline tests for the real surroundings drawn by the 3D viewer."""
 import base64
+from contextlib import redirect_stdout
 import hashlib
+from io import StringIO
 import json
 from pathlib import Path
 import re
@@ -12,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 import numpy as np
 
 from pandion.geodesy import utm_to_wgs84, wgs84_to_utm
-from pandion.landscape import (SCHEMA_VERSION, TERRAIN_CRS, _boxes, _terrain_subset, acquire_landscape, landscape_payload,
+from pandion.landscape import (SCHEMA_VERSION, TERRAIN_CRS, _boxes, _fetch, _terrain_subset, acquire_landscape, landscape_payload,
                                read_ascii_grid, reproject_axes, sample_grid)
 from pandion.viewer import build_viewer_html
 
@@ -147,6 +149,23 @@ class LandscapeTests(unittest.TestCase):
         for i, j in ((0, 0), (17, 23), (40, 51), (len(ys) - 1, len(xs) - 1)):
             exact = wgs84_to_utm(*utm_to_wgs84(xs[j], ys[i], zone=29), zone=30)
             np.testing.assert_allclose((east[i, j], north[i, j]), exact, atol=0.05)
+
+    def test_an_error_reply_is_never_kept_as_a_file(self):
+        good = {".asc": (self.directory / "x-near.asc").read_bytes(), ".jpg": JPEG}
+        short = b"ncols 2\nnrows 2\nxllcorner 0\nyllcorner 0\ncellsize 5\n1 2 3\n"
+        for suffix, bad in ((".asc", b"<ExceptionReport>busy</ExceptionReport>"), (".asc", short), (".jpg", b"<ServiceException/>")):
+            path = self.directory / f"new{suffix}"
+            with self.subTest(suffix=suffix, bad=bad):
+                path.unlink(missing_ok=True)
+                with mock.patch("pandion.landscape._get", return_value=bad), self.assertRaisesRegex(RuntimeError, "no usable file"):
+                    _fetch("url", path)
+                self.assertEqual(list(self.directory.glob(f"new{suffix}*")), [])
+                # A bad file left by an earlier version is replaced; a good one is kept without a request.
+                path.write_bytes(bad)
+                with mock.patch("pandion.landscape._get", return_value=good[suffix]) as get, redirect_stdout(StringIO()):
+                    _fetch("url", path)
+                    _fetch("url", path)
+                self.assertEqual((get.call_count, path.read_bytes()), (1, good[suffix]))
 
     def test_changed_files_are_rejected(self):
         (self.directory / "x-near.jpg").write_bytes(JPEG + b"x")

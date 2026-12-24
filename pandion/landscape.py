@@ -126,13 +126,35 @@ def _get(url: str) -> bytes:
         return response.read()
 
 
+def _check_file(path: Path) -> None:
+    """Raise ValueError unless the file is a JPEG photo or a complete terrain grid, as its name says."""
+    if ".jpg" in path.suffixes:
+        with path.open("rb") as source:
+            start = source.read(200)
+        if start[:2] != b"\xff\xd8":
+            raise ValueError(f"no JPEG image in {path}: {start!r}")
+    else:
+        read_ascii_grid(path)
+
+
 def _fetch(url: str, path: Path) -> None:
+    """Download to ``path`` unless a valid file is there; an error reply never takes its place."""
     if path.exists():
-        return
-    body = _get(url)
-    if path.suffix == ".jpg" and body[:2] != b"\xff\xd8":
-        raise RuntimeError(f"the orthophoto service returned no image: {body[:200]!r}")
-    path.write_bytes(body)
+        try:
+            return _check_file(path)
+        except ValueError as exc:
+            print(f"downloading again: {exc}")
+    partial = path.with_name(path.name + ".part")
+    try:
+        partial.write_bytes(_get(url))
+        try:
+            _check_file(partial)
+        except ValueError as exc:
+            raise RuntimeError(f"the service returned no usable file for {path.name}: {exc}; "
+                               f"reply starts {partial.read_bytes()[:200]!r}") from exc
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def _photo_dates(crs: str, box: Sequence[float]) -> list[str]:

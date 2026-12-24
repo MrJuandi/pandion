@@ -28,6 +28,7 @@ from pandion.imagery_acquire import (
     rank_scenes,
     search_window,
     target_grid,
+    with_margin,
 )
 
 
@@ -73,6 +74,45 @@ class ImageryAcquireTests(unittest.TestCase):
         self.assertTrue(buffered[1:4, 1:4].all())
         self.assertEqual(buffer_pixels(12.5), 8)
         self.assertEqual(buffer_pixels(100.0), 1)
+
+    def test_margin_grid_keeps_the_crop_pixels_in_place(self):
+        grid = target_grid(2, 3, 100.0, 1000.0, 2000.0, 8)
+        wide = with_margin(grid, 8)
+        self.assertEqual((wide["width"], wide["height"]), (24 + 16, 16 + 16))
+        self.assertEqual(wide["transform"], [12.5, 0.0, 900.0, 0.0, -12.5, 2300.0])
+
+    def test_cloud_outside_the_crop_hides_its_edge(self):
+        """DATA-02: ranking and compositing must buffer before cutting to the crop."""
+        west = 1000.0
+        scenes = [{**item(name, date), "assets": {"visual": {"href": f"{name}/visual"}, "scl": {"href": f"{name}/scl"}}}
+                  for name, date in (("filler", "2022-04-01T10:00:00Z"), ("edge", "2022-05-01T10:00:00Z"))]
+
+        def read(href, crs, grid, resampling):
+            shape = (grid["height"], grid["width"])
+            name, layer = href.split("/")
+            if layer == "visual":
+                return np.full((3, *shape), 50 if name == "filler" else 200, dtype=np.uint8)
+            xs = grid["transform"][2] + (np.arange(grid["width"]) + .5) * grid["pixel_size_m"]
+            # "edge" has a cloud touching the crop from outside; "filler" has one over the east.
+            hidden = xs < west if name == "edge" else xs > west + 300
+            return np.where(hidden, 9, 4)[None].repeat(shape[0], axis=0)[None]
+
+        def service(url, payload=None):
+            return {"features": scenes} if payload else {"activationTime": "2022-06-16T13:04:00"}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            family = Path(tmp) / "family"
+            (family / "development").mkdir(parents=True)
+            case = scenario(rows=4, cols=4, x0=west, y0=2000.0)
+            (family / "development" / "a.json").write_text(json.dumps(case))
+            with patch.object(imagery_acquire, "_read_aligned", read), patch.object(imagery_acquire, "_http_json", service), \
+                    redirect_stdout(StringIO()):
+                source = acquire_imagery(family, Path(tmp) / "out")["EMSR578"]
+            image = load_activation_image(Path(tmp) / "out", case)[..., 0]
+        self.assertEqual([(s["id"], s["crop_obscured_fraction"]) for s in source["candidates_screened"]],
+                         [("edge", 0.25), ("filler", 0.5)])
+        self.assertTrue((image[:, :8] == 50).all())
+        self.assertTrue((image[:, 8:] == 200).all())
 
     def test_rank_scenes_uses_crop_screening_not_tile_cloud(self):
         cloudy_tile = item("a", "2022-05-01T10:00:00Z", cloud=80.0)

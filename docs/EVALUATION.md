@@ -1138,3 +1138,16 @@ Two of the D-116 fixes change what the D-107 networks see: a knocked-down cell n
 | Minus `hold_aware_heuristic`, burning cells only | −0.485 | −0.488 |
 
 The one change comes from the brightness rule: flown with that fix alone, the networks give the same result. The tables above keep the stored values. The selection and training scenarios of D-107 and the policies of D-97 to D-104, which also use these target features, were not flown again.
+
+### Runs that no longer exist
+
+Checked on 2026-12-24. The run folders below are cited in this repository but are gone. Their figures stay as recorded when they were measured; they cannot be recomputed from weights or per-scenario records, only by training again.
+
+| Runs (under `runs/`) | Decisions | What is lost |
+|---|---|---|
+| `geographic-measured-intensity-20261125`, `geographic-no-limit-20261125`, `geographic-thermal-only-20261125`, `geographic-target-features-20261125`, `geographic-learned-water-20261125`, `geographic-learned-water-b-20261125`, `geographic-learned-burn-20261125`, `geographic-continue-a-20261126`, `geographic-arrival-b-20261126`, `geographic-arrival-c-20261126`, `geographic-arrival-d-20261126`, `geographic-hard-fires-20261126`, `geographic-frontier-20261126` | D-91 to D-104 | Weights, training reports, written criteria and flights of every policy without the spread formula trained before D-107 |
+| `ensemble.py`, `why_lose.py`, `reach.py`, `escape.py` in `fair-rule-comparison-20261126` | D-103, D-104 | The analysis scripts and their output; the folder and its other scripts remain |
+
+**Cause:** the runs in the first row were written inside a secondary worktree, where `runs/` is ignored by Git, and were deleted with that worktree on 2026-11-27 after its branch had been merged. Only some folders had been copied to the main checkout. When the four scripts were lost is not known. The timing runs cited in [TRAINING_PERFORMANCE.md](TRAINING_PERFORMANCE.md) do exist, in the owner's archive of old worktrees.
+
+**What this affects:** the D-104 figures in the README (77.45 / 47.03 ha) and the policy rows of the sections on D-91 to D-104. **What it does not affect:** the D-84 and D-85 checkpoints; the three D-107 networks with their code copy, reports and flights; the learned speed, water and arrival maps; and the results of the rules, all of which remain on disk. The D-104 recipe is preserved: D-107 is the same recipe with the free-water options (`geographic-free-water-20261126/run.sh`), and the action mode is in the current code.
