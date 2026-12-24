@@ -1,12 +1,15 @@
 """Verified checkpoint/report binding and shared geographic inference loading."""
 from __future__ import annotations
 
-from hashlib import sha256
+from contextlib import contextmanager
+from hashlib import file_digest, sha256
+from math import isfinite
 import importlib.metadata
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import platform
 import subprocess
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from .identity import content_hash
@@ -15,8 +18,96 @@ SCHEMA_VERSION = "nightjar-policy-artifact-0.1"
 REPORT_SCHEMAS = {f"nightjar-geographic-ppo-{kind}-0.1" for kind in ("smoke", "train", "selection", "eval")}
 
 
+def _finite_float(value: str) -> float:
+    number = float(value)
+    if not isfinite(number):
+        raise ValueError(f"non-finite JSON number {value}")
+    return number
+
+
+def read_json_object(path: Path) -> dict:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"), parse_float=_finite_float, parse_constant=_finite_float)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    if not isinstance(value, dict):
+        raise ValueError(f"{path}: expected a JSON object")
+    return value
+
+
+def local_filename(name: str, source: Path | str) -> str:
+    if (not isinstance(name, str) or not name or name in (".", "..") or "\x00" in name
+            or "/" in name or "\\" in name or PureWindowsPath(name).drive):
+        raise ValueError(f"{source}: invalid local filename {name!r}")
+    return name
+
+
+def check_new_directory(path: Path, error=FileExistsError) -> None:
+    if path.exists() and (not path.is_dir() or any(path.iterdir())):
+        raise error(f"Refusing to mix with existing data in {path}; output must be new or empty")
+
+
+@contextmanager
+def staged_directory(path: Path):
+    """Fill a hidden sibling folder and give it its final name only when the block ends well."""
+    check_new_directory(path)
+    path = path.resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=path.parent, prefix=f".{path.name}-") as temporary:
+        stage = Path(temporary) / path.name
+        stage.mkdir()
+        yield stage
+        check_new_directory(path)
+        stage.replace(path)
+
+
+@contextmanager
+def staged_file(path: Path):
+    """Write a hidden sibling and rename it over ``path`` only when the block ends well."""
+    if path.is_dir():
+        raise IsADirectoryError(f"{path}: expected an output file")
+    if path.exists() and not path.is_file():  # a pipe or /dev/stdout cannot be replaced
+        yield path
+        return
+    path = path.resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=path.parent, prefix=f".{path.name}-") as temporary:
+        stage = Path(temporary) / path.name
+        yield stage
+        stage.replace(path)
+
+
+def atomic_write(path: Path, payload: str | bytes) -> None:
+    with staged_file(path) as stage:
+        if isinstance(payload, bytes):
+            stage.write_bytes(payload)
+        else:
+            stage.write_text(payload, encoding="utf-8")
+
+
+def write_with_companion(primary: Path, payload: str | bytes, companion: Path, content: str) -> None:
+    """Publish the primary last and restore the companion if publication raises."""
+    companion = companion.resolve()
+    if companion.is_dir():
+        raise ValueError(f"{companion}: expected an output file")
+    previous = companion.read_bytes() if companion.exists() else None
+    secondary = content.encode()
+    try:
+        with staged_file(primary) as stage:
+            stage.write_bytes(payload.encode() if isinstance(payload, str) else payload)
+            atomic_write(companion, secondary)
+    except BaseException:
+        if companion.is_file() and companion.read_bytes() == secondary:
+            if previous is None:
+                companion.unlink()
+            elif previous != secondary:
+                atomic_write(companion, previous)
+        raise
+
+
 def file_hash(path: Path | str) -> str:
-    return sha256(Path(path).read_bytes()).hexdigest()
+    with Path(path).open("rb") as file:
+        return file_digest(file, "sha256").hexdigest()
 
 
 def _auxiliary_paths(config: dict) -> dict[str, str]:
@@ -42,6 +133,8 @@ def execution_provenance() -> dict:
 
 
 def inference_config(report: dict) -> dict:
+    if not isinstance(report, dict):
+        raise ValueError("training report must be an object")
     recurrent = report.get("recurrent")
     if not isinstance(recurrent, bool):
         raise ValueError("training report must specify recurrent configuration")
@@ -55,11 +148,15 @@ def inference_config(report: dict) -> dict:
     for key in ("include_ros", "include_thermal", "slot_features", "skip_forced"):
         if report.get(key) is not None and not isinstance(report[key], bool):
             raise ValueError(f"{key} must be boolean")
+    ppo = report.get("ppo", {})
+    distances = report.get("drop_distances")
+    if not isinstance(ppo, dict) or (distances is not None and not isinstance(distances, (list, tuple))):
+        raise ValueError("invalid PPO or drop_distances configuration")
     inference = {"input_mode": input_mode, "action_mode": action_mode, "recurrent": recurrent,
                  "fleet_size": fleet_size, "include_ros": report.get("include_ros", False),
                  "include_thermal": report.get("include_thermal", False),
                  "slot_features": report.get("slot_features"),
-                 "skip_forced": report.get("skip_forced", report.get("ppo", {}).get("skip_forced")),
+                 "skip_forced": report.get("skip_forced", ppo.get("skip_forced")),
                  "imagery_dir": report.get("imagery_dir"),
                  "drop_distances": list(report.get("drop_distances") or [0])}
     # Other optional keys appear only when enabled, preserving older bindings.
@@ -100,7 +197,7 @@ def write_report(report: dict, report_path: Path, checkpoint: Path | None = None
     if imagery:
         sources = Path(imagery) / "sources.json"
         if sources.is_file():
-            report.setdefault("dataset", {})["imagery_content_sha256"] = content_hash(json.loads(sources.read_text()))
+            report.setdefault("dataset", {})["imagery_content_sha256"] = content_hash(read_json_object(sources))
     if checkpoint is not None and checkpoint.is_file():
         config = inference_config(report)
         artifact = {"schema_version": SCHEMA_VERSION,
@@ -113,18 +210,27 @@ def write_report(report: dict, report_path: Path, checkpoint: Path | None = None
         if bind_best and best_checkpoint.is_file():
             artifact["best_checkpoint_sha256"] = file_hash(best_checkpoint)
         report["artifact"] = artifact
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
-    if "artifact" in report and attach_sidecar:
-        sidecar = {**report["artifact"], "checkpoint": str(checkpoint.resolve()),
-                   "report": str(report_path.resolve()), "report_sha256": file_hash(report_path)}
-        Path(str(checkpoint) + ".artifact.json").write_text(json.dumps(sidecar, indent=2) + "\n")
+    payload = (json.dumps(report, indent=2, allow_nan=False) + "\n").encode()
+    if checkpoint is None or "artifact" not in report:
+        atomic_write(report_path, payload)
+        return
+    sidecar_path = Path(str(checkpoint) + ".artifact.json")
+    if report_path.resolve() in (checkpoint.resolve(), sidecar_path.resolve()):
+        raise ValueError(f"{report_path}: report would overwrite its checkpoint or sidecar")
+    if not attach_sidecar:
+        atomic_write(report_path, payload)
+        return
+    sidecar = {**report["artifact"], "checkpoint": str(checkpoint.resolve()),
+               "report": str(report_path.resolve()), "report_sha256": sha256(payload).hexdigest()}
+    write_with_companion(report_path, payload, sidecar_path, json.dumps(sidecar, indent=2, allow_nan=False) + "\n")
 
 
 def verify_binding(checkpoint: Path, report_path: Path, report: dict) -> bool:
     """Validate weights and any exact-report sidecar without importing torch."""
     artifact = report.get("artifact")
     digest = file_hash(checkpoint)
+    if artifact is not None and not isinstance(artifact, dict):
+        raise ValueError(f"{report_path}: checkpoint binding must be an object")
     if artifact:
         bound = artifact.get("inference")
         config = inference_config(report)
@@ -133,7 +239,7 @@ def verify_binding(checkpoint: Path, report_path: Path, report: dict) -> bool:
                 or artifact.get("checkpoint_sha256") != digest
                 or not isinstance(bound, dict)
                 or {"drop_distances": [0], **bound} != config):
-            raise ValueError("checkpoint/report binding mismatch")
+            raise ValueError(f"{report_path}: checkpoint/report binding mismatch for {checkpoint}")
         aux_hashes = artifact.get("auxiliary_sha256")
         if aux_hashes is not None:
             aux = _auxiliary_paths(config)
@@ -145,13 +251,13 @@ def verify_binding(checkpoint: Path, report_path: Path, report: dict) -> bool:
                     raise ValueError(f"auxiliary weights {key} binding mismatch: {path}")
     sidecar_path = Path(str(checkpoint) + ".artifact.json")
     if sidecar_path.exists():
-        sidecar = json.loads(sidecar_path.read_text())
+        sidecar = read_json_object(sidecar_path)
         if sidecar.get("checkpoint_sha256") != digest:
-            raise ValueError("checkpoint sidecar/report binding mismatch")
+            raise ValueError(f"{sidecar_path}: checkpoint sidecar/report binding mismatch for {report_path}")
         # Evaluation reports are separate consumers of the training artifact;
         # writing/reading them must not replace its original report binding.
         if report.get("schema_version") != "nightjar-geographic-ppo-eval-0.1" and sidecar.get("report_sha256") != file_hash(report_path):
-            raise ValueError("checkpoint sidecar/report binding mismatch")
+            raise ValueError(f"{sidecar_path}: checkpoint sidecar/report binding mismatch for {report_path}")
     return bool(artifact)
 
 
@@ -159,25 +265,38 @@ def load_policy_artifact(checkpoint: Path, report_path: Path, scenarios: list[di
                          imagery_dir: Path | None = None, device: str = "cpu",
                          skip_forced: bool | None = None) -> tuple[Any, dict]:
     """Validate dataset/report identity before constructing a model or reading weights."""
-    report = json.loads(report_path.read_text())
+    report = read_json_object(report_path)
     if report.get("schema_version") not in REPORT_SCHEMAS:
-        raise ValueError("workspace requires a geographic report with dataset provenance")
+        raise ValueError(f"{report_path}: workspace requires a geographic report with dataset provenance")
     training_dataset = report.get("dataset", {})
     if report["schema_version"] == "nightjar-geographic-ppo-eval-0.1":
         training_dataset = report.get("training_artifact", {}).get("dataset", training_dataset)
-    entries = training_dataset.get("splits", {}).get("development", [])
+    splits = training_dataset.get("splits") if isinstance(training_dataset, dict) else None
+    entries = splits.get("development", []) if isinstance(splits, dict) else []
+    if (not isinstance(entries, list) or not entries or any(not isinstance(item, dict)
+            or not isinstance(item.get("scenario_id"), str) or not isinstance(item.get("scenario_hash"), str) for item in entries)):
+        raise ValueError(f"{report_path}: invalid training membership or report does not match the verified development family")
     config = inference_config(report)
     from .geographic_ppo import with_fleet, with_water_model, build_policy_model
     configured = with_water_model(with_fleet(scenarios, config["fleet_size"]), config.get("water_model", {}))
     available = {s["scenario_id"]: s["scenario_hash"] for s in configured}
     if not entries or len({e.get("scenario_id") for e in entries}) != len(entries) or any(
             available.get(e.get("scenario_id")) != e.get("scenario_hash") for e in entries):
-        raise ValueError("training report does not match the verified development family")
+        raise ValueError(f"{report_path}: training report does not match the verified development family")
     digest = file_hash(checkpoint)
     artifact = report.get("artifact")
     verify_binding(checkpoint, report_path, report)
     import torch
-    state = torch.load(checkpoint, weights_only=True, map_location=device)
+    from pickle import UnpicklingError
+
+    try:
+        state = torch.load(checkpoint, weights_only=True, map_location=device)
+    except (EOFError, RuntimeError, ValueError, UnpicklingError) as exc:
+        raise ValueError(f"{checkpoint}: invalid checkpoint: {exc}") from exc
+    if not isinstance(state, dict) or any(not isinstance(value, torch.Tensor) for value in state.values()):
+        raise ValueError(f"{checkpoint}: expected a checkpoint tensor state dictionary")
+    if any(value.isnan().any() for value in state.values()):
+        raise ValueError(f"{checkpoint}: the weights contain NaN")
     warnings = []
     if not artifact:
         warnings.append("Legacy weights: checkpoint/report association is caller supplied, not historically verified.")
@@ -209,7 +328,7 @@ def load_policy_artifact(checkpoint: Path, report_path: Path, scenarios: list[di
     if image_path is not None and config["input_mode"] == "image":
         manifest = image_path / "sources.json"
         expected = report.get("dataset", {}).get("imagery_content_sha256")
-        if expected and content_hash(json.loads(manifest.read_text())) != expected:
+        if expected and content_hash(read_json_object(manifest)) != expected:
             raise ValueError("imagery manifest content differs from training report")
     member_ids = {e["scenario_id"] for e in entries}
     scenario = next(s for s in configured if s["scenario_id"] in member_ids)

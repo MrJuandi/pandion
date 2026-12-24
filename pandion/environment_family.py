@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 from copy import deepcopy
 from datetime import datetime, timezone
-import json
 import math
 from pathlib import Path
 from typing import Any
@@ -18,7 +17,8 @@ from urllib.parse import urlencode
 
 from .identity import IDENTITY_VERSION, without_generation_times
 from .cems_catalog import ACTIVATIONS
-from .geographic_family import canonical_hash
+from .geographic_family import canonical_hash, validate_manifest_counts, write_family
+from .policy_artifact import check_new_directory, read_json_object
 from .geographic_ppo import load_geographic_split
 from .pilot_terrain import _parse_ascii
 
@@ -42,6 +42,8 @@ WCS_BASE = "https://servicios.idee.es/wcs-inspire/mdt"
 def _validate_grid(scenario: dict[str, Any], activation_id: str) -> tuple[int, int, float, float, float, str]:
     expected_crs = CRS_BY_ACTIVATION[activation_id]
     crs_metadata = scenario.get("crs", {})
+    if not isinstance(crs_metadata, dict):
+        raise ValueError(f"{activation_id}: invalid scenario CRS metadata")
     # Geographic-family 0.1 records the full authority/code pair. Accept the
     # short spelling too for small external fixtures, but require the same
     # explicit EPSG identifier either way.
@@ -54,7 +56,7 @@ def _validate_grid(scenario: dict[str, Any], activation_id: str) -> tuple[int, i
         cellsize = float(grid["cell_size_m"])
         x0 = float(grid["origin_utm_easting_m"])
         y0 = float(grid["origin_utm_northing_m"])
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"{activation_id} scenario has invalid grid metadata") from exc
     if rows <= 0 or cols <= 0 or any(isinstance(grid.get(key), bool) for key in ("rows", "cols")):
         raise ValueError(f"{activation_id} scenario dimensions must be positive integers")
@@ -110,7 +112,10 @@ def _default_source(path: Path, grid: tuple[int, int, float, float, float, str],
 def _read_dem(path: Path, grid: tuple[int, int, float, float, float, str], activation_id: str,
               source_metadata: dict[str, Any] | None = None) -> tuple[list[list[float]], dict[str, Any]]:
     rows, cols, cellsize, x0, y0, crs = grid
-    header, values = _parse_ascii(path)
+    try:
+        header, values = _parse_ascii(path)
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
     if (header["nrows"], header["ncols"]) != (rows, cols):
         raise ValueError(f"{path}: terrain dimensions do not match {activation_id} tactical grid")
     for actual, expected, field in ((float(header["cellsize"]), cellsize, "cellsize"),
@@ -133,6 +138,8 @@ def _read_dem(path: Path, grid: tuple[int, int, float, float, float, str], activ
     if source_metadata is None:
         source = _default_source(path, grid, activation_id, header)
     else:
+        if not isinstance(source_metadata, dict):
+            raise ValueError(f"{path}: terrain source metadata must be an object")
         source = deepcopy(source_metadata)
         declared_hash = source.get("raw_sha256")
         if declared_hash != raw_sha256:
@@ -183,6 +190,13 @@ def _enrich_scenario(scenario: dict[str, Any], elevation: list[list[float]], sou
     parent_hash = result.get("scenario_hash")
     if not isinstance(parent_hash, str) or len(parent_hash) != 64:
         raise ValueError(f"{result.get('scenario_id')}: missing original scenario hash")
+    for key in ("fuel_grid", "burn_mask", "water_mask"):
+        fire = result["fire"]
+        if key in fire:
+            raster = fire[key]
+            if (not isinstance(raster, list) or len(raster) != len(elevation)
+                    or any(not isinstance(row, list) or len(row) != len(elevation[0]) for row in raster)):
+                raise ValueError(f"{result['scenario_id']}: {key} shape does not match terrain")
     result["schema_version"] = SCENARIO_SCHEMA_VERSION
     result["fire"]["elevation_m"] = deepcopy(elevation)
     assumptions = result.setdefault("provenance", {}).setdefault("assumptions", {})
@@ -243,8 +257,7 @@ def build_environment_family(
 ) -> dict[str, Any]:
     """Build and save an enriched copy of all verified scenario splits."""
     scenarios_dir, terrain_dir, output_dir = map(Path, (scenarios_dir, terrain_dir, output_dir))
-    if output_dir.exists() and any(output_dir.iterdir()):
-        raise FileExistsError(f"Refusing to mix with existing data in {output_dir}; choose a new empty directory")
+    check_new_directory(output_dir)
     if not math.isfinite(float(station_wind_factor)) or station_wind_factor <= 0:
         raise ValueError("station_wind_factor must be finite and positive")
     if moisture_mode not in {"emc_lag", "fixed"}:
@@ -252,9 +265,11 @@ def build_environment_family(
     if (weather_audit is None) != (pilot_scenario is None):
         raise ValueError("--weather-audit and --pilot-scenario must be supplied together")
 
+    manifest_path = scenarios_dir / "manifest.json"
+    manifest = read_json_object(manifest_path)
+    validate_manifest_counts(manifest, manifest_path)
     split_scenarios = {split: load_geographic_split(split, scenarios_dir, synthetic=synthetic)
                        for split in ("development", "validation", "reserved")}
-    manifest = json.loads((scenarios_dir / "manifest.json").read_text(encoding="utf-8"))
     present = {scenario.get("activation_id") for scenarios in split_scenarios.values() for scenario in scenarios}
     grouped: dict[str, list[dict[str, Any]]] = {activation: [] for activation in TERRAIN_FILES if activation in present}
     for scenarios in split_scenarios.values():
@@ -268,12 +283,13 @@ def build_environment_family(
     sources_path = terrain_dir / "sources.json"
     source_manifest = None
     if sources_path.is_file():
-        source_manifest = json.loads(sources_path.read_text(encoding="utf-8"))
-        if not isinstance(source_manifest, dict):
-            raise ValueError(f"Terrain sources manifest must map activation IDs to metadata: {sources_path}")
+        source_manifest = read_json_object(sources_path)
         missing_sources = set(grouped) - source_manifest.keys()
         if missing_sources:
-            raise ValueError(f"Terrain sources manifest is missing: {', '.join(sorted(missing_sources))}")
+            raise ValueError(f"{sources_path}: missing sources for {', '.join(sorted(missing_sources))}")
+        for activation in grouped:
+            if not isinstance(source_manifest[activation], dict):
+                raise ValueError(f"{sources_path}: {activation} source must be an object")
     dem = {
         activation: _read_dem(
             terrain_dir / terrain_filename(activation), grids[activation], activation,
@@ -284,8 +300,8 @@ def build_environment_family(
     audit = None
     pilot = None
     if weather_audit is not None:
-        audit = json.loads(Path(weather_audit).read_text(encoding="utf-8"))
-        pilot = json.loads(Path(pilot_scenario).read_text(encoding="utf-8"))
+        audit = read_json_object(Path(weather_audit))
+        pilot = read_json_object(Path(pilot_scenario))
         from .pilot_terrain import scenario_sha256
         if audit.get("scenario_sha256") != scenario_sha256(pilot):
             raise ValueError("weather audit scenario_sha256 does not match --pilot-scenario")
@@ -327,14 +343,7 @@ def build_environment_family(
         for split, scenarios in enriched.items()
     }
 
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "manifest.json").write_text(json.dumps(output_manifest, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    for split, scenarios in enriched.items():
-        split_dir = output_dir / split
-        split_dir.mkdir()
-        for scenario in scenarios:
-            (split_dir / f"{scenario['scenario_id']}.json").write_text(
-                json.dumps(scenario, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    write_family(output_dir, output_manifest, enriched)
     return {"manifest": output_manifest, "scenarios": enriched}
 
 
@@ -356,9 +365,9 @@ def main() -> None:
             station_wind_factor=args.station_wind_factor, moisture_mode=args.moisture_mode,
             synthetic=args.synthetic,
         )
-    except (ValueError, FileNotFoundError, FileExistsError, OSError) as exc:
-        parser.error(str(exc))
-    print(f"Wrote {result['manifest']['counts']['total']} enriched scenarios to {args.output_dir}")
+    except (ValueError, OSError, KeyError, TypeError, RecursionError) as exc:
+        parser.error(f"{args.scenarios_dir} / {args.terrain_dir}: {exc}")
+    print(f"Wrote {sum(map(len, result['scenarios'].values()))} enriched scenarios to {args.output_dir}")
 
 
 if __name__ == "__main__":

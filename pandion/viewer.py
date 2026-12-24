@@ -13,6 +13,7 @@ from typing import Sequence
 import zlib
 
 from .replay_view import normalize_replay
+from .policy_artifact import atomic_write, read_json_object
 
 VIEWER_VERSION = "pandion-viewer-0.8"
 _ASSETS = Path(__file__).with_name("viewer_assets")
@@ -35,7 +36,7 @@ def strip_local_paths(value):
 
 def _safe_json(value: object) -> str:
     """Serialize data so it cannot terminate the embedded script element."""
-    return (json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return (json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             .replace("&", "\\u0026").replace("<", "\\u003c")
             .replace(">", "\\u003e").replace("\u2028", "\\u2028")
             .replace("\u2029", "\\u2029"))
@@ -63,14 +64,12 @@ def attach_display_imagery(replays: Sequence[dict], imagery_dirs: Sequence[Path]
     Returns {imagery_id: payload} and sets ``display_imagery_id`` on matched replays.
     Images never reach simulation, observations or controllers.
     """
-    from .imagery_acquire import SCHEMA_VERSION, load_activation_image
+    from .imagery_acquire import load_activation_image, read_imagery_manifest
 
     sources: dict[tuple, tuple[Path, str, dict]] = {}
     for directory in imagery_dirs:
         directory = Path(directory)
-        manifest = json.loads((directory / "sources.json").read_text(encoding="utf-8"))
-        if manifest.get("schema_version") != SCHEMA_VERSION:
-            raise ValueError(f"unsupported imagery manifest in {directory}")
+        manifest = read_imagery_manifest(directory)
         for activation, source in manifest["activations"].items():
             g = source["grid"]
             key = _grid_key(g["rows"], g["cols"], g["cell_size_m"], g["origin_utm_easting_m"], g["origin_utm_northing_m"], source["crs"])
@@ -113,12 +112,18 @@ def attach_landscapes(replays: Sequence[dict], landscape_dirs: Sequence[Path]) -
 
     sources: dict[tuple, tuple[Path, dict]] = {}
     for directory in landscape_dirs:
-        manifest = json.loads((Path(directory) / "landscape.json").read_text(encoding="utf-8"))
+        path = Path(directory) / "landscape.json"
+        manifest = read_json_object(path)
         if manifest.get("schema_version") != SCHEMA_VERSION:
             raise ValueError(f"unsupported landscape manifest in {directory}")
-        g = manifest["grid"]
-        sources.setdefault(_grid_key(g["rows"], g["cols"], g["cell_size_m"], g["origin_utm_easting_m"], g["origin_utm_northing_m"],
-                                     manifest["crs"]), (Path(directory), manifest))
+        try:
+            g = manifest["grid"]
+            key = _grid_key(g["rows"], g["cols"], g["cell_size_m"], g["origin_utm_easting_m"], g["origin_utm_northing_m"], manifest["crs"])
+            if not isinstance(manifest["name"], str) or not isinstance(manifest["sha256"]["near_photo"], str):
+                raise ValueError("invalid name or photo hash")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"{path}: {exc}") from exc
+        sources.setdefault(key, (Path(directory), manifest))
     payloads: dict[str, dict] = {}
     for replay in replays:
         grid, origin = replay["grid"], replay.get("origin_m") or [0, 0]
@@ -128,7 +133,10 @@ def attach_landscapes(replays: Sequence[dict], landscape_dirs: Sequence[Path]) -
         directory, manifest = match
         landscape_id = f"{manifest['name']}:{manifest['sha256']['near_photo'][:12]}"
         if landscape_id not in payloads:
-            payloads[landscape_id] = landscape_payload(directory, manifest)
+            try:
+                payloads[landscape_id] = landscape_payload(directory, manifest)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError(f"{directory / 'landscape.json'}: {exc}") from exc
         replay["display_landscape_id"] = landscape_id
     return payloads
 
@@ -144,7 +152,12 @@ def build_viewer_html(replays: Sequence[dict], title: str = "Pandion Replay View
     """
     if not replays:
         raise ValueError("at least one replay is required to generate viewer HTML")
-    normalized = [normalize_replay(replay) for replay in replays]
+    normalized = []
+    for index, replay in enumerate(replays, 1):
+        try:
+            normalized.append(normalize_replay(replay))
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError) as exc:
+            raise ValueError(f"replay {index}: {exc}") from exc
     imagery = {**(imagery or {}), **(attach_display_imagery(normalized, imagery_dirs) if imagery_dirs else {})}
     landscapes = attach_landscapes(normalized, landscape_dirs) if landscape_dirs else {}
     template = (_ASSETS / "viewer.html").read_text(encoding="utf-8")
@@ -168,9 +181,8 @@ def write_viewer_html(replays: Sequence[dict], output_path: Path, title: str | N
     if not replays:
         raise ValueError("at least one replay is required to generate viewer HTML")
     output_path = Path(output_path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    page_title = title or ((replays[0].get("scenario_id") or "Pandion") + " · viewer")
-    output_path.write_text(build_viewer_html(replays, title=page_title, imagery_dirs=imagery_dirs, landscape_dirs=landscape_dirs), encoding="utf-8")
+    page_title = title or (f"{replays[0].get('scenario_id') or 'Pandion'} · viewer" if isinstance(replays[0], dict) else "Pandion")
+    atomic_write(output_path, build_viewer_html(replays, title=page_title, imagery_dirs=imagery_dirs, landscape_dirs=landscape_dirs))
 
 
 def main() -> None:
@@ -187,10 +199,18 @@ def main() -> None:
     args = parser.parse_args()
     replays = []
     for replay_path in args.replays:
-        if not replay_path.exists():
-            parser.error(f"replay file not found: {replay_path}")
-        replays.append(json.loads(replay_path.read_text(encoding="utf-8")))
-    write_viewer_html(replays, args.output, title=args.title, imagery_dirs=args.imagery, landscape_dirs=args.landscape)
+        try:
+            replay = read_json_object(replay_path)
+            normalize_replay(replay)
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
+            parser.error(f"{replay_path}: {exc}")
+        replays.append(replay)
+    if any(args.output.resolve() == path.resolve() for path in args.replays):
+        parser.error(f"{args.output}: output would overwrite a replay")
+    try:
+        write_viewer_html(replays, args.output, title=args.title, imagery_dirs=args.imagery, landscape_dirs=args.landscape)
+    except (OSError, ValueError) as exc:
+        parser.error(f"{args.output}: {exc}")
     print(f"Generated Pandion 3D viewer at: {args.output}")
 
 
