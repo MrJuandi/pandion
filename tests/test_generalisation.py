@@ -7,7 +7,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -42,6 +44,24 @@ def rows(outside=-5.0, inside=-5.0, by_fire=None):
 
 
 class VerdictTests(unittest.TestCase):
+    def test_evaluate_resumes_from_recorded_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            record = {"rows": rows(outside=-1.0, inside=-4.0)}
+            (out / "evaluation.json").write_text(json.dumps(record))
+            ppo = SimpleNamespace(load_geographic_split=None, with_fleet=None, with_water_model=None)
+            with patch.dict(sys.modules, {"pandion.geographic_ppo": ppo}), \
+                    patch.object(G, "ProcessPoolExecutor", side_effect=AssertionError("flew again")):
+                result = G.evaluate(out, out, workers=1)
+            self.assertEqual(result, G.score(record["rows"]))
+            self.assertEqual(result, json.loads((out / "verdict.json").read_text()))
+            self.assertEqual(record, json.loads((out / "evaluation.json").read_text()))
+            with self.assertRaisesRegex(ValueError, "evaluation.json already exists"):
+                G.evaluate(out, out, workers=1)
+            (out / "evaluation.json").unlink()
+            with self.assertRaisesRegex(ValueError, "verdict.json.*evaluation.json"):
+                G.evaluate(out, out, workers=1)
+
     def test_folds_are_the_published_ones(self):
         self.assertEqual(sorted(G.FOLD_OF), sorted(CASES))
         self.assertEqual([sum(CASES[f] for f in fires) for fires in G.FOLDS.values()], [49, 46, 47, 44, 44])
@@ -145,6 +165,57 @@ class LeakTests(unittest.TestCase):
 
 
 class MapTests(unittest.TestCase):
+    def test_collect_retries_after_an_interrupted_write(self):
+        maps = load("fit_maps")
+        scenario = {"activation_id": "EMSR538_AOI01"}
+        ppo = SimpleNamespace(load_geographic_split=lambda *_: [scenario], with_fleet=lambda scenarios, _: scenarios)
+        row = {"fire": scenario["activation_id"], "hold": [([1], 0)], "arrival": [([1], [2], [3])], "speed": {}}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {"pandion.geographic_ppo": ppo}), \
+                patch.object(maps, "get_context") as context, patch.object(maps, "file_hash", return_value="hash"):
+            runs, data = Path(tmp), Path(tmp) / "data"
+            context.return_value.Pool.return_value.__enter__.return_value.imap.return_value = [row]
+            with patch.object(maps.np, "save", side_effect=RuntimeError("interrupted")):
+                with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                    maps.collect(runs, data, workers=1)
+            self.assertFalse(data.exists())
+            partial = runs / "data.partial"
+            self.assertTrue((partial / "hold.npz").is_file())
+            (partial / "stale").touch()
+            maps.collect(runs, data, workers=1)
+            self.assertEqual(json.loads((data / "collected.json").read_text())["scenarios"], 1)
+            self.assertFalse((data / "stale").exists())
+            self.assertFalse(partial.exists())
+            context.reset_mock()
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                maps.collect(runs, data, workers=1)
+            context.assert_not_called()
+
+    def test_fit_retries_after_an_interrupted_fit(self):
+        maps = load("fit_maps")
+        torch = SimpleNamespace(set_num_threads=lambda _: None)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {"torch": torch}), \
+                patch.object(maps, "_speed_data", return_value=([{"activation_id": "EMSR538_AOI01"}], {})), \
+                patch.object(maps, "_fit_speed", return_value=({"weights": [1]}, 0.1)), \
+                patch.object(maps, "_fit_arrival", return_value=({"weights": [3]}, {})):
+            data, out = Path(tmp), Path(tmp) / "maps"
+            (data / "collected.json").write_text("{}")
+            with patch.object(maps, "_fit_hold", side_effect=RuntimeError("interrupted")):
+                with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                    maps.fit(data, out, ())
+            self.assertFalse(out.exists())
+            partial = data / "maps.partial"
+            self.assertTrue((partial / maps.MAPS[0]).is_file())
+            (partial / "stale").touch()
+            with patch.object(maps, "_fit_hold", return_value=({"weights": [2]}, {})):
+                info = maps.fit(data, out, ())
+            self.assertEqual(info, json.loads((out / "maps.json").read_text()))
+            self.assertEqual(info["training_fires"], ["EMSR538"])
+            self.assertEqual(set(info["sha256"]), set(maps.MAPS))
+            self.assertFalse((out / "stale").exists())
+            self.assertFalse(partial.exists())
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                maps.fit(data, out, ())
+
     def test_parts_are_whole_areas_and_disjoint(self):
         maps = load("fit_maps")
         fires = np.repeat([f"EMSR{i}" for i in range(20)], 3)
@@ -153,6 +224,55 @@ class MapTests(unittest.TestCase):
         self.assertEqual([len(set(fires[parts[k]])) for k in ("test", "stop", "fit")], [4, 4, 12])
         self.assertEqual(set(maps.SELECTION) | {maps.UNSEEN}, G.NEVER_TRAINED)
         self.assertEqual(set(maps.MAPS), set(G.MAP_KEYS.values()))
+
+
+class RunMapsTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name)
+        self.comparison = self.out / "maps-compared.json"
+        (self.out / "data").mkdir()
+        (self.out / "data/collected.json").touch()
+        self.fake = self.out / "python"
+        self.fake.write_text("""#!/bin/sh
+set -eu
+case "$2" in
+  fit) mkdir "$6"; touch "$6/maps.json";;
+  compare) echo '{"compared": true}'; exit "$COMPARE_STATUS";;
+  fires) echo EMSR538 EMSR898;;
+  *) exit 99;;
+esac
+""")
+        self.fake.chmod(0o755)
+
+    def run_maps(self, *folds, compare_status="0"):
+        return subprocess.run([str(FOLDER / "run_maps.sh"), *folds], capture_output=True, text=True,
+                              env={**os.environ, "PYTHON": str(self.fake), "RUNS": str(self.out),
+                                   "OUT": str(self.out), "COMPARE_STATUS": compare_status})
+
+    def test_run_maps_skips_finished_fold(self):
+        (self.out / "maps-fold1").mkdir()
+        (self.out / "maps-fold1/maps.json").write_text("completed")
+        result = self.run_maps("1", "2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("fold 1: already fitted", result.stdout)
+        self.assertEqual((self.out / "maps-fold1/maps.json").read_text(), "completed")
+        self.assertTrue((self.out / "maps-fold2/maps.json").is_file())
+
+    def test_run_maps_retries_missing_comparison(self):
+        (self.out / "maps-all").mkdir()
+        (self.out / "maps-all/maps.json").touch()
+        result = self.run_maps()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"compared": True})
+        self.assertEqual(result.stdout, self.comparison.read_text())
+
+    def test_run_maps_stops_on_failed_comparison(self):
+        result = self.run_maps("1", compare_status="7")
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertFalse(self.comparison.exists())
+        self.assertFalse((self.out / "maps-fold1").exists())
 
 
 if __name__ == "__main__":
