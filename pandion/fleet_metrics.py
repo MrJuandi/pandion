@@ -42,8 +42,6 @@ def fleet_metrics(replay: dict) -> dict:
         }
 
     drop_orders = defaultdict(deque)
-    target_flights: dict[tuple[int, int], dict[int, float]] = defaultdict(dict)
-    same_target_orders = 0
     for decision in sorted(replay["decisions"], key=lambda decision: decision["decision_time_s"]):
         index = decision.get("aircraft_index", 0)
         craft = aircraft[index]
@@ -53,10 +51,6 @@ def fleet_metrics(replay: dict) -> dict:
             cell = _cell(order["target_m"], cell_size)
             drop_orders[index, end].append((start, cell))
             craft["to_target_s"] += _elapsed(start, end, cutoff)
-            flights = target_flights[cell]
-            if any(other != index and completion > start for other, completion in flights.items()):
-                same_target_orders += 1
-            flights[index] = end
         elif order["type"] == "RETURN_TO_REFILL":
             service_start = min(end, start + decision["refill_transit_s"])
             craft["to_water_s"] += _elapsed(start, service_start, cutoff)
@@ -109,7 +103,6 @@ def fleet_metrics(replay: dict) -> dict:
         "drops_share_min": min(counts) / max(counts) if len(counts) > 1 and drop_times else None,
         "drop_classes": drop_classes,
         "overtaken": overtaken,
-        "same_target_orders": same_target_orders,
     }
 
 
@@ -161,14 +154,15 @@ def _evaluate_row(item: tuple) -> dict:
     return row
 
 
-def _means(values: list) -> dict | list:
-    sample = values[0]
-    if isinstance(sample, dict):
-        return {key: _means([value[key] for value in values]) for key in sample}
-    if isinstance(sample, list):
-        return [_means(list(column)) for column in zip(*values, strict=True)]
-    numeric = [value for value in values if value is not None]
-    return {"mean": mean(numeric) if numeric else None, "n": len(numeric)}
+def _means(columns: list[list]) -> list:
+    """Mean of every value for each controller, over the scenarios where all of them have it."""
+    sample = columns[0][0]
+    if isinstance(sample, (dict, list)):
+        keys = list(sample) if isinstance(sample, dict) else range(len(sample))
+        parts = [_means([[value[key] for value in column] for column in columns]) for key in keys]
+        return [dict(zip(keys, values)) if isinstance(sample, dict) else list(values) for values in zip(*parts)]
+    shared = [values for values in zip(*columns, strict=True) if None not in values]
+    return [{"mean": mean(values[i] for values in shared) if shared else None, "n": len(shared)} for i in range(len(columns))]
 
 
 def _sample(scenarios: list[dict], limit: int | None) -> list[dict]:
@@ -198,8 +192,11 @@ def _evaluate(args: argparse.Namespace) -> None:
         raise ValueError("burning_only references need a report with water on burning cells")
 
     excluded = {incident_group(activation) for activation in args.exclude_activations}
-    scenarios = [item for item in load_geographic_split("development", args.scenarios_dir)
-                 if incident_group(item["activation_id"]) not in excluded]
+    scenarios = load_geographic_split("development", args.scenarios_dir)
+    unknown = excluded - {incident_group(item["activation_id"]) for item in scenarios}
+    if unknown:
+        raise ValueError("not development incidents: " + ", ".join(sorted(unknown)))
+    scenarios = [item for item in scenarios if incident_group(item["activation_id"]) not in excluded]
     if not scenarios:
         raise ValueError("no development scenarios remain after exclusions")
     scenarios = with_water_model(with_fleet(_sample(scenarios, args.limit), config["fleet_size"]), water_model)
@@ -224,7 +221,8 @@ def _evaluate(args: argparse.Namespace) -> None:
     with get_context("spawn").Pool(args.workers) as pool:
         rows = pool.map(_evaluate_row, items, chunksize=2)
     result["rows"] = rows
-    result["summary"] = {label: _means([row[label] for row in rows]) for label in (*references, *checkpoints)}
+    labels = (*references, *checkpoints)
+    result["summary"] = dict(zip(labels, _means([[row[label] for row in rows] for label in labels])))
     serialized = json.dumps(strip_local_paths(result), indent=1, allow_nan=False)
     with args.output.open("x", encoding="utf-8") as output:
         output.write(serialized + "\n")
@@ -245,6 +243,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.output.exists():
         parser.error(f"{args.output.name} already exists")
+    if not args.output.parent.is_dir():
+        parser.error("the folder of --output does not exist")
     if args.workers < 1 or (args.limit is not None and args.limit < 1):
         parser.error("--workers and --limit must be positive")
     if not args.checkpoint and not args.reference:
