@@ -108,6 +108,7 @@ The project moves from one aircraft to two, and then to heterogeneous resources.
 - [TRAINING_READINESS.md](docs/TRAINING_READINESS.md) — evidence gate for physical claims and the separate scope of exploratory synthetic training.
 - [TRAINING_PERFORMANCE.md](docs/TRAINING_PERFORMANCE.md) — measured training costs, acceleration alternatives, and the quality checks needed before adopting them.
 - [EVALUATION.md](docs/EVALUATION.md) — baselines, splits, metrics, statistics, and failure analysis.
+- [RESERVED_TEST.md](docs/RESERVED_TEST.md) — success criterion for the reserved test, fixed before opening it.
 - [ROADMAP.md](docs/ROADMAP.md) — milestones and acceptance criteria.
 - [DECISIONS.md](docs/DECISIONS.md) — settled choices and open decisions.
 - [REFERENCES.md](docs/REFERENCES.md) — related research and official data sources.
