@@ -1,0 +1,81 @@
+# Pandion main configuration
+
+[D-107](https://github.com/MrJuandi/pandion/blob/main/README.md#results) is a set of frozen
+reinforcement-learning policies for simulated aerial wildfire response. The evaluation
+reports the mean result of three independently trained networks.
+
+## Inputs and actions
+
+The policy sees the current thermal image, terrain, fuel and weather, plus maps of fire
+speed, water effect and fire arrival learned from simulated fires. The observation
+assumes a full view of the current grid with no delay or noise. The surface-fire spread
+formula is separate from the policy inputs. The policy chooses where and when aircraft
+drop water, including on burning cells or ahead of the fire. Aircraft take time to
+travel, drop, return and refill. [README](https://github.com/MrJuandi/pandion/blob/main/README.md)
+
+## Training and evaluation fires
+
+The networks trained on 928 scenarios from 24 Spanish fires. Checkpoints were chosen
+using 128 scenarios from 4 other fires. The unseen evaluation used 312 scenarios from
+EMSR837 and EMSR590, with two aircraft. Neither fire was seen by these weights during
+training. EMSR837 was used in earlier project comparisons.
+[README results](https://github.com/MrJuandi/pandion/blob/main/README.md#results)
+
+## Results
+
+- On the unseen fires, mean final burned area was 35.02 ha for the policy, 38.68 ha for
+  the fair rule with the same observation and any target, and 35.35 ha for direct attack,
+  which targets only burning cells. The policy's advantage over direct attack is not
+  established. The paired difference was −0.33 ha, with a 95% scenario-resampled interval
+  of [−0.66, +0.06] ha.
+  [README results](https://github.com/MrJuandi/pandion/blob/main/README.md#results)
+- The reserved test tied with direct attack by the preset criterion. The policy averaged
+  3.56 ha and direct attack averaged 3.50 ha. They tied in 21 scenarios and the policy
+  burned more in 3. The unrestricted fair rule averaged 5.25 ha.
+  [Reserved test results](https://github.com/MrJuandi/pandion/blob/main/docs/RESERVED_TEST.md#result)
+
+## Limits
+
+All flights and fire outcomes are simulated. The scenarios use observed geography
+alongside modeled inputs. The simulator allows unlimited water drops per cell and
+assumes extinguished cells never rekindle, which favors direct attack. It omits crown
+fire and spotting, and the fire model has not been independently validated against
+observed perimeters. The reserved fires were easy and say little about difficult fires.
+The model is not for operational use.
+[README scope](https://github.com/MrJuandi/pandion/blob/main/README.md#scope-and-limitations)
+[Reserved test results](https://github.com/MrJuandi/pandion/blob/main/docs/RESERVED_TEST.md#result)
+
+The generalisation check is under way.
+[Generalisation plan](https://github.com/MrJuandi/pandion/blob/main/docs/GENERALISATION_PLAN.md)
+
+## How to evaluate
+
+Extract the ZIP into a directory named `release-inputs`. From the Pandion checkout with
+the evaluation dependencies installed, run the evaluation.
+
+```sh
+RUNS=release-inputs OUT=headline-results experiments/headline-d107/evaluate.sh
+```
+
+The script checks the inputs and scores the frozen networks and rules without training.
+Compare `headline-results/summary.json` with the checkout's
+`experiments/headline-d107/expected-summary.json`. This evaluates the unseen fires and
+a development sample.
+[Packaged evaluation](https://github.com/MrJuandi/pandion/blob/main/docs/EVALUATION.md#packaged-evaluation-of-the-main-configuration-d-121-2026-12-24)
+
+## Licences and attribution
+
+Pandion code and documentation are MIT-licensed, © Juan Diego Díaz. The included
+`LICENSE` covers the software and documentation. No licence for the unpublished
+weights is specified in the repository. Third-party data retain their source terms.
+[README licence](https://github.com/MrJuandi/pandion/blob/main/README.md#license-and-citation)
+
+- Contains modified Copernicus Sentinel data and modified Copernicus Emergency
+  Management Service products, under the Copernicus terms. The imagery
+  `sources.json` records source attributions.
+  [README licence](https://github.com/MrJuandi/pandion/blob/main/README.md#license-and-citation)
+- Spanish terrain and mapping data are credited to PNOA and MDT, CC BY 4.0,
+  scne.es © IGN España. Land-cover inputs include CORINE Land Cover 2018
+  (European Environment Agency).
+  [README licence](https://github.com/MrJuandi/pandion/blob/main/README.md#license-and-citation)
+  [Pandion data preparation](https://github.com/MrJuandi/pandion/blob/main/docs/USAGE.md)

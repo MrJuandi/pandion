@@ -17,6 +17,8 @@ RUNS=runs WORKERS=9 experiments/headline-d107/evaluate.sh   # 7 minutes with 9 w
 experiments/headline-d107/train.sh 42                       # one seed of the recipe
 ```
 
+`experiments/headline-d107/package.py --runs RUNS --output FILE.zip` checks the same files and the scenarios, and puts them in one reproducible ZIP with the [model card](../experiments/headline-d107/MODEL_CARD.md). It never includes the reserved scenarios. Nothing has been published: with the recorded files it stops, because `v1.json` and other reports contain paths of the computer where they were made. They would have to be cleaned in a copy with new hashes first.
+
 `evaluate.sh` checks the hashes, flies the networks and the rules, and writes `runs/headline-d107-eval/summary.json`. Policy minus `fair_rule` should be −3.66, [−5.38, −2.21] by mapped area.
 
 ## Earlier configuration (D-85)
