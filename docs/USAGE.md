@@ -339,4 +339,6 @@ Options for `evaluate`: `--reference NAME=POLICY[:burning_only]` flies one more 
 
 `python -m pandion.reserved_test` rehearses, opens (once) and scores the reserved test: see [RESERVED_TEST.md](RESERVED_TEST.md#commands).
 
+`python -m pandion.fleet_metrics --report REPORT.json --learned-dir DIR --scenarios-dir FAMILY --imagery-dir IMAGERY [--checkpoint LABEL=PATH ...] [--reference NAME=POLICY[:burning_only] ...] --output FLEET.json` flies the development scenarios and measures what each aircraft does ([definitions](EVALUATION.md#per-aircraft-activity)). It only accepts the development split. `--exclude-activations ID ...` leaves whole incidents out, `--limit N` takes an evenly spaced sample, and `--workers N` flies in parallel.
+
 The README table is rebuilt by `experiments/headline-d107/evaluate.sh`, and the earlier D-85 one by `experiments/headline-d85/evaluate.sh` ([REPRODUCING.md](REPRODUCING.md)).

@@ -87,6 +87,8 @@ experiments/generalisation/train.sh 1 2 3 4 5        # a fold that has finished 
 PYTHONPATH=. "$PYTHON" experiments/generalisation/generalisation.py evaluate --runs "$RUNS" --out "$RUNS/generalisation-d126"
 ```
 
+After an interruption, run the same command again: finished maps, folds and flights are kept, and an unfinished step starts over. A step writes to a name ending in `.partial` and takes its final name only when it is complete. This was added while the folds were training, with the version of the scripts that came before it.
+
 **The maps are equivalent** to the published ones with nothing excluded, by the criterion of step 2. The speed map passes narrowly:
 
 | Map | Published | Fitted again | Limit |

@@ -65,7 +65,7 @@ The geographic landscape/data contract (incident sources, provenance, axes, crop
 - Done: the reserved test, opened once on 2026-12-24 (D-125, [RESERVED_TEST.md](RESERVED_TEST.md#result)). D-107 beat the rule with the same observation, without the learned maps. By the preset criterion it was not worse than direct attack by more than 1 ha; the test does not show that they are equal. Both fires were easy.
 - Open: whether the advantage of D-107 over direct attack on difficult fires survives on fires it did not train on ([GENERALISATION_PLAN.md](GENERALISATION_PLAN.md), D-126; in training, no result yet).
 - Open: a policy or a set of fires that separates the network from direct attack. A new confirmation needs new reserved fires.
-- Open: measure duplicate work, response time, utilization and resource balance per aircraft.
+- Open: measure duplicate work, response time, utilization and resource balance per aircraft. The tool is ready (`pandion.fleet_metrics`, [definitions](EVALUATION.md#per-aircraft-activity)); the flights on all the development scenarios are pending.
 - Open: evaluate variable starting positions, different loads or speeds, and loss of one aircraft.
 
 **Gate:** evidence explains whether joint coordination improves outcomes and when it does not.

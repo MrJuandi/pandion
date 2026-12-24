@@ -15,9 +15,16 @@ if [ ! -f "$OUT/data/collected.json" ]; then
 fi
 if [ ! -f "$OUT/maps-all/maps.json" ]; then
   "$PYTHON" "$HERE/fit_maps.py" fit --data "$OUT/data" --out "$OUT/maps-all"
-  "$PYTHON" "$HERE/fit_maps.py" compare --data "$OUT/data" --maps "$RUNS/geographic-free-water-20261126" "$OUT/maps-all" | tee "$OUT/maps-compared.json"
+fi
+if [ ! -f "$OUT/maps-compared.json" ]; then
+  "$PYTHON" "$HERE/fit_maps.py" compare --data "$OUT/data" --maps "$RUNS/geographic-free-water-20261126" "$OUT/maps-all" > "$OUT/maps-compared.json.partial"
+  mv "$OUT/maps-compared.json.partial" "$OUT/maps-compared.json"
+  cat "$OUT/maps-compared.json"
 fi
 for FOLD in "$@"; do
+  if [ -f "$OUT/maps-fold$FOLD/maps.json" ]; then
+    echo "fold $FOLD: already fitted"; continue
+  fi
   # shellcheck disable=SC2046
   "$PYTHON" "$HERE/fit_maps.py" fit --data "$OUT/data" --out "$OUT/maps-fold$FOLD" --exclude $("$PYTHON" "$HERE/generalisation.py" fires "$FOLD")
 done

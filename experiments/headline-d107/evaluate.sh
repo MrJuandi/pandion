@@ -5,6 +5,7 @@
 # environment (defaults in brackets):
 #   PYTHON   [.venv/bin/python]
 #   RUNS     [runs]           holds every file listed in SHA256SUMS, at those relative paths
+#   SUMS     [SHA256SUMS next to this script]   checksum file, relative to the calling directory
 #   OUT      [runs/headline-d107-eval]
 #   WORKERS  [6]
 #
@@ -16,9 +17,14 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 PYTHON=${PYTHON:-.venv/bin/python}
 RUNS=${RUNS:-runs}
+SUMS=${SUMS:-"$HERE/SHA256SUMS"}
+case "$SUMS" in
+  /*) ;;
+  *) SUMS="$PWD/$SUMS" ;;
+esac
 OUT=${OUT:-runs/headline-d107-eval}
 WORKERS=${WORKERS:-6}
-(cd "$RUNS" && shasum -a 256 -c --quiet "$HERE/SHA256SUMS")
+(cd "$RUNS" && shasum -a 256 -c --quiet "$SUMS")
 mkdir -p "$OUT"
 D107="$RUNS/geographic-free-water-20261126"
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 "$PYTHON" -m pandion.headline_eval evaluate \
