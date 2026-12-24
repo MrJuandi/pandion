@@ -174,7 +174,8 @@ def _sample(scenarios: list[dict], limit: int | None) -> list[dict]:
 
 
 def _evaluate(args: argparse.Namespace) -> None:
-    from .fleet_variants import with_variant
+    from .fleet_variants import FLEET_VARIANTS, with_variant
+    from .stress_variants import with_stress
     from .geographic_ppo import load_geographic_split, with_fleet, with_water_model
     from .headline_eval import _file_info, _package_version
     from .identity import incident_group
@@ -201,7 +202,7 @@ def _evaluate(args: argparse.Namespace) -> None:
         raise ValueError("no development scenarios remain after exclusions")
     scenarios = with_water_model(with_fleet(_sample(scenarios, args.limit), config["fleet_size"]), water_model)
     if args.variant is not None:
-        scenarios = with_variant(scenarios, args.variant)
+        scenarios = (with_variant if args.variant in FLEET_VARIANTS else with_stress)(scenarios, args.variant)
     result = {
         "split": "development",
         "fleet_size": config["fleet_size"],
@@ -230,6 +231,7 @@ def _evaluate(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     from .fleet_variants import FLEET_VARIANTS
+    from .stress_variants import STRESS_VARIANTS
 
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("report", "learned-dir", "scenarios-dir", "imagery-dir", "output"):
@@ -238,7 +240,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--reference", action="append", default=[], metavar="NAME=POLICY[:burning_only]")
     parser.add_argument("--exclude-activations", nargs="+", default=[], metavar="ID")
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--variant", choices=FLEET_VARIANTS)
+    parser.add_argument("--variant", choices=(*FLEET_VARIANTS, *STRESS_VARIANTS))
     parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args(argv)
     if args.output.exists():
