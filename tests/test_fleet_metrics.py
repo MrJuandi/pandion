@@ -54,9 +54,9 @@ class TestFleetMetrics(unittest.TestCase):
         self.assertEqual(replay, original)
         self.assertEqual(metrics["aircraft"], [
             {"aircraft_index": 0, "drops": 2, "refills": 1, "holds": 1, "first_drop_s": 12,
-             "to_target_s": 30, "to_water_s": 11, "refilling_s": 7, "holding_s": 12, "unaccounted_s": 0},
+             "to_target_s": 30, "to_water_s": 11, "refilling_s": 7, "holding_s": 12, "lost_s": 0, "unaccounted_s": 0},
             {"aircraft_index": 1, "drops": 1, "refills": 0, "holds": 2, "first_drop_s": 20,
-             "to_target_s": 13, "to_water_s": 0, "refilling_s": 0, "holding_s": 47, "unaccounted_s": 0},
+             "to_target_s": 13, "to_water_s": 0, "refilling_s": 0, "holding_s": 47, "lost_s": 0, "unaccounted_s": 0},
         ])
         self.assertEqual(metrics["first_drop_s"], 12)
         self.assertEqual(metrics["median_gap_s"], 18)
@@ -166,6 +166,18 @@ class TestFleetMetrics(unittest.TestCase):
         boundary_refills = sum(d["order"]["type"] == "RETURN_TO_REFILL" and abs(d["completed_at_s"] - replay["horizon_s"]) <= 0.01
                                for d in replay["decisions"])
         self.assertLessEqual(abs(sum(a["refills"] for a in metrics["aircraft"]) - totals["refills_count"]), boundary_refills)
+
+    @unittest.skipUnless(find_spec("pyretechnics"), "install requirements-standard.txt")
+    def test_real_flight_phases_include_time_lost_after_order_completion(self):
+        from pandion.geographic_integrated import run_geographic_integrated
+        from tests.test_geographic_integrated import growing_fire_scenario
+
+        scenario = growing_fire_scenario(horizon_s=150.0)
+        scenario["aircraft"].update(fleet_size=2, fleet_available_until_s=[None, 25])
+        replay = run_geographic_integrated(scenario, "no_intervention")
+        active, lost = fleet_metrics(replay)["aircraft"]
+        self.assertEqual((active["holding_s"], active["lost_s"], active["unaccounted_s"]), (150, 0, 0))
+        self.assertEqual((lost["holding_s"], lost["lost_s"], lost["unaccounted_s"]), (60, 90, 0))
 
 
 class FakePool:
