@@ -337,4 +337,6 @@ episode horizon do not teleport or complete a refill.
 
 Options for `evaluate`: `--reference NAME=POLICY[:burning_only]` flies one more rule (repeatable), `--validation-activation ACTIVATION ...` adds validation incidents to the held-out set, and `--learned-dir DIR` looks for the learned maps named in the report in another folder. Options for `summarize`: `--reference NAME` chooses the rules to compare with (repeatable), and `--blocks` adds intervals that resample whole mapped areas.
 
+`python -m pandion.reserved_test` rehearses, opens (once) and scores the reserved test: see [RESERVED_TEST.md](RESERVED_TEST.md#commands).
+
 The README table is rebuilt by `experiments/headline-d107/evaluate.sh`, and the earlier D-85 one by `experiments/headline-d85/evaluate.sh` ([REPRODUCING.md](REPRODUCING.md)).
