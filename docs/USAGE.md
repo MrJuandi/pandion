@@ -252,6 +252,12 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python -m pandion.geographic_ppo -
 
 `--seed` defaults to 42 and is recorded in training reports. `--smoke --checkpoint` saves model weights; `--resume` requires an existing weights file and creates a fresh optimizer. It does not restore optimizer or random-generator state. The [geographic PPO verification](GEOGRAPHIC_PPO_VERIFICATION.md) records the development-only smoke, checkpoint checks, and reproducibility limits.
 
+For an interruptible training run, add `--state PATH --continue-state` to the training command. It starts fresh if the state file is missing and otherwise resumes after the last saved update, using the original total `--updates`. The trainer saves atomically before the first update, after each update by default, and at the end of each candidate. Set `--state-every N` to save less often between those points.
+
+Reuse the same training options, input files, code and numeric runtime. The state includes the optimizer, random generators and selection history. Reports record the candidate index (starting at 0) and update of each recorded continuation. Bit-for-bit continuation is tested on CPU. Accelerator execution can be nondeterministic.
+
+A mismatch is refused with a list of what differs. An existing state is never overwritten without `--continue-state`. With `--state`, a non-finite loss or gradient, a full disk, a dead rollout worker or exhausted memory stops the run with a message and leaves the last complete state in place. For the D-107 network the state takes 4.3 MB and about 10 ms per save on CPU.
+
 The observation example reads the FM1 replay and a synthetic schedule of capture and delivery times. It exposes only delivered, covered cells. It is an information-flow test, not a real satellite sensor model.
 
 An independent-data source audit is also available:
