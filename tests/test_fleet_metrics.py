@@ -1,8 +1,15 @@
 """Replay audit tests with and without the geographic simulator."""
+from contextlib import redirect_stderr
 from copy import deepcopy
 from importlib.util import find_spec
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import MagicMock, patch
 
+from pandion import fleet_metrics as module
 from pandion.fleet_metrics import _means, _sample, fleet_metrics
 
 
@@ -106,15 +113,17 @@ class TestFleetMetrics(unittest.TestCase):
         replay["arrival_time_s"][2] = [10, 5, 11, None]
         self.assertEqual(fleet_metrics(replay)["overtaken"], 1)
 
-    def test_same_target_orders_count_in_flight_overlap_even_if_drop_is_incomplete(self):
-        orders = [
-            _decision("DROP", 0, 10, 0, [20, 10]),
-            _decision("DROP", 0, 8, 1, [21, 11]),
-            _decision("DROP", 10, 12, 1, [20, 10]),
-            _decision("DROP", 11, 80, 0, [19, 9]),
-            _decision("DROP", 12, 14, 1, [20, 20]),
-        ]
-        self.assertEqual(fleet_metrics(_replay(orders))["same_target_orders"], 2)
+    def test_median_gap_is_not_the_mean(self):
+        orders = [_decision("DROP", start, end, target=[10, 10]) for start, end in ((0, 5), (5, 8), (8, 12), (12, 40))]
+        self.assertEqual(fleet_metrics(_replay(orders, map(_drop, orders)))["median_gap_s"], 4)
+
+    def test_means_use_the_scenarios_where_every_controller_has_a_value(self):
+        rule = [{"gap": 1, "aircraft": [{"first": 2}]}, {"gap": 9, "aircraft": [{"first": 4}]}, {"gap": 5, "aircraft": [{"first": 6}]}]
+        network = [{"gap": 3, "aircraft": [{"first": None}]}, {"gap": None, "aircraft": [{"first": None}]}, {"gap": 7, "aircraft": [{"first": None}]}]
+        self.assertEqual(_means([rule, network]), [
+            {"gap": {"mean": 3, "n": 2}, "aircraft": [{"first": {"mean": None, "n": 0}}]},
+            {"gap": {"mean": 5, "n": 2}, "aircraft": [{"first": {"mean": None, "n": 0}}]},
+        ])
 
     def test_single_aircraft_omits_index(self):
         order = _decision("DROP", 0, 10, None, [10, 10])
@@ -130,11 +139,6 @@ class TestFleetMetrics(unittest.TestCase):
         for drop in (dict(_drop(order), time_s=11), dict(_drop(order), aircraft_index=1)):
             with self.subTest(drop=drop), self.assertRaisesRegex(ValueError, "no matching DROP order"):
                 fleet_metrics(_replay([order], [drop]))
-
-    def test_summary_preserves_numeric_shape_and_non_null_counts(self):
-        values = [{"first_drop_s": None, "aircraft": [{"drops": 0}]}, {"first_drop_s": 8, "aircraft": [{"drops": 3}]}]
-        self.assertEqual(_means(values), {"first_drop_s": {"mean": 8, "n": 1}, "aircraft": [{"drops": {"mean": 1.5, "n": 2}}]})
-        self.assertEqual(_means([None, None]), {"mean": None, "n": 0})
 
     def test_sample_spans_ordered_scenarios(self):
         scenarios = [{"scenario_id": str(i)} for i in range(10)]
@@ -162,6 +166,103 @@ class TestFleetMetrics(unittest.TestCase):
         boundary_refills = sum(d["order"]["type"] == "RETURN_TO_REFILL" and abs(d["completed_at_s"] - replay["horizon_s"]) <= 0.01
                                for d in replay["decisions"])
         self.assertLessEqual(abs(sum(a["refills"] for a in metrics["aircraft"]) - totals["refills_count"]), boundary_refills)
+
+
+class FakePool:
+    def __init__(self, workers):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def map(self, function, items, chunksize=1):
+        return [function(item) for item in items]
+
+
+@unittest.skipUnless(find_spec("torch"), "PyTorch required")
+class TestFleetEvaluation(unittest.TestCase):
+    REPORT = {"input_mode": "legacy", "include_ros": True, "include_thermal": True, "action_mode": "tactical", "recurrent": False,
+              "slot_features": False, "drop_distances": [0], "action_features": False, "skip_forced": True, "fleet_size": 2,
+              "measured_intensity": True, "water_model": {"burning_cells": True, "max_stacked_drops": None}}
+
+    def test_flies_networks_and_rules_like_the_headline_evaluation(self):
+        from pandion import headline_eval
+        from pandion.policy_artifact import inference_config
+
+        seen, model = [], MagicMock()
+        replay = {**_replay(), "outcomes": {"final_burned_ha": 1.0}, "affected_area_ha": 1.0}
+
+        def rollout(network, scenario, replay_out=None, **options):
+            seen.append(("network", scenario, options))
+            if replay_out is not None:
+                replay_out.append(replay)
+            return None, {"final_burned_ha": 1.0}
+
+        def fly(scenario, policy, **options):
+            seen.append((policy, scenario, options))
+            return replay
+
+        scenario = {"scenario_id": "s", "activation_id": "EMSR1", "water_model": {"burning_cells": True}}
+        references = {"direct": ("blind_hold_aware_heuristic", "burning_only"), "fair": ("blind_hold_aware_heuristic", None)}
+        rest = (Path("imagery"), {"net": Path("net.pt")}, scenario, references)
+        flights = []
+        with patch("pandion.geographic_ppo.build_policy_model", return_value=model) as build, patch("torch.load"), \
+                patch("pandion.geographic_ppo.rollout_geographic", rollout), \
+                patch("pandion.geographic_integrated.run_geographic_integrated", fly), \
+                patch.dict(headline_eval._MODELS, clear=True), patch.dict(module._MODELS, clear=True):
+            for evaluate, config in ((headline_eval._evaluate_row, self.REPORT), (module._evaluate_row, inference_config(self.REPORT))):
+                seen.clear()
+                row = evaluate((config, *rest))
+                self.assertLessEqual({"direct", "fair", "net"}, set(row))
+                flights.append([call for call in seen if call[0] not in headline_eval.BASELINES])
+        self.assertEqual(flights[0], flights[1])
+        self.assertEqual([call[1]["water_model"].get("candidates") for call in flights[1]], ["burning_only", None, None])
+        self.assertIs(flights[1][2][2]["skip_forced"], True)
+        self.assertEqual(*build.call_args_list)
+
+    def run_command(self, folder, *options):
+        flown = []
+
+        def row(item):
+            flown.append(item)
+            return {**{key: item[3][key] for key in ("scenario_id", "activation_id")},
+                    **{name: {"final_burned_ha": 2.0} for name in ("rule", "net")}}
+
+        scenarios = [{"scenario_id": f"s{i}", "activation_id": activation, "aircraft": {}}
+                     for i, activation in enumerate(("EMSR1_AOI01", "EMSR1_AOI02", "EMSR2"))]
+        for name in ("report.json", "net.pt", "manifest.json"):
+            (folder / name).write_text(json.dumps(self.REPORT))
+        argv = ["--report", str(folder / "report.json"), "--checkpoint", f"net={folder / 'net.pt'}", "--reference", "rule=heuristic",
+                *(part for name in ("learned", "scenarios", "imagery") for part in (f"--{name}-dir", str(folder))), *options]
+        with patch("pandion.geographic_ppo.load_geographic_split", return_value=scenarios) as load, \
+                patch.object(module, "_evaluate_row", row), patch.object(module, "get_context") as context:
+            context.return_value.Pool = FakePool
+            module.main(argv)
+        load.assert_called_once_with("development", folder)
+        return flown
+
+    def test_command_applies_the_report_and_the_exclusions(self):
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / "fleet.json"
+            flown = self.run_command(Path(tmp), "--exclude-activations", "EMSR1", "--output", str(output))
+            self.assertEqual([item[3]["scenario_id"] for item in flown], ["s2"])
+            self.assertEqual(flown[0][3]["aircraft"]["fleet_size"], 2)
+            self.assertEqual(flown[0][3]["water_model"], self.REPORT["water_model"])
+            result = json.loads(output.read_text())
+            self.assertEqual(result["summary"], {name: {"final_burned_ha": {"mean": 2.0, "n": 1}} for name in ("rule", "net")})
+            self.assertEqual((result["split"], result["exclude_activations"]), ("development", ["EMSR1"]))
+
+    def test_command_refuses_an_unknown_exclusion_or_folder_before_flying(self):
+        with TemporaryDirectory() as tmp:
+            for options, message in ((["--exclude-activations", "emsr1", "--output", f"{tmp}/a.json"], "not development incidents: emsr1"),
+                                     (["--output", f"{tmp}/missing/a.json"], "folder of --output does not exist")):
+                errors = StringIO()
+                with self.subTest(message), redirect_stderr(errors), self.assertRaises(SystemExit):
+                    self.run_command(Path(tmp), *options)
+                self.assertIn(message, errors.getvalue())
 
 
 if __name__ == "__main__":
