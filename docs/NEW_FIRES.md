@@ -150,7 +150,7 @@ The 14 likely difficult areas, with 16 cases each: eight draws of wind and moist
 - **Two areas add little to training.** More variety has to come from easier areas of the inventory or from [other sources](#if-the-catalogue-is-not-enough-2026-12-25).
 - EMSR673 passes with exactly 8 cases and EMSR689 AOI02 stays out with 7: with 16 cases, areas near the limit could change side with other draws. The rule is applied as written.
 - With the spread distance along the slope (D-129), which the next family will use, the same 12 areas are difficult.
-- The final test will need cases of the corrected family, with satellite images. These 224 are for choosing areas.
+- The final test will need cases of the corrected family. These 224 are for choosing areas. The [satellite images](#satellite-images-2026-12-25) are ready.
 - **Heights:** IGN for EMSR812 and EMSR817; Copernicus GLO-30 for the rest, also EMSR908, on the border with Portugal. GLO-30 is a surface model and includes trees and buildings, so slopes in woodland are less certain.
 
 **Checked:** the recipe gives the same foci, wind and maps as 24 recorded cases of the current family when it is given their old seeds. One case of each area was flown again on another computer, with the same area burned in the 14. Records: `runs/new-fires-20261224/cases-20261225`.
@@ -160,6 +160,16 @@ PYTHONPATH=. python experiments/new-fires/scenarios.py terrain --inventory runs/
 PYTHONPATH=. python experiments/new-fires/scenarios.py fly --inventory runs/new-fires --out runs/new-fires-cases
 PYTHONPATH=. python experiments/new-fires/scenarios.py report --out runs/new-fires-cases
 ```
+
+## Satellite images (2026-12-25)
+
+The 12 difficult areas have their Sentinel-2 image from before the fire, made with `pandion.imagery_acquire` and the settings of the current images: a scene from 89 to 14 days before the Copernicus activation, at 8 pixels per cell and reduced to 4.
+
+- Eleven areas come from one scene with no cloud over the window. EMSR832 takes 0.5 % of its pixels from a second scene.
+- The images are 8 to 22 days older than the date of the event in the catalogue. The shortest is EMSR817, whose activation came six days after the event.
+- Each image fits the grid of the 16 cases of its area, at both resolutions. Looked at one by one, none shows large clouds or an obvious earlier burn; small or old scars could go unseen.
+
+Records: `runs/new-fires-20261224/images-20261225` (`px8` and `px4`).
 
 ## Command
 
