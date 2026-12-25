@@ -945,6 +945,16 @@
       }
       this.controls.update(); this.onCameraChange?.(this);
     }
+    orbitBy(dx, dy) {
+      if (this.camera !== this.persp) return;
+      this.transition = null;
+      const offset = this.camera.position.clone().sub(this.controls.target);
+      const angle = new T.Spherical().setFromVector3(offset);
+      angle.theta += dx * 2;
+      angle.phi = clamp(angle.phi + dy * 2, this.controls.minPolarAngle, this.controls.maxPolarAngle);
+      this.camera.position.copy(this.controls.target).add(offset.setFromSpherical(angle));
+      this.controls.update(); this.onCameraChange?.(this);
+    }
     panBy(dx, dy) {
       this.transition = null;
       const forward = new T.Vector3(); this.camera.getWorldDirection(forward);

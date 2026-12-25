@@ -73,7 +73,7 @@ fleet = {**base,'scenario_id':'fleet','aircraft_metrics':dict(total_water_droppe
              dict(time_s=120,aircraft_index=1,water_l=6137,position_m=[50,100],treated_cells=[[1,0]])]}
 short = {**base,'scenario_id':'brief','horizon_s':0.5,'arrival_time_s':[[0,None,0.5],[None,None,None]],'affected_area_ha':2,
     'aircraft_metrics':dict(total_water_dropped_l=0,total_flight_distance_km=0),'decisions':[],'drops':[],'aircraft_track':[]}
-constant = {**base,'scenario_id':'constant','environment':None,'decisions':[
+constant = {**base,'scenario_id':'constant','environment':None,'drops':[dict(time_s=90.25,position_m=[200,100])],'decisions':[
     dict(time_s=t,observation=dict(midflame_wind_to_m_s=wind),order=dict(type='HOLD')) for t,wind in [(30,[0,2.8]),(120,[4,0])]]}
 finishing = [{**constant,'scenario_id':'finishing','policy':p} for p in ('blind_hold_aware_heuristic','finish_urgent_heuristic','finish_dimmest_heuristic')]
 write_viewer_html([base,long,third,static,high,fleet,short,constant,*finishing],Path(sys.argv[1]))
@@ -96,6 +96,22 @@ write_viewer_html([base,long,third,static,high,fleet,short,constant,*finishing],
     assert.equal(await page.locator('#condiciones').isVisible(), false);
     assert.equal(await page.locator('#datos').isVisible(), false);
     assert.equal(await page.locator('#inspector-action').textContent(), 'Hold');
+    assert.equal(await page.getByText('Wildfire simulation replay', {exact:true}).isVisible(), true);
+    assert.equal(await page.locator('#first-spread').textContent(), 'First spread at 01:00');
+    assert.equal(await page.locator('#aircraft-order').isVisible(), true);
+    const key = page.locator('#legend summary');
+    assert.equal(await key.textContent(), 'Map key');
+    await key.press('Enter');
+    assert.equal(await page.getByRole('checkbox', {name:'Fire reported to controller'}).isVisible(), true);
+    await key.press('Enter');
+    const contrast = await page.evaluate(() => {
+      const luma = (hex) => hex.trim().slice(1).match(/../g).map((c) => parseInt(c, 16) / 255)
+        .map((x) => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)
+        .reduce((l, x, i) => l + x * [0.2126, 0.7152, 0.0722][i], 0);
+      const style = getComputedStyle(document.documentElement);
+      return (luma(style.getPropertyValue('--control-edge')) + 0.05) / (luma(style.getPropertyValue('--bg')) + 0.05);
+    });
+    assert.ok(contrast >= 3, 'Timeline track and field outlines need 3:1 contrast');
     assert.ok(await page.evaluate(() => PandionViewer.views[0].renderer.terrain.mesh.geometry.index.count > 0));
 
     // Separate views keep the selected time; the timeline follows the conditions page.
@@ -161,6 +177,9 @@ write_viewer_html([base,long,third,static,high,fleet,short,constant,*finishing],
     // Independent aircraft tracks, water accounting and selected chase target.
     await page.selectOption('#scenario-select', 'fleet');
     await slider.fill('45');
+    assert.equal(await page.locator('#inspector-time').textContent(), 'Issued 00:00');
+    assert.match(await page.locator('#inspector-action').textContent(), /^PN-01 · Drop/);
+    assert.equal(await page.locator('#inspector-status').textContent(), 'Heading to drop');
     assert.equal(await page.locator('#fleet-count').textContent(), '2 units');
     assert.equal(await page.locator('#fleet-body tr').count(), 2);
     assert.equal(await page.locator('#live-water').textContent(), '0');
@@ -210,6 +229,10 @@ write_viewer_html([base,long,third,static,high,fleet,short,constant,*finishing],
     assert.match(await page.locator('#live-front-label').textContent(), /Active fire/);
     // Weather without intervals is what the decisions observed; without either, the viewer says that it does not know.
     await page.selectOption('#scenario-select', 'constant');
+    const jump = page.getByRole('combobox', {name:'Jump to a recorded water drop'});
+    await jump.press('d');
+    assert.equal(await slider.inputValue(), '90.25');
+    assert.match(await page.locator('#inspector-status').textContent(), /Last drop at 01:30/);
     for (const [time, wind, cell] of [['0', 'Wind 2.8 m/s toward N', '2.8 m/s · N'], ['119', 'Wind 2.8 m/s toward N', '2.8 m/s · N'], ['120', 'Wind 4 m/s toward E', '4 m/s · E']]) {
       await slider.fill(time);
       assert.equal(await page.locator('#hud-conditions').textContent(), wind);
@@ -335,6 +358,16 @@ write_viewer_html([base,long,third,static,high,fleet,short,constant,*finishing],
     assert.equal(await slider.getAttribute('max'), '600');
     assert.equal(await page.locator('#compare-policy-select option').count(), 2);
     assert.equal(await page.locator('.compare-table tbody tr').count(), 2);
+    assert.equal(await page.locator('.compare-summary').count(), 0, 'Different durations cannot be ranked by final area');
+    await page.evaluate(() => {
+      const peer = PandionViewer.views[1].replay; peer.horizon_s = 180; peer.affected_area_ha = 2;
+    });
+    await page.locator('#compare-policy-select').dispatchEvent('change');
+    assert.equal(await page.locator('.compare-summary').textContent(), 'Heurística de prueba burned 1 ha less than PPO de prueba.');
+    await page.evaluate(() => {
+      const peer = PandionViewer.views[1].replay; peer.horizon_s = 600; peer.affected_area_ha = 3;
+    });
+    await page.locator('#compare-policy-select').dispatchEvent('change');
     await page.selectOption('#compare-policy-select', '2');
     assert.equal(await page.locator('#map-panels canvas').count(), 2);
     assert.equal(await slider.getAttribute('max'), '900');
@@ -381,6 +414,14 @@ write_viewer_html([base,long,third,static,high,fleet,short,constant,*finishing],
     // Orbit drag, playback and reset.
     await page.selectOption('#scenario-select', 'rectangular');
     const box = await canvas.boundingBox();
+    await page.emulateMedia({reducedMotion:'reduce'});
+    assert.equal(await page.evaluate(() => PandionViewer.views[0].renderer.reducedMotion), true);
+    const initialPose = await camera(page);
+    await canvas.press('Shift+ArrowLeft');
+    const keyboardPose = await camera(page);
+    assert.notDeepEqual(keyboardPose.position, initialPose.position);
+    assert.deepEqual(keyboardPose.target, initialPose.target);
+    await page.emulateMedia({reducedMotion:'no-preference'});
     const beforeOrbit = await camera(page);
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
@@ -400,6 +441,10 @@ write_viewer_html([base,long,third,static,high,fleet,short,constant,*finishing],
     // Narrow layout without horizontal overflow.
     await page.locator('.nav-link[href="#comparacion"]').click();
     await page.setViewportSize({width: 390, height: 844});
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const transportBottom = await page.locator('#timeline').evaluate(el => el.getBoundingClientRect().bottom);
+    assert.ok(transportBottom <= 844, 'The entire timeline fits on the first phone screen');
+    assert.ok(await slider.evaluate(el => el.getBoundingClientRect().height >= 24));
     const narrow = await page.evaluate(() => ({width: innerWidth, scroll: document.documentElement.scrollWidth}));
     assert.equal(narrow.scroll, narrow.width);
     assert.equal(await page.locator('#relief-badge').isVisible(), true, 'The exaggeration label must stay visible at every width');

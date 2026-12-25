@@ -29,6 +29,7 @@
         <div id="map-panels" class="map-panels"></div>
 
         <div class="map-heading" id="hud-terrain">
+          <span id="map-kind">Wildfire simulation replay</span>
           <b id="map-title">Simulated fire</b>
           <span id="hud-conditions">—</span>
           <span class="badges"><span class="badge" id="relief-badge">Terrain 1:1</span><span class="badge" id="hud-clock">--:--:--</span></span>
@@ -56,7 +57,7 @@
         </div>
 
         <details class="hud legend" id="legend">
-          <summary>Layers</summary>
+          <summary>Map key</summary>
           <div class="legend-controls">
             <label>Color <select id="terrain-style"><option value="imagery">Sentinel-2 imagery</option><option value="fuel">Fuel</option><option value="elevation">Elevation</option><option value="slope">Slope</option></select></label>
             <label>State <select id="state-select"><option value="combined">Combined</option><option value="simulator">Simulator</option><option value="observation">What the controller saw</option><option value="historical">Historical mapping</option></select></label>
@@ -65,7 +66,7 @@
           <div class="legend-grid">
             <label><input type="checkbox" id="layer-front" checked><i class="sw sw-front"></i>Active front</label>
             <label><input type="checkbox" id="layer-burn" checked><i class="sw sw-burn"></i>Burned area</label>
-            <label><input type="checkbox" id="layer-observations" checked><i class="sw sw-report"></i>Delivered detections</label>
+            <label><input type="checkbox" id="layer-observations" checked><i class="sw sw-report"></i>Fire reported to controller</label>
             <label><input type="checkbox" id="layer-drops" checked><i class="sw sw-drop"></i>Drops · treated cells</label>
             <label><input type="checkbox" id="layer-flight" checked><i class="sw sw-track"></i>Aircraft and track</label>
             <label><input type="checkbox" id="layer-contours" checked><i class="sw sw-contour"></i>Contour lines</label>
@@ -93,6 +94,7 @@
           </div>
           <div class="time-now"><strong id="time-display">00:00</strong><em>/ <b id="time-end">00:00</b></em></div>
           <div class="slider-wrap"><canvas class="growth-strip" id="timeline-growth" aria-hidden="true"></canvas><div class="ticks" id="timeline-ticks"></div><input id="time-slider" aria-label="Episode time" type="range" min="0" max="0" value="0" step="1"></div>
+          <select id="drop-jump" aria-label="Jump to a recorded water drop" hidden></select>
           <div class="time-step" id="time-step">—</div>
         </div>
       </section>
@@ -104,9 +106,16 @@
 
         <p class="readouts-policy" id="readouts-policy" hidden></p>
         <section class="readouts" aria-label="State at the selected time">
-          <div class="readout lead"><small>Burned area</small><b><span id="live-area">—</span> <i>ha</i></b><span id="live-area-delta">—</span></div>
+          <div class="readout lead"><small>Burned area</small><b><span id="live-area">—</span> <i>ha</i></b><span id="live-area-delta">—</span><span id="first-spread" hidden></span></div>
           <div class="readout hot"><small id="live-front-label">Active fire</small><b><span id="live-front">—</span> <i>ha</i></b><span id="live-front-cells">—</span></div>
           <div class="readout water"><small>Water dropped</small><b><span id="live-water">—</span> <i>L</i></b><span id="live-drops">—</span></div>
+        </section>
+
+        <section class="card inspector-card" id="aircraft-order">
+          <div class="card-head"><h2>Aircraft order</h2><span class="note" id="inspector-time">—</span></div>
+          <b id="inspector-action">No decision at this time</b>
+          <p id="inspector-status"></p>
+          <p id="inspector-observation">—</p>
         </section>
 
         <button id="details-toggle" class="details-toggle" aria-expanded="false" aria-controls="details"><span>Details</span><small>Growth, decisions, fleet, terrain</small></button>
@@ -116,12 +125,6 @@
             <h2>Burned area over time</h2>
             <canvas class="chart" id="chart-growth" role="img" aria-label="Burned area over time for every policy"></canvas>
             <div class="chart-legend" id="growth-legend"></div>
-          </section>
-
-          <section class="card inspector-card">
-            <div class="card-head"><h2>Current decision</h2><span class="note" id="inspector-time">—</span></div>
-            <b id="inspector-action">No decision at this time</b>
-            <p id="inspector-observation">—</p>
           </section>
 
           <section class="card">
