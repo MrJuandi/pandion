@@ -38,3 +38,6 @@ The networks are left in `$RUNS/teams/<arm>/seed<seed>.pt`, with the report, the
 
 ## Results
 
+The six trainings have not been done yet. They wait for the training of the generalisation folds (D-126) to finish.
+
+What can be said without training is in [EVALUATION](../../docs/EVALUATION.md#one-network-for-both-aircraft-or-one-for-each-what-can-be-said-without-training-2026-12-25): the published networks lose nothing when each aircraft is flown by a different one, and lose area when they cannot see the other aircraft.
