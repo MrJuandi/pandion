@@ -1,7 +1,7 @@
 """Offline tests for the new-fire inventory."""
 from contextlib import redirect_stdout
 from importlib.util import module_from_spec, spec_from_file_location
-from io import StringIO
+from io import BytesIO, StringIO
 from http.client import IncompleteRead
 import json
 from pathlib import Path
@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
+from zipfile import ZipFile
 
 
 def load_inventory():
@@ -88,6 +89,33 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(sum(url.endswith(".zip") for url in asked), 5)
         self.assertEqual(sorted(path.name for path in self.raw.iterdir()), ["EMSR999.json", "activations.json"])
         self.assertEqual(json.loads((self.root / "inventory.json").read_text())["areas"][0]["rejected"], ["pending: a download did not finish"])
+
+    def test_a_cut_that_the_server_does_not_announce_is_not_kept(self):
+        """Without a length in the reply, Python reads what arrived and raises nothing."""
+        inv = self.inventory
+        store = BytesIO()
+        with ZipFile(store, "w") as archive:
+            archive.writestr("a.txt", "x" * 1000)
+        for whole, check in ((b'{"results": []}', json.loads), (store.getvalue(), inv.whole_zip)):
+            for replies, complete in (([whole[:-5], whole], True), ([whole[:-5]] * 5, False)):
+                with (self.subTest(check=check, complete=complete), patch.object(inv.time, "sleep"),
+                      patch.object(inv, "urlopen", side_effect=[BytesIO(reply) for reply in replies])):
+                    if complete:
+                        self.assertEqual(inv.get("http://fixture", check), whole)
+                    else:
+                        with self.assertRaises(inv.Pending):
+                            inv.get("http://fixture", check)
+
+    def test_one_page_that_does_not_answer_does_not_stop_the_others(self):
+        inv = self.inventory
+        other = {**self.act, "code": "EMSR998"}
+        with (self.build_patches(100), patch.object(inv, "products", side_effect=[inv.Pending("pending: a download did not finish"), [self.area]]),
+              patch.object(inv, "cover_service_answers", return_value=False), self.assertRaises(SystemExit) as result):
+            self.run_inventory(other, self.act)
+        self.assertEqual(result.exception.code, 75)
+        areas = json.loads((self.root / "inventory.json").read_text())["areas"]
+        self.assertEqual([row["id"] for row in areas], ["EMSR998", "EMSR999_AOI01"])
+        self.assertEqual(areas[0]["rejected"], ["pending: a download did not finish"])
 
     def test_refused_polygon_request_is_not_retried(self):
         inv = self.inventory

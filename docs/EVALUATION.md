@@ -222,7 +222,7 @@ Today one network gives the orders of both aircraft. Before training separate on
   it is not clear: the interval is above zero but the mean stays just under the 0.5 ha that the criterion asks for. Network v2 loses most (+0.83 ha together, against +0.43 and +0.20). The figure mixes what the information is worth and the
   surprise of missing it, because the networks never flew without it. Their memory still received the turns of the other aircraft, so it is not an upper limit either.
 - **Corrected on 2026-12-25.** The first version of this table said +0.63, +1.07 and +0.80 ha and concluded that it did matter. The script hid the other aircraft but still left out of the inputs the cells it was flying to. An
-  independent review found it; 80 of the 657 flights change.
+  independent review found it; 141 of the 657 flights change, 80 of them in burned area.
 - **What it does not answer:** whether separate agents would learn better. Three arms with one recipe (`one`, `separate`, `blind`) are waiting for the processor, with their criterion already written ([experiments/teams](../experiments/teams/README.md)).
 
 Check: of the 657 flights with the same network in both aircraft, 656 repeat the recorded area. The other is the one that the fixes of D-116 change by 3 ha.

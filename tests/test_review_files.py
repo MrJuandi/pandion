@@ -114,6 +114,20 @@ with patch.object(Path, "replace", killed):
             with self.assertRaisesRegex(InterruptedError, "reached"):
                 geographic_ppo.main()
 
+    def test_a_training_never_writes_its_weights_or_state_over_what_it_reads(self):
+        from pandion import geographic_ppo
+
+        scenario = self.root / "development" / "one.json"
+        scenario.parent.mkdir()
+        manifest, weights = self.root / "manifest.json", self.root / "weights.json"
+        for path in (scenario, manifest, weights):
+            path.write_text("{}")
+        with patch.object(geographic_ppo, "load_geographic_split", side_effect=AssertionError("loaded scenarios")):
+            for source in (scenario, manifest):
+                for options in (["--train", "--checkpoint", source], ["--train", "--checkpoint", self.root / "model.pt", "--state", source]):
+                    self.rejected(geographic_ppo.main, ["--scenarios-dir", self.root, *options], source)
+            self.rejected(geographic_ppo.main, ["--train", "--eval", "--scenario-weights", weights, "--checkpoint", weights], weights)
+
     def test_headline_rejects_output_alias_before_evaluation(self):
         source = self.root / "train.json"
         source.write_text('{"recurrent": false}')

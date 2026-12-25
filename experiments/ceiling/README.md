@@ -6,8 +6,9 @@ It repeats the whole hour, changes one order at a time and keeps a change if the
 
 This is a measurement, never a controller. Each change is kept because the whole hour was flown with it, wind included,
 so nobody could fly the result. The owner has excluded controllers that simulate the future: the fire formula moves the
-fire and never reaches the one who decides (D-91), and nothing is simulated at decision time (D-100). The plans are not a
-training target either, because a network that copied them would be learning from decisions taken with the future known.
+fire and never reaches the one who decides (D-91), and nothing is simulated at decision time (D-100). The plans do not teach
+any controller either, because a network that copied them would be learning from decisions taken with the future known.
+One small network was fitted to them only [to measure what can be learned](#can-a-network-learn-from-the-plans).
 What they give is an area that is known to be reachable with the same aircraft. It is not a floor: the search tries
 a few thousand plans, and in some cases a network that knew nothing of the future burned less.
 

@@ -94,6 +94,17 @@ class AugmentationTests(unittest.TestCase):
                     self.assertEqual(difference(next(geographic_episode(copy, "heuristic"))[0], turn_observation(seen, t)), "")
                     np.testing.assert_allclose(arrivals(run_geographic_integrated(copy, "no_intervention")), transform_grid(burned, t), atol=0.05)
 
+    def test_empty_heights_and_a_refill_point_without_coordinates_turn(self):
+        """The simulator takes the first as flat ground and the second as the corner of the map."""
+        base = scenario()
+        base["fire"]["elevation_m"] = None
+        base["aircraft"].pop("water_scooping_utm", None)
+        base["aircraft"]["water_waypoints"] = [{"id": "lake"}]
+        seen = next(geographic_episode(base, "heuristic"))[0]
+        for t in range(1, NUM_TRANSFORMS):
+            with self.subTest(turn=t):
+                self.assertEqual(difference(next(geographic_episode(augment_scenario(base, t), "heuristic"))[0], turn_observation(seen, t)), "")
+
     def test_turned_observation_is_the_one_of_the_turned_scenario(self):
         """Along a whole flight of two aircraft that also drop on burning cells."""
         base = scenario()

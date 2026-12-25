@@ -1237,12 +1237,13 @@ def main() -> None:
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--training-report", type=Path, help="Load evaluation architecture and verified weights binding from this report")
     parser.add_argument("--resume", type=Path, help="Path to checkpoint to resume weights from")
-    parser.add_argument("--fleet-size", type=int, default=1,
-                        help="number of identical aircraft (D-62); extra aircraft start at the water source")
-    parser.add_argument("--team", choices=TEAMS, default="one",
-                        help="one network flies every aircraft, or each aircraft has a network of its own; "
+    # Without a default, so that an evaluation knows which ones were asked for.
+    parser.add_argument("--fleet-size", type=int, default=argparse.SUPPRESS,
+                        help="number of identical aircraft (D-62; default: 1); extra aircraft start at the water source")
+    parser.add_argument("--team", choices=TEAMS, default=argparse.SUPPRESS,
+                        help="one network flies every aircraft (default), or each aircraft has a network of its own; "
                              "separate needs --fleet-size of two or more")
-    parser.add_argument("--blind-team", action="store_true",
+    parser.add_argument("--blind-team", action="store_true", default=argparse.SUPPRESS,
                         help="the inputs do not show the other aircraft; the simulator still refuses a drop that overlaps "
                              "the one another aircraft is flying to; with --team one it also needs --feedforward")
     parser.add_argument("--water-on-burning", action="store_true", help="enable direct drops on burning cells")
@@ -1312,11 +1313,16 @@ def main() -> None:
     parser.add_argument("--continue-state", action="store_true", help="continue from --state if it exists")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    team_defaults = {"fleet_size": 1, "team": "one", "blind_team": False}
+    team_asked = {name: getattr(args, name) for name in team_defaults if hasattr(args, name)}
+    vars(args).update({**team_defaults, **team_asked})
+    trains = args.train or args.select or args.smoke or not args.eval
     if args.rollout_envs < 1 or args.rollout_workers < 0:
         parser.error("--rollout-envs must be positive and --rollout-workers nonnegative")
     try:
-        check_team(args.team, args.blind_team, fleet_size=args.fleet_size, input_mode=args.input_mode,
-                   action_mode=args.action_mode, recurrent=not args.feedforward)
+        if trains or not args.training_report:  # otherwise the report has the last word, below
+            check_team(args.team, args.blind_team, fleet_size=args.fleet_size, input_mode=args.input_mode,
+                       action_mode=args.action_mode, recurrent=not args.feedforward)
     except ValueError as exc:
         parser.error(str(exc))
     if args.state is None and (args.continue_state or args.state_every is not None):
@@ -1329,18 +1335,19 @@ def main() -> None:
         candidates = [candidate_checkpoint(args.checkpoint, args.seed + i, args.candidates) for i in range(args.candidates)] if args.select else []
         weights = [Path(f"{path}{suffix}") for path in (args.checkpoint, *candidates) for suffix in ("", ".partial", ".best", ".artifact.json")]
     try:
-        if not args.eval:  # training writes the weights; only those it resumes from may be replaced
-            for path in weights:
-                protect_inputs(path, *(source for source in inputs if source is not args.resume))
-        protect_inputs(args.state, args.output, *inputs, *weights)
-        if args.output is not None:
+        read = []
+        if args.output is not None or trains and weights or args.state is not None:
             from .imagery_acquire import imagery_inputs
 
             trained = read_json_object(args.training_report) if args.eval and args.training_report else {}
-            splits = ("development", args.split if args.eval else "validation")
-            protect_inputs(args.output, *inputs, *weights, *scenario_inputs(args.scenarios_dir, *splits),
-                           *(trained.get(key) for key in ("learned_speed", "learned_hold", "learned_burn")),
-                           *imagery_inputs(args.imagery_dir or trained.get("imagery_dir")))
+            read = [*scenario_inputs(args.scenarios_dir, "development", args.split if args.eval else "validation"),
+                    *(trained.get(key) for key in ("learned_speed", "learned_hold", "learned_burn")),
+                    *imagery_inputs(args.imagery_dir or trained.get("imagery_dir"))]
+        if trains:  # training writes the weights; among what it reads, only those it resumes from may be replaced
+            for path in weights:
+                protect_inputs(path, *(source for source in inputs if source is not args.resume), *read)
+        protect_inputs(args.state, args.output, *inputs, *weights, *read)
+        protect_inputs(args.output, *inputs, *weights, *read)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     if args.state is not None:
@@ -1673,11 +1680,9 @@ def main() -> None:
             configured_water = config.get("water_model", {})
             if any(key not in configured_water or configured_water[key] != value for key, value in water_model.items()):
                 parser.error("water model flags conflict with the training report")
-            asked = {"--team": (args.team, "one", config.get("team") or "one"), "--blind-team": (args.blind_team, False, bool(config.get("blind_team"))),
-                     "--fleet-size": (args.fleet_size, 1, config["fleet_size"])}
-            for option, (value, default, trained_with) in asked.items():
-                if value not in (default, trained_with):
-                    parser.error(f"{option} {value} conflicts with the training report ({trained_with})")
+            for name, value in team_asked.items():
+                if value != (trained_with := config.get(name) or team_defaults[name]):
+                    parser.error(f"--{name.replace('_', '-')} {value} conflicts with the training report ({trained_with})")
         target_scenarios = load_split(args.split, config["fleet_size"], config.get("water_model", {}))
         if args.eval_scenarios is not None:
             target_scenarios = target_scenarios[:args.eval_scenarios]

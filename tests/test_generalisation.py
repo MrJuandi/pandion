@@ -132,7 +132,10 @@ class LeakTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different code"):
             G.check_same_training({1: report, 2: {**report, "execution": {"source_sha256": "b"}}})
         with self.assertRaisesRegex(ValueError, r"other weights: \[2\]"):
-            G.check_same_training({1: report, 2: {**report, "training_settings": {"resume_checkpoint_sha256": "c"}}})
+            G.check_same_training({2: {**report, "training_settings": {"resume_checkpoint_sha256": "c"}}})
+        for key, value in (("ppo", {"entropy_coef": 0.5}), ("training_settings", {"learning_rate": 0.01}), ("episodes_per_update", 2)):
+            with self.subTest(setting=key), self.assertRaisesRegex(ValueError, f"different settings: {key}"):
+                G.check_same_training({1: report, 2: {**report, key: value}})
 
     def test_report_weights_and_maps_must_belong_together(self):
         with tempfile.TemporaryDirectory() as tmp:

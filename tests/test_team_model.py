@@ -425,11 +425,12 @@ class TestTraining(unittest.TestCase):
         self.assertEqual({key: evaluation[key] for key in ("team", "blind_team", "action_skip")},
                          {"team": "separate", "blind_team": True, "action_skip": True})
 
-        for option in (["--fleet-size", "2"], ["--fleet-size", "2", "--blind-team", "--team", "separate"]):  # what it was trained with
+        for option in (["--fleet-size", "2"], ["--team", "separate"], ["--fleet-size", "2", "--blind-team", "--team", "separate"]):  # what it was trained with
             self.assertEqual(self.evaluate(case, *option)[0], 0, option)
-        code, message = self.evaluate(case, "--fleet-size", "3")
-        self.assertEqual(code, 2)
-        self.assertIn("--fleet-size 3 conflicts with the training report (2)", message)
+        for option, value, trained_with in (("--fleet-size", "3", "2"), ("--fleet-size", "1", "2"), ("--team", "one", "separate")):
+            code, message = self.evaluate(case, option, value)
+            self.assertEqual(code, 2)
+            self.assertIn(f"{option} {value} conflicts with the training report ({trained_with})", message)
 
         for wrong in ({"blind_team": False}, {"team": "one"}):
             case.report.write_text(json.dumps({**report, **wrong}))

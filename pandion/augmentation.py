@@ -97,7 +97,7 @@ def augment_scenario(scenario: dict[str, Any], t: int) -> dict[str, Any]:
     y0 = float(grid.get("origin_utm_northing_m", 0.0))
     fire = out.get("fire", out)
     for key in ("fuel_grid", "water_mask", "burn_mask", "initial_burn_mask", "elevation_m"):
-        if key in fire:
+        if fire.get(key) is not None:
             fire[key] = transform_grid(fire[key], t).tolist()
     fire["wind_to_m_s"] = list(transform_vector(fire.get("wind_to_m_s", DEFAULT_WIND_TO_M_S), t))
     for report in out.get("observation_schedule") or []:
@@ -122,8 +122,8 @@ def augment_scenario(scenario: dict[str, Any], t: int) -> dict[str, Any]:
     if aircraft.get("fleet_initial_positions_utm"):
         aircraft["fleet_initial_positions_utm"] = [utm(p) for p in aircraft["fleet_initial_positions_utm"]]
     for waypoint in aircraft.get("water_waypoints", []) or []:
-        waypoint["utm_easting_m"], waypoint["utm_northing_m"] = utm([waypoint["utm_easting_m"],
-                                                                     waypoint["utm_northing_m"]])
+        waypoint["utm_easting_m"], waypoint["utm_northing_m"] = utm([waypoint.get("utm_easting_m", x0),
+                                                                     waypoint.get("utm_northing_m", y0)])
         waypoint["lon_deg"] = waypoint["lat_deg"] = None  # no longer a real location
 
     out["scenario_id"] = f"{scenario['scenario_id']}-aug{t}"

@@ -15,6 +15,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from hashlib import sha256
 from http.client import HTTPException
+from io import BytesIO
 import json
 from math import cos, hypot, radians
 from pathlib import Path
@@ -65,12 +66,20 @@ def refused(error: Exception) -> bool:
     return isinstance(error, HTTPError) and error.code < 500 and error.code not in (403, 408, 429)
 
 
-def get(url: str) -> bytes:
+def whole_zip(data: bytes) -> None:
+    if ZipFile(BytesIO(data)).testzip():
+        raise BadZipFile("damaged file")
+
+
+def get(url: str, check=json.loads) -> bytes:
+    """Download ``url``; ``check`` raises if the bytes are not whole, because some servers do not say how many they will send."""
     for attempt in range(5):
         try:
             with urlopen(url, timeout=120) as response:
-                return response.read()
-        except (OSError, HTTPException) as error:  # a download cut short is an HTTPException
+                data = response.read()
+            check(data)
+            return data
+        except (OSError, HTTPException, ValueError, BadZipFile) as error:  # a download cut short is one of the last three
             if refused(error):
                 raise
             if attempt == 4:
@@ -148,7 +157,7 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool) -> None:
     key, product = f"{area['code']}_{area['aoi']}", area["product"]
     archive = raw / f"{key}.zip"
     if not archive.exists():
-        atomic_write(archive, get(product["downloadPath"]))
+        atomic_write(archive, get(product["downloadPath"], whole_zip))
     west, south, east, north = bounds_of(archive)
     zone = utm_zone_from_lon((west + east) / 2)
     entry = catalog._rapid_mapping_incident(key, area["code"], area["aoi"], area["place"], "", "", zone,
@@ -240,7 +249,14 @@ def main() -> None:
     print("CORINE service answers:", cover_ready, flush=True)
     rows, taken = [], {}
     for item in fires[:args.limit]:
-        for area in products(item["code"], raw):
+        try:
+            areas = products(item["code"], raw)
+        except Pending as reason:  # the page of this fire; the others go on
+            rows.append({"id": item["code"], "fire": item["code"], "countries": item["countries"], "event": item["eventTime"][:10],
+                         "rejected": [str(reason)]})
+            print(item["code"], reason, flush=True)
+            continue
+        for area in areas:
             row = {"id": f"{area['code']}_{area['aoi']}", "fire": area["code"], "place": area["place"],
                    "countries": item["countries"], "event": item["eventTime"][:10]}
             rows.append(row)

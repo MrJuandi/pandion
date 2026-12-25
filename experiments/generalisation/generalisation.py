@@ -66,10 +66,13 @@ def check_files(fold: int, out: Path, updates: int = UPDATES) -> dict:
 
 
 def check_same_training(reports: dict[int, dict]) -> None:
-    """Every fold was trained from scratch with the same code."""
+    """Every fold was trained from scratch with the same code and the same settings."""
     code = {fold: report["execution"]["source_sha256"] for fold, report in reports.items()}
     if len(set(code.values())) > 1:
         raise ValueError(f"the folds were trained with different code: {code}")
+    for key in ("ppo", "training_settings", "episodes_per_update", "water_model", "fleet_size", "input_mode", "action_mode"):
+        if len({json.dumps(report.get(key), sort_keys=True) for report in reports.values()}) > 1:
+            raise ValueError(f"the folds were trained with different settings: {key}")
     resumed = [fold for fold, report in reports.items() if report["training_settings"].get("resume_checkpoint_sha256")]
     if resumed:
         raise ValueError(f"folds that started from other weights: {resumed}")
@@ -78,7 +81,7 @@ def check_same_training(reports: dict[int, dict]) -> None:
 def score(rows: list[dict]) -> dict:
     """Verdict on the difficult cases; every row has a value per fold network (fold1 to fold5) and per rule."""
     needed = ["growth_ha", *(f"fold{fold}" for fold in FOLDS), *RULES]
-    broken = [row["scenario_id"] for row in rows if not all(np.isfinite(row.get(key, np.nan)) for key in needed)]
+    broken = [row["scenario_id"] for row in rows if not all(isinstance(row.get(key), (int, float)) and np.isfinite(row[key]) for key in needed)]
     if broken:
         raise ValueError(f"flights without an area: {broken[:5]}")
     if len({row["scenario_id"] for row in rows}) != len(rows):
