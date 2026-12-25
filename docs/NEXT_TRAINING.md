@@ -9,11 +9,13 @@
   unseen fires, −0.64 [−1.48, +0.20] on the selection ones and −0.19 [−0.58, +0.20] on their own training ones ([EVALUATION](EVALUATION.md#the-networks-against-the-best-written-rule-d-131-2026-12-25)).
 - **There is room.** With the same aircraft and water, the best plans found burn 10.7 ha less than that rule on the training fires that grow, 13.0 on the selection ones and 8.2 on the unseen ones.
   About half of that remains when the wind and the moisture are a little different from those of the search ([experiments/ceiling](../experiments/ceiling/README.md)).
-- **Part of that room does not need the exact weather.** Orders fixed in advance for several possible hours burn 4.2 ha less than the rule [2.6, 6.2] in hours that were not used to find them, on 40 training cases
+- **Part of that room does not need the exact weather.** Plans that fix about five orders of the rule, found over several possible hours, burn 4.2 ha less than it [2.6, 6.2] in hours that were not used to find them, on 40 training cases
   ([result](../experiments/ceiling/README.md#can-fixed-orders-gain-without-the-exact-weather)). A network that looks at the fire could aim for that; whether it can learn it is not known.
 - **The training may have stopped too soon,** although the last network finished says otherwise ([below](#had-the-training-finished)).
 - **The networks do not agree with each other.** With several burning cells to choose from, two of them take the same one 52 % of the time.
 - **More of the same tuning of rules does not help.** 116 written variants were tried in two rounds; the second found nothing worth flying.
+- **The rule can still be a little better if it knows the three-drop limit:** 0.27 ha less on the training fires [−0.46, −0.09]
+  ([detail](../experiments/rules/README.md#with-the-three-drop-limit)). The networks can learn that limit, so it is the fairer reference.
 
 ## Had the training finished?
 
@@ -33,7 +35,7 @@ An earlier attempt to go on from finished weights, with older inputs, gained not
 
 ## What a next training has to show
 
-- **Against whom:** `finish_urgent_heuristic`, with the same observation, fleet and water. The fair rule and direct attack are reported beside it.
+- **Against whom:** the finishing rule with the three-drop limit, frozen and flown once on the selection and unseen fires before the training starts; if it is not better there, `finish_urgent_heuristic`. Same observation, fleet and water. The fair rule and direct attack are reported beside it.
 - **Where:** first on the selection fires, then once on fires that no training and no rule has used. EMSR837 and EMSR590 have been flown many times and can no longer confirm anything.
 - **How much:** at least 1 ha less on the cases that grow over 10 ha, with the t interval over mapped areas below 0.
 - **With how many areas:** taking the spread between today's areas and 16 cases in each, the mean of three networks needs about 6 new areas to show a difference of 3 ha
@@ -46,7 +48,7 @@ One change at a time, with its criterion written before training.
 | # | What | Cost | Continue if |
 |---|---|---|---|
 | 1 | **Twice as long** ([command](#command-of-step-1)): the same recipe for 500 updates, with the exploration bonus falling over the 500. Seed 42 first, then 43 and 44 | 5 to 7 hours per network, from the time per update of the D-126 folds; perhaps less with the faster flights of D-135 | On the selection fires, the mean of its last three checkpoints is at least 1 ha under that of the arm `one` of step 2 with the same seed, which has the usual length and the same code. If not, more length alone is not the answer |
-| 2 | **One network or two:** the six trainings of [experiments/teams](../experiments/teams/README.md) | 14 to 18 hours, already queued | Its own criterion |
+| 2 | **One network or two:** the six trainings of [experiments/teams](../experiments/teams/README.md) | 14 to 18 hours; ready to start, not started | Its own criterion |
 | 3 | **The corrected family** (D-129): slopes, enough starting cells in every area. New scenarios, maps fitted again, rules flown again | About a day, and it ends the comparison with D-107 | Done once, with the recipe that comes out of 1 and 2 |
 | 4 | **New difficult fires** for the final test, with the criterion written first | Days: fuel, terrain, images, water | Needed for any claim, whatever the recipe |
 

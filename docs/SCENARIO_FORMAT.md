@@ -143,6 +143,8 @@ Each water body also carries a description for people: name, type, latitude and 
 | `water_model.drop_failure.rate` | number | fraction | required | Share of the drops that fail, from 0 to 1 | D-130 |
 | `water_model.drop_failure.seed` | integer | — | required | Fixes which ones fail: the n-th drop of each aircraft has the same luck under every controller | D-130 |
 
+A burning cell is offered as a target only if one of its four side neighbours is still unburned fuel. Fire also spreads by the diagonals, so some cells that are still spreading are never offered: 19 % of the spreading burning cells of the training flights of the finishing rule, and at least one in 9 % of its decisions. Offering them too made that rule slightly worse (+0.10 ha [+0.05, +0.17]). The networks were not tested.
+
 How much fire a drop stops is not in the file. It is fixed in the code: 1,000 kW/m with one drop on the cell and 3,200 kW/m with three (D-74, D-76). A stronger front crosses after the time it needs to boil the water away (D-78). A drop that only delays a front can deliver it into a later, stronger wind, and the water ahead no longer holds it. So one more drop can make a cell burn earlier, or burn more. In 6,105 drops removed one at a time from flights over 400 small random scenarios, 936 had reduced the burned area, 7 had made some cell burn earlier and 3 had increased the area.
 
 ### observation_schedule

@@ -26,6 +26,20 @@ Written on 2026-12-24, before any flight of a new rule.
 
 **What was known before.** The audit had tried 11 variants of direct attack on training scenarios and had flown two of them ("finish a started cell", up to three drops and until it goes out) on the selection and unseen scenarios. Those results were read before writing this protocol: finishing gained on selection and nothing on the unseen fires. The selection result of any rule that finishes started cells is therefore not a blind test.
 
+## With the three-drop limit
+
+Added on 2026-12-25, after an external review. The protocol forbids constants taken from the hold limits, so "up to three drops" was never flown. The networks have no such ban: they see how many drops each cell has taken and can learn the limit from the reward. One variant was fixed before flying, `quit3+most+score0_1_0`: the finishing rule, but a cell that has taken three drops and is still alight goes last.
+
+Training fires only, in hectares, with intervals by activation:
+
+| Scenarios | Finishing rule | With the limit | Networks − finishing rule | Networks − rule with the limit |
+|---|---|---|---|---|
+| All (928) | 43.38 | 43.12 | −0.19 [−0.58, +0.20] | +0.07 [−0.36, +0.48] |
+| Confirmation half (448) | 46.66 | 46.36 | −0.17 [−0.79, +0.51] | +0.13 [−0.62, +0.81] |
+| Growth over 50 ha (277) | 132.32 | 131.58 | +0.30 [−0.90, +1.63] | +1.04 [−0.22, +2.31] |
+
+It burns 0.27 ha less than the finishing rule [−0.46, −0.09]: better in 41 scenarios, equal in 885, worse in 2. It says nothing about the selection or unseen fires, where it has not flown. The next step is to freeze it in `pandion/policies.py` and fly it there once. Script and output: `runs/rules-three-drops-20261225`.
+
 ## Second round
 
 Protocol recorded on 2026-12-25 before flying the second round. The ceiling search uses the future to measure room for improvement. On most selection fires its plans burn 8 to 10 % less. Compared with random alternatives, the useful changed drops tended to go to older cells (mean rank 0.69), towards the rear or flanks (rank along the wind 0.33), and to cells with fewer burning neighbours within two cells (rank 0.37). The first three or four drops mattered most. The search needed to change 1 to 15 drops over the hour. These clues come from selection fires, so selection is no longer a blind test for the second round. The rules themselves will use observed information only.

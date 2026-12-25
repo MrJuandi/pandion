@@ -132,7 +132,7 @@ Networks alone: 3.54, 3.50 and 3.63 ha for seeds 42, 43 and 44.
 - **The primary result repeats what was seen on the 312 unseen scenarios:** the policy never burned more than the fair rule in any of the 24 scenarios. The reduction is smaller in hectares because these fires are much smaller.
 - **These fires were easy, so "not worse" says little.** They start with 3.21 ha burned on average, and direct attack stopped 22 of the 24 with no further growth. A controller could hardly do better, and few chances were left to do worse. The 1 ha margin was chosen from fires that burned 35 ha; here it is more than a quarter of the burned area. It was fixed before the flight and is not changed, but this test does not show that the two are equal on difficult fires.
 - **The policy was never better than direct attack here,** and was slightly worse in three scenarios.
-- Two fires, one simulator, no rekindling. Nothing here is evidence about real fires. The upper limits resample configurations inside these two fires, so they do not cover how much another fire could differ (added on 2026-12-25).
+- Two fires, one simulator, no rekindling. Nothing here is evidence about real fires. The upper limits resample configurations inside these two fires, so they do not cover how much another fire could differ (added on 2026-12-25). With eight configurations there are only 65,536 possible resamples; counting them all, the limit against the fair rule is −0.46 and not −0.50. The verdict is the same.
 
 ### Files
 

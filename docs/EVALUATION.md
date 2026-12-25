@@ -16,7 +16,7 @@ Written on 2026-12-24, last changed on 2026-12-25. Differences are hectares burn
 | Does the policy beat the rule with the same observation? | **Yes**, on unseen fires and on the reserved ones | −3.66 [−5.39, −2.20] on 312 scenarios, −1.69 on 24 |
 | Is that because it chooses better? | **Mostly not.** The rule wastes drops on unburned cells. With its order corrected, the margin is small | −0.42 [−0.72, −0.15] |
 | Does it beat dropping only on burning cells (direct attack)? | **Not established** | −0.33 [−0.71, +0.03] unseen; +0.06 reserved |
-| Does it beat the best written rule found, which finishes a started cell first? | **Not established on average on any set**, not even on its training fires | −0.29 [−0.82, +0.10] unseen; −0.19 [−0.77, +0.36] training |
+| Does it beat the finishing rule, the best of a search that was not allowed to use the three-drop limit? | **Not established on average on any set**, not even on its training fires | −0.29 [−0.82, +0.10] unseen; −0.19 [−0.77, +0.36] training |
 | Does it beat direct attack on difficult fires? | Yes where it trained; **not established** elsewhere. The finishing rule does the same | −5.55 [−7.24, −3.83] against −0.93 [−2.33, +0.71] |
 | Has it memorised its fires? | **Being measured** with five folds | [GENERALISATION_PLAN.md](GENERALISATION_PLAN.md) |
 | Would any of this hold on a real fire? | **Unknown.** The fire and water models were never validated for it | [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md) |
@@ -39,7 +39,7 @@ Free-water network (D-107, `runs/geographic-free-water-20261126`, criterion writ
 | `hold_aware_heuristic`, burning cells only (knows the hold limits) | 72.99 (−2.56 [−4.84, −0.86]) | 44.45 (−1.07 [−1.75, −0.45]) |
 | No intervention | 98.02 | 59.27 |
 
-The policy beats every rule on both sets, including the direct-attack rule that knows the hold limits, with intervals that exclude zero. Limits: one seed; selection also chose the weights and the policy trained on the other set, so this is "on development data"; the unseen activations were not flown; the physics is optimistic for direct attack (no rekindling), so the margin is for this simulator only.
+The policy beats every rule that existed then on both sets (a later rule ties it: D-131), including the direct-attack rule that knows the hold limits, with intervals that exclude zero. Limits: one seed; selection also chose the weights and the policy trained on the other set, so this is "on development data"; the unseen activations were not flown; the physics is optimistic for direct attack (no rekindling), so the margin is for this simulator only.
 
 Two more seeds of the same recipe (43, 44; run in parallel, `seeds.sh`): selection bests 71.18 and 71.08 ha (updates 225), flown on the same scenarios. Policy minus rule per seed, then for the mean of the three seeds per scenario:
 
@@ -100,7 +100,7 @@ The reserved fires EMSR592 (France) and EMSR600 (Italy), 24 scenarios, were flow
 | Reserved fires (24) | 3.56 | 5.25 | 3.50 | 5.21 | 10.58 |
 | Unseen activations (312) | 35.02 | 38.68 | 35.35 | 39.70 | 46.13 |
 
-- **Against the fair rule: met.** −1.69 ha, 99 % upper limit −0.50, lower in both fires; better in 12 scenarios, equal in 12, worse in none.
+- **Against the fair rule: met.** −1.69 ha, 99 % upper limit −0.50 with the 10,000 draws of the criterion (−0.46 counting every possible draw), lower in both fires; better in 12 scenarios, equal in 12, worse in none.
 - **Against direct attack: not worse by 1 ha or more** (+0.06 ha, upper limit +0.15), **and not better:** equal in 21 scenarios, worse in 3.
 - **Limit:** the fires were easy. They start at 3.21 ha and direct attack stopped 22 of 24 without growth, so the comparison with direct attack says little about difficult fires.
 
@@ -121,7 +121,7 @@ Policy (mean of three seeds) minus direct attack, in hectares; intervals are 95 
 | All | −0.33 [−0.67, +0.03] | −3.00 [−4.95, −1.07] | −2.25 [−2.87, −1.65] |
 
 - **More than half of the unseen cases cannot tell the two apart.** In 178 of 312 the fire grows 10 ha or less, and direct attack stops nearly all of them at the start.
-- **On difficult unseen fires there is a small advantage that is not established.** Better in 34 of 56, equal in 3, worse in 19. By mapped area the interval is [−1.37, −0.32], but only five areas have such cases.
+- **On difficult unseen fires there is a small advantage that is not established.** Better in 34 of 56, equal in 3, worse in 19. By mapped area the interval is [−1.37, −0.32], but only five areas have such cases, and an exact sign-flip test over them gives p = 0.125.
 - **The advantage falls from 5.6 to 0.9 ha outside training, and size does not explain it:** training cases weighted to the sizes of the unseen ones still give −5.6 ha, and selection cases −5.0.
 - **The seeds disagree:** in 39 % of the difficult unseen cases they differ by more than 5 ha. One case (`emsr837_aoi07-06-mf01`: 227, 345 and 225 ha against 227) moves the mean from −1.65 to −0.93.
 - **Against the fair rule** the policy is better in every band of growth: −8.63 ha over 50 ha on the unseen scenarios.
@@ -203,6 +203,8 @@ On the fires that grow over 50 ha without aircraft: −1.22 [−2.25, +0.82] uns
 - **Easy cases hide the size of the differences.** In 178 of the 312 unseen cases the fire grows 10 ha or less and nothing separates the good controllers. In the other 134 the networks burn 7.01 ha less than the fair rule [−9.67, −4.78], 0.76 less than direct attack [−1.39, −0.05] (a t interval over areas includes zero) and 0.68 less than the finishing rule [−1.56, +0.19].
 - **One subgroup does, in the training fires.** Where the fire grows 10 to 50 ha without aircraft, the networks burn 1.24 ha less than the rule [−1.97, −0.66] in the 213 training cases and 1.76 less [−2.64, −0.84] in the 78 of the confirmation half. In the 78 unseen cases of that size it is −0.29 [−0.99, +0.22], and above 50 ha of growth the training fires show nothing (+0.30 [−0.90, +1.63]). It is exploratory: one of several bands, without a correction for looking at many, in fires the networks trained on. An interval that includes zero does not prove that two controllers are equal either.
 - **The rule does not beat direct attack on the unseen fires** either: −0.03 [−0.50, +0.38], against −2.36 on selection and −2.12 [−3.84, −0.99] on the confirmation half. On the unseen fires every good controller ends within 0.6 ha.
+- **The rule is not the strongest one possible.** The search could not use any constant of the water model. An external review added one: a cell that has taken three drops and is still alight goes last. On the 928 training
+  scenarios it burns 43.12 ha, 0.27 less than the finishing rule [−0.46, −0.09], and the networks are level with it (+0.07 [−0.36, +0.48]; +1.04 [−0.22, +2.31] above 50 ha of growth). It has not flown the selection or unseen fires ([detail](../experiments/rules/README.md#with-the-three-drop-limit)).
 - **What it changes:** the advantage of the networks over direct attack on training and selection (−2.25 and −3.00) comes from something that a two-line rule also does. A later claim that a network decides better has to be made against this rule.
 - **Limits:** the test on the unseen fires is not fully blind, because a similar rule of the audit had flown there; the selection fires chose the weights of the networks; the rule was designed on half of the training fires. The recorded network flights were used, before the fixes of D-116, which change one flight of 936 by 3 ha.
 
