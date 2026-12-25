@@ -294,6 +294,10 @@ python3 -m pandion.workspace --scenarios-dir runs/geographic-multi-ignition-fami
 
 `--scenario ID` (repeatable) replays exactly those held-out cases instead of the first ones. It also works with `--checkpoint`, where a case the policy trained on or was selected with is rejected.
 
+In the replay, **Map key** explains the colors and switches layers. **Jump to drop** pauses at a recorded release for the selected policy and selects the aircraft that dropped the water. The aircraft panel shows the latest issued order, the flight phase, and the last drop. The target and the reported fire cells give context for the order. Replays do not give a reason for choosing a particular target.
+
+**First spread** is the first recorded arrival in a new cell after time zero. **Comparison** states the final area difference when both runs end at the same time and both totals are available. With the 3D map focused, use the arrows to pan and Shift + arrows to orbit. System reduced motion turns off animated effects and camera easing.
+
 ### Real surroundings
 
 By default the map is a cut-out of the scenario grid. `pandion.landscape` downloads the ground around one grid from the Spanish IGN (Spain only): the PNOA orthophoto at about 1.5 m and 5 m terrain for the grid plus 1 km on each side, and 6 m and 25 m versions for the surrounding 24 km. About 25 MB, kept outside Git:
@@ -314,7 +318,7 @@ export SSL_CERT_FILE=runs/macos-roots.pem
 
 Repeat `--landscape` to put several places in one page. Replays on exactly that grid are then drawn inside the real landscape, at true scale, with daylight, haze, trees, flames and smoke. This adds about 11 MB to the page per place. Check the flight dates printed by the command: a photograph taken after the fire already shows the burn.
 
-The landscape is for display only. The simulator keeps its 100 m cells and its own elevations, and the fire cannot leave the dashed **Simulated area**. The recorded cells decide where the fire is; the smooth outline, flames, smoke and trees are illustrative. For the five published Plasencia episodes, sampled every five minutes, the drawn outline covers within 4 % of the recorded area from 16 ha upwards, and about 1 ha more than recorded when the fire is 5 to 10 ha. **Exact cells** in **Layers** draws the simulated cells, and every figure on the page comes from them.
+The landscape is for display only. The simulator keeps its 100 m cells and its own elevations, and the fire cannot leave the dashed **Simulated area**. The recorded cells decide where the fire is; the smooth outline, flames, smoke and trees are illustrative. For the five published Plasencia episodes, sampled every five minutes, the drawn outline covers within 4 % of the recorded area from 16 ha upwards, and about 1 ha more than recorded when the fire is 5 to 10 ha. **Exact cells** in **Map key** draws the simulated cells, and every figure on the page comes from them.
 
 ### Rebuilding the project page
 

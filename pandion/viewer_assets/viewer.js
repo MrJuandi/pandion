@@ -26,8 +26,8 @@
   const clock = (s) => `${String(Math.floor(Math.max(0, s) / 60)).padStart(2, '0')}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
   const timelineClock = (s, horizon) => horizon > 0 && horizon < 1 ? `${fmt(s, 3)} s` : clock(s);
   const esc = (s) => String(s ?? '—');
-  const policyLabel = (r) => ({heuristic: 'Heuristic · downwind', blind_hold_aware_heuristic: 'Fair rule · same observation', containment_heuristic: 'Heuristic · containment',
-    finish_urgent_heuristic: 'Finishing rule', finish_dimmest_heuristic: 'Finishing rule · dimmest first', no_intervention: 'No intervention', random_valid: 'Random valid', ppo: 'PPO'}[r.policy] || canonicalLabel(r.policy) || '—');
+  const policyLabel = (r) => ({heuristic: 'Heuristic · downwind', blind_hold_aware_heuristic: 'Fair rule · same observation', containment_heuristic: 'Heuristic · containment', hold_aware_heuristic: 'Rule · where water holds',
+    finish_urgent_heuristic: 'Finishing rule', finish_dimmest_heuristic: 'Finishing rule · dimmest first', no_intervention: 'No aircraft', random_valid: 'Random valid', ppo: 'PPO'}[r.policy] || canonicalLabel(r.policy) || '—');
   const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
   const compass = (deg) => COMPASS[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
   // One fixed colour per controller in every chart and label, as on the project page; others take the spare ones in order.
@@ -157,6 +157,12 @@
     ui.policy.addEventListener('change', () => { activeReplay = Number(ui.policy.value); updateCompare(); refresh(); });
     ui.comparePolicy.addEventListener('change', () => { comparisonReference = Number(ui.comparePolicy.value); refresh(); });
     ui.slider.addEventListener('input', () => { now = Number(ui.slider.value); updateTime(); });
+    $('drop-jump').addEventListener('change', (e) => {
+      if (!e.target.value) return;
+      const drop = facts(current()).drops[Number(e.target.value)];
+      stop(); selectAircraft(drop.aircraft_index ?? 0); now = drop.time_s;
+      updateTime();
+    });
     ui.play.addEventListener('click', togglePlay);
     $('btn-reset').addEventListener('click', () => { stop(); now = 0; updateTime(); });
     ui.speed.addEventListener('change', () => { speed = Number(ui.speed.value) || 30; });
@@ -187,6 +193,7 @@
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     window.addEventListener('load', () => requestAnimationFrame(toTop), {once: true});
     if ('ResizeObserver' in window) new ResizeObserver(() => drawTimelineGrowth()).observe($('timeline-growth'));
+    setHelp(!window.matchMedia('(max-width:640px)').matches);
     markCamMode(camMode); fillPolicies(); updateCompare(); setView(activeView); toTop();
     requestAnimationFrame(loop);
   }
@@ -321,7 +328,7 @@
     for (const [id, m] of [['view-3d', '3d'], ['view-2d', '2d'], ['cam-chase', 'chase'], ['cam-front', 'front']]) {
       $(id).classList.toggle('selected', m === mode); $(id).setAttribute('aria-pressed', String(m === mode));
     }
-    $('camera-hint').textContent = `${mode === '2d' || rendererFailed ? 'Drag to pan' : 'Drag to orbit · Right-drag or Shift-drag to pan'} · Wheel to zoom · Double-click to center · Arrow keys to pan · Space to play`;
+    $('camera-hint').textContent = `${mode === '2d' || rendererFailed ? 'Drag to pan' : 'Drag to orbit · Right-drag or Shift-drag to pan'} · Wheel to zoom · Double-click to center · Arrow keys to pan${mode === '2d' || rendererFailed ? '' : ' · Shift + arrows to orbit'} · Space to play`;
   }
   // Every panel moves once: with syncing off, each move would also be copied to the panels still to move.
   function moveCameras(move) {
@@ -351,10 +358,13 @@
     if (stat) ui.state.value = 'historical'; else if (ui.state.value === 'historical') ui.state.value = 'combined';
     ui.state.querySelector('[value=historical]').hidden = !stat;
     ui.slider.disabled = H === 0; ui.play.disabled = H === 0; $('btn-reset').disabled = H === 0;
-    ui.slider.step = H % 1 ? 'any' : '1';
+    ui.slider.step = H % 1 || facts(r).drops.some((d) => d.time_s % 1) ? 'any' : '1';
+    updateDropOptions(r);
+    updateFirstSpread(r);
     $('compare-card').hidden = activeView !== 'comparacion';
     document.querySelector('.workspace').classList.toggle('with-comparison', activeView === 'comparacion');
     if (!document.querySelector('.workspace').hidden) rebuildPanels(displayGroup());
+    $('aircraft-order').hidden = stat;
     updateFleetSelector(r);
     updateImageryOption(r);
     updateHeading(r); updateFinalMetrics(r); updateDecisionList(r); updateProvenance(r); updateTicks();
@@ -368,6 +378,8 @@
     ui.slider.style.setProperty('--progress', `${H ? now / H * 100 : 0}%`);
     ui.slider.setAttribute('aria-valuetext', `${timelineClock(now, H)} of ${timelineClock(H, H)}`);
     $('time-display').textContent = timelineClock(now, H); $('time-end').textContent = timelineClock(H, H);
+    const drop = facts(r).drops[Number($('drop-jump').value)];
+    if (drop?.time_s !== now || (drop.aircraft_index ?? 0) !== selectedAircraftIndex) $('drop-jump').value = '';
     updateEnvironment(r); updateInspector(r); updateLive(r); updateClock(r); updateComparisonNow();
     const index = (r.decisions || []).indexOf(latestDecision(r, episodeTime(r), selectedAircraftIndex));
     document.querySelectorAll('.decision-item').forEach((el, i) => {
@@ -429,7 +441,11 @@
   function canvasKey(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;   // leave browser shortcuts alone
     const map = {ArrowLeft: [-0.06, 0], ArrowRight: [0.06, 0], ArrowUp: [0, 0.06], ArrowDown: [0, -0.06], a: [-0.06, 0], d: [0.06, 0], w: [0, 0.06], s: [0, -0.06]};
-    if (map[e.key]) { e.preventDefault(); moveCameras((r) => r.panBy(...map[e.key])); }
+    if (map[e.key]) {
+      e.preventDefault();
+      if (e.shiftKey && e.key.startsWith('Arrow') && camMode === '3d') moveCameras((r) => r.orbitBy?.(...map[e.key]));
+      else moveCameras((r) => r.panBy(...map[e.key]));
+    }
     else if (e.key === '+' || e.key === '=') { e.preventDefault(); moveCameras((r) => r.zoomBy(1.2)); }
     else if (e.key === '-') { e.preventDefault(); moveCameras((r) => r.zoomBy(1 / 1.2)); }
     else if (e.key === 'Home' || e.key === '0') { e.preventDefault(); resetCamera(); }
@@ -442,6 +458,7 @@
   function updateHeading(r) {
     const f = facts(r), grid = r.grid || {}, terrain = r.environment?.terrain?.source || r.metadata?.terrain?.source;
     const dem = terrain && typeof terrain === 'object' ? [terrain.provider, terrain.dataset].filter(Boolean).join(' · ') : (typeof terrain === 'string' ? terrain : '');
+    $('map-kind').hidden = isStatic(r);
     $('map-title').textContent = isStatic(r) ? 'Initial historical mapping · no episode' : (canonicalLabel(r.metadata?.name) || r.scenario_id || 'Landscape');
     $('map-subtitle').textContent = `${grid.rows ?? '?'}×${grid.cols ?? '?'} cells · ${fmt(grid.cell_size_m, 0)} m · ${fmt(f.minElev, 0)}–${fmt(f.maxElev, 0)} m · ${r.crs || 'CRS not recorded'}${dem ? ` · ${dem}` : ''}`;
     const t = r.metadata?.terrain, note = $('terrain-note');
@@ -491,6 +508,22 @@
     $('off-map').hidden = !craft;
     if (craft) $('off-map').textContent = `${craft.callsign} is outside the mapped area · ${craft.phase.toLowerCase()}`;
     for (const view of views) if (view.scale) label(view.renderer, view.scale);
+  }
+  function updateDropOptions(r) {
+    const select = $('drop-jump'), H = Number(r.horizon_s) || 0, f = facts(r);
+    select.replaceChildren(new Option('Jump to drop', ''));
+    f.drops.forEach((d, index) => {
+      if (d.time_s < 0 || d.time_s > H) return;
+      const unit = f.fleet.length > 1 ? ` · ${PandionFleet.callsign(d.aircraft_index ?? 0)}` : '';
+      select.add(new Option(`Drop ${index + 1} · ${timelineClock(d.time_s, H)}${unit}`, String(index)));
+    });
+    select.hidden = !H || select.options.length === 1;
+  }
+  function updateFirstSpread(r) {
+    const spread = $('first-spread'), H = Number(r.horizon_s) || 0;
+    const t = facts(r).arrivals.find((time) => time > 0 && time <= H);
+    spread.hidden = !H;
+    spread.textContent = t === undefined ? 'No spread after the start' : `First spread at ${timelineClock(t, H)}`;
   }
   function updateTicks() {
     const r = current(), H = horizon(), box = $('timeline-ticks'); box.replaceChildren();
@@ -603,16 +636,32 @@
     const target = order.target_m || order.position_m;
     return Array.isArray(target) ? `${kind} · (${fmt(target[0], 0)}, ${fmt(target[1], 0)}) m` : String(kind);
   }
-  function latestDecision(r, t = Math.min(now, r.horizon_s), aircraft = null) { let found = null; for (const d of (r.decisions || [])) { if (aircraft !== null && (d.aircraft_index ?? 0) !== aircraft) continue; const time = Number(d.time_s); if (time <= t && (!found || time >= Number(found.time_s))) found = d; } return found; }
+  function latestDecision(r, t = episodeTime(r), aircraft = null, issued = false) {
+    const timestamp = (d) => Number(issued ? d.decision_time_s ?? d.time_s : d.time_s);
+    let found = null;
+    for (const d of r.decisions || []) {
+      if (aircraft !== null && (d.aircraft_index ?? 0) !== aircraft) continue;
+      const time = timestamp(d);
+      if (time <= t && (!found || time >= timestamp(found))) found = d;
+    }
+    return found;
+  }
   function latestObservation(r, t) { return latestDecision(r, t)?.observation || null; }
   function updateInspector(r) {
-    const decision = latestDecision(r, episodeTime(r), selectedAircraftIndex), observation = decision?.observation;
-    const owner = facts(r).fleet.length > 1 ? `${PandionFleet.callsign(selectedAircraftIndex)} · ` : '';
-    $('inspector-time').textContent = decision ? `Issued ${clock(Number(decision.time_s))}` : '';
-    $('inspector-action').textContent = decision ? owner + decisionLabel(decision) : r.horizon_s === 0 ? 'Historical mapping' : 'No decisions recorded yet';
+    const t = episodeTime(r), f = facts(r), H = Number(r.horizon_s) || 0;
+    const decision = latestDecision(r, t, selectedAircraftIndex, true), observation = decision?.observation;
+    const owner = f.fleet.length > 1 ? `${PandionFleet.callsign(selectedAircraftIndex)} · ` : '';
+    const craft = aircraftAt(r, t);
+    $('inspector-time').textContent = decision ? `Issued ${timelineClock(Number(decision.decision_time_s ?? decision.time_s), H)}` : '';
+    $('inspector-action').textContent = decision ? owner + decisionLabel(decision) : f.fleet.length ? 'No order recorded yet' : 'No aircraft';
+    const lastDrop = f.drops.filter((d) => (d.aircraft_index ?? 0) === selectedAircraftIndex && d.time_s <= t)
+      .reduce((latest, d) => Math.max(latest, d.time_s), -Infinity);
+    $('inspector-status').textContent = [craft?.phase, finite(lastDrop) ? `Last drop at ${timelineClock(lastDrop, H)}` : ''].filter(Boolean).join(' · ');
+    $('inspector-status').hidden = !$('inspector-status').textContent;
+    $('inspector-observation').hidden = !f.fleet.length;
     const reports = observation?.fire_reports;
     $('inspector-observation').textContent = observation
-      ? `The controller had been told about ${Array.isArray(reports) ? reports.length : '—'} cells on fire${latestDeliveredWeather(r) ? ' and the current weather' : ''}.`
+      ? `The controller had been told about ${Array.isArray(reports) ? reports.length : 'an unknown number of'} cells on fire when it issued this order.`
       : 'No controller observation is recorded for this time.';
   }
   function updateComparisonResults() {
@@ -626,7 +675,7 @@
     box.hidden = false;
     const table = document.createElement('table'); table.className = 'compare-table';
     const head = document.createElement('thead'), hr = document.createElement('tr');
-    ['Policy', 'Now (ha)', 'Final (ha)', 'Total water (L)', 'Total drops'].forEach((s) => {
+    ['Policy', 'Burned now (ha)', 'Final burned (ha)', 'Total water (L)', 'Total drops'].forEach((s) => {
       const th = document.createElement('th'); th.scope = 'col'; th.textContent = s; hr.append(th);
     });
     head.append(hr); const body = document.createElement('tbody');
@@ -643,6 +692,14 @@
         });
       body.append(tr);
     });
+    const totals = group.map((r) => r.affected_area_ha);
+    if (!mixed && totals.every(finite)) {
+      const summary = document.createElement('p'); summary.className = 'compare-summary';
+      const difference = Math.abs(totals[0] - totals[1]), lower = totals[0] < totals[1] ? 0 : 1;
+      summary.textContent = difference === 0 ? 'Both finished with the same burned area.'
+        : `${policyLabel(group[lower])} burned ${difference < 0.01 ? 'less than 0.01' : fmt(difference, 2)} ha less than ${policyLabel(group[1 - lower])}.`;
+      box.append(summary);
+    }
     table.append(head, body); box.append(table);
     updateComparisonNow();
   }

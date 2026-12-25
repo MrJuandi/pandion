@@ -9,7 +9,7 @@
    Colour carries meaning only: orange = fire, water blue = aircraft, drops and the learned policy, plumage white = controls. */
 :root{
   --bg:#0a0e13;--panel:#0d1218;--panel-2:#151c25;--card:#10161e;--sunken:#0a0f15;
-  --line:#1b242f;--line-2:#2a3644;--line-3:#435366;
+  --line:#1b242f;--line-2:#2a3644;--line-3:#435366;--control-edge:#697687;
   --ink:#e9ece6;--soft:#c5ccd3;--muted:#97a3b0;--quiet:#7f8b99;
   --water:#4cc3e0;--water-2:#8fdcef;--fire:#ff6b2c;--fire-2:#ff9152;
   --glass:rgba(10,14,19,.82);
@@ -26,7 +26,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 var(--sans);o
 button,select,input{font:inherit;color:inherit}button{cursor:pointer}select option{background:var(--panel-2);color:var(--ink)}[hidden]{display:none!important}
 button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 
-.context-field select,.legend-controls select,.fleet-picker select,.transport select{appearance:none;-webkit-appearance:none;background:var(--sunken) var(--chevron) no-repeat right 9px center/9px 6px;border:1px solid var(--line-2);border-radius:var(--r-sm);padding:0 26px 0 9px;color:var(--ink);text-overflow:ellipsis;transition:border-color var(--fast) var(--ease)}
+.context-field select,.legend-controls select,.fleet-picker select,.timeline select{appearance:none;-webkit-appearance:none;background:var(--sunken) var(--chevron) no-repeat right 9px center/9px 6px;border:1px solid var(--control-edge);border-radius:var(--r-sm);padding:0 26px 0 9px;color:var(--ink);text-overflow:ellipsis;transition:border-color var(--fast) var(--ease)}
 .context-field select:hover,.legend-controls select:hover,.fleet-picker select:hover,.transport select:hover{border-color:var(--line-3)}
 select:disabled{opacity:.55;cursor:not-allowed}
 
@@ -76,6 +76,7 @@ select:disabled{opacity:.55;cursor:not-allowed}
 /* ------------------------------------------------------------------ On the map */
 .map-heading{position:absolute;z-index:5;top:14px;left:16px;max-width:min(520px,calc(100% - 110px));display:flex;flex-direction:column;align-items:flex-start;gap:3px;pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.9),0 0 14px rgba(0,0,0,.7)}
 .map-heading b{font-size:17px;font-weight:640;letter-spacing:-.015em;line-height:1.25}
+#map-kind{color:var(--soft);font-size:12px}
 .map-heading #hud-conditions{font-size:12.5px;color:var(--soft)}
 .badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;text-shadow:none}
 .badge{font-size:11.5px;color:var(--soft);background:var(--glass);border:1px solid var(--line-2);border-radius:var(--r-sm);padding:2px 8px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -132,6 +133,7 @@ select:disabled{opacity:.55;cursor:not-allowed}
 .timeline{position:absolute;z-index:6;left:0;right:0;bottom:0;height:var(--tl);display:flex;align-items:center;gap:18px;padding:0 16px;background:var(--bg);border-top:1px solid var(--line)}
 .transport{display:flex;align-items:center;gap:8px;flex:0 0 auto}
 .transport select{height:32px;width:72px;font-size:12.5px;font-variant-numeric:tabular-nums}
+#drop-jump{height:32px;width:148px;flex:none;font-size:12px}
 .time-now{display:flex;align-items:baseline;gap:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .time-now strong{font-size:20px;font-weight:640;letter-spacing:-.01em}.time-now em{font-style:normal;color:var(--muted);font-size:12px}.time-now b{font-weight:400}
 .slider-wrap{position:relative;flex:1;height:44px;display:flex;align-items:flex-end;min-width:0}
@@ -139,8 +141,10 @@ select:disabled{opacity:.55;cursor:not-allowed}
 .ticks{position:absolute;left:7px;right:7px;top:25px;height:6px;pointer-events:none}
 .ticks i{position:absolute;top:2px;width:1px;height:4px;background:var(--line-3)}
 .ticks i.drop{background:var(--water);width:2px;height:6px;top:0;transform:translateX(-.5px)}
-input[type=range]{appearance:none;width:100%;height:4px;background:linear-gradient(90deg,var(--ink) var(--progress,0%),var(--line-2) var(--progress,0%));border-radius:3px;margin:0 0 7px;cursor:pointer}
-input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;border-radius:50%;background:var(--ink);border:3px solid var(--bg);box-shadow:0 0 0 1.5px var(--ink)}
+input[type=range]{appearance:none;width:100%;height:24px;background:transparent;margin:0 0 -3px;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:3px;background:linear-gradient(90deg,var(--ink) var(--progress,0%),var(--control-edge) var(--progress,0%))}
+input[type=range]::-moz-range-track{height:4px;border-radius:3px;background:linear-gradient(90deg,var(--ink) var(--progress,0%),var(--control-edge) var(--progress,0%))}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:var(--ink);border:3px solid var(--bg);box-shadow:0 0 0 1.5px var(--ink)}
 input[type=range]::-moz-range-thumb{width:9px;height:9px;border-radius:50%;background:var(--ink);border:3px solid var(--bg);box-shadow:0 0 0 1.5px var(--ink)}
 input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 .time-step{font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -172,6 +176,7 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 .chart-legend{display:grid;gap:4px;margin-top:8px;font-size:12px;color:var(--soft)}
 .chart-legend span{display:flex;align-items:center;gap:8px}.chart-legend i{width:14px;height:3px;border-radius:2px;display:inline-block}
 .chart-foot{margin-top:7px;font-size:12px;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap}
+.inspector-card{margin-top:12px}
 #inspector-action{font-size:15px;font-weight:600}.inspector-card p{margin:3px 0 0;font-size:12.5px;color:var(--muted)}
 .fleet-picker{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted)}
 .fleet-picker select{height:30px;font-size:12.5px}
@@ -192,6 +197,7 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 .totals dt{color:var(--muted)}.totals dd{margin:0;color:var(--soft)}
 .compare-card{padding:18px 0 4px}
 .comparison-results.message{color:var(--soft)}
+.compare-summary{margin:0 0 6px;font-weight:560}
 .compare-table{width:100%;border-collapse:collapse;font-size:12px}
 .compare-table th,.compare-table td{padding:8px 0 8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 .compare-table th{font-weight:500;color:var(--muted);vertical-align:bottom;white-space:normal}
@@ -255,7 +261,8 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
   .header-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;order:4;margin-top:10px}
   .scenario-field{grid-column:1/-1}
   .policy-field:has(+[hidden]){grid-column:1/-1}
-  .hud-hint,#help-toggle{display:none}
+  .viewport{height:60svh;min-height:480px}
+  .map-panels.comparing .map-panel:last-child .map-panel-scale{bottom:47px}
   .context-field{flex-direction:column;align-items:stretch;gap:3px}
   .context-field select,.policy-field select,.compare-policy-field select{width:100%}
   .cam-dock{bottom:calc(var(--tl) + 10px);right:10px;left:auto;transform:none}
@@ -266,7 +273,8 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
   .timeline{flex-wrap:wrap;align-content:center;gap:2px 12px;padding:6px 14px}
   .btn-play{width:36px;height:36px}
   .time-now{margin-left:auto}
-  .slider-wrap{order:3;flex:1 1 100%;height:40px}
+  .slider-wrap{order:3;flex:1 1 calc(100% - 146px);height:40px}
+  #drop-jump{order:4;width:134px}
   .map-panels.comparing{grid-template-columns:1fr;grid-template-rows:1fr 1fr}
   .map-panels.comparing .map-panel:last-child .map-panel-title{top:12px}
   .readout b,.readout.lead b,.with-details .readout b,.with-details .readout.lead b,.with-comparison .readout b,.with-comparison .readout.lead b{font-size:23px}
@@ -306,6 +314,7 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
         <div id="map-panels" class="map-panels"></div>
 
         <div class="map-heading" id="hud-terrain">
+          <span id="map-kind">Wildfire simulation replay</span>
           <b id="map-title">Simulated fire</b>
           <span id="hud-conditions">—</span>
           <span class="badges"><span class="badge" id="relief-badge">Terrain 1:1</span><span class="badge" id="hud-clock">--:--:--</span></span>
@@ -333,7 +342,7 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
         </div>
 
         <details class="hud legend" id="legend">
-          <summary>Layers</summary>
+          <summary>Map key</summary>
           <div class="legend-controls">
             <label>Color <select id="terrain-style"><option value="imagery">Sentinel-2 imagery</option><option value="fuel">Fuel</option><option value="elevation">Elevation</option><option value="slope">Slope</option></select></label>
             <label>State <select id="state-select"><option value="combined">Combined</option><option value="simulator">Simulator</option><option value="observation">What the controller saw</option><option value="historical">Historical mapping</option></select></label>
@@ -342,7 +351,7 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
           <div class="legend-grid">
             <label><input type="checkbox" id="layer-front" checked><i class="sw sw-front"></i>Active front</label>
             <label><input type="checkbox" id="layer-burn" checked><i class="sw sw-burn"></i>Burned area</label>
-            <label><input type="checkbox" id="layer-observations" checked><i class="sw sw-report"></i>Delivered detections</label>
+            <label><input type="checkbox" id="layer-observations" checked><i class="sw sw-report"></i>Fire reported to controller</label>
             <label><input type="checkbox" id="layer-drops" checked><i class="sw sw-drop"></i>Drops · treated cells</label>
             <label><input type="checkbox" id="layer-flight" checked><i class="sw sw-track"></i>Aircraft and track</label>
             <label><input type="checkbox" id="layer-contours" checked><i class="sw sw-contour"></i>Contour lines</label>
@@ -370,6 +379,7 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
           </div>
           <div class="time-now"><strong id="time-display">00:00</strong><em>/ <b id="time-end">00:00</b></em></div>
           <div class="slider-wrap"><canvas class="growth-strip" id="timeline-growth" aria-hidden="true"></canvas><div class="ticks" id="timeline-ticks"></div><input id="time-slider" aria-label="Episode time" type="range" min="0" max="0" value="0" step="1"></div>
+          <select id="drop-jump" aria-label="Jump to a recorded water drop" hidden></select>
           <div class="time-step" id="time-step">—</div>
         </div>
       </section>
@@ -381,9 +391,16 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 
         <p class="readouts-policy" id="readouts-policy" hidden></p>
         <section class="readouts" aria-label="State at the selected time">
-          <div class="readout lead"><small>Burned area</small><b><span id="live-area">—</span> <i>ha</i></b><span id="live-area-delta">—</span></div>
+          <div class="readout lead"><small>Burned area</small><b><span id="live-area">—</span> <i>ha</i></b><span id="live-area-delta">—</span><span id="first-spread" hidden></span></div>
           <div class="readout hot"><small id="live-front-label">Active fire</small><b><span id="live-front">—</span> <i>ha</i></b><span id="live-front-cells">—</span></div>
           <div class="readout water"><small>Water dropped</small><b><span id="live-water">—</span> <i>L</i></b><span id="live-drops">—</span></div>
+        </section>
+
+        <section class="card inspector-card" id="aircraft-order">
+          <div class="card-head"><h2>Aircraft order</h2><span class="note" id="inspector-time">—</span></div>
+          <b id="inspector-action">No decision at this time</b>
+          <p id="inspector-status"></p>
+          <p id="inspector-observation">—</p>
         </section>
 
         <button id="details-toggle" class="details-toggle" aria-expanded="false" aria-controls="details"><span>Details</span><small>Growth, decisions, fleet, terrain</small></button>
@@ -393,12 +410,6 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
             <h2>Burned area over time</h2>
             <canvas class="chart" id="chart-growth" role="img" aria-label="Burned area over time for every policy"></canvas>
             <div class="chart-legend" id="growth-legend"></div>
-          </section>
-
-          <section class="card inspector-card">
-            <div class="card-head"><h2>Current decision</h2><span class="note" id="inspector-time">—</span></div>
-            <b id="inspector-action">No decision at this time</b>
-            <p id="inspector-observation">—</p>
           </section>
 
           <section class="card">
@@ -2955,6 +2966,16 @@ THE SOFTWARE.
       }
       this.controls.update(); this.onCameraChange?.(this);
     }
+    orbitBy(dx, dy) {
+      if (this.camera !== this.persp) return;
+      this.transition = null;
+      const offset = this.camera.position.clone().sub(this.controls.target);
+      const angle = new T.Spherical().setFromVector3(offset);
+      angle.theta += dx * 2;
+      angle.phi = clamp(angle.phi + dy * 2, this.controls.minPolarAngle, this.controls.maxPolarAngle);
+      this.camera.position.copy(this.controls.target).add(offset.setFromSpherical(angle));
+      this.controls.update(); this.onCameraChange?.(this);
+    }
     panBy(dx, dy) {
       this.transition = null;
       const forward = new T.Vector3(); this.camera.getWorldDirection(forward);
@@ -3374,8 +3395,8 @@ THE SOFTWARE.
   const clock = (s) => `${String(Math.floor(Math.max(0, s) / 60)).padStart(2, '0')}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
   const timelineClock = (s, horizon) => horizon > 0 && horizon < 1 ? `${fmt(s, 3)} s` : clock(s);
   const esc = (s) => String(s ?? '—');
-  const policyLabel = (r) => ({heuristic: 'Heuristic · downwind', blind_hold_aware_heuristic: 'Fair rule · same observation', containment_heuristic: 'Heuristic · containment',
-    finish_urgent_heuristic: 'Finishing rule', finish_dimmest_heuristic: 'Finishing rule · dimmest first', no_intervention: 'No intervention', random_valid: 'Random valid', ppo: 'PPO'}[r.policy] || canonicalLabel(r.policy) || '—');
+  const policyLabel = (r) => ({heuristic: 'Heuristic · downwind', blind_hold_aware_heuristic: 'Fair rule · same observation', containment_heuristic: 'Heuristic · containment', hold_aware_heuristic: 'Rule · where water holds',
+    finish_urgent_heuristic: 'Finishing rule', finish_dimmest_heuristic: 'Finishing rule · dimmest first', no_intervention: 'No aircraft', random_valid: 'Random valid', ppo: 'PPO'}[r.policy] || canonicalLabel(r.policy) || '—');
   const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
   const compass = (deg) => COMPASS[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
   // One fixed colour per controller in every chart and label, as on the project page; others take the spare ones in order.
@@ -3505,6 +3526,12 @@ THE SOFTWARE.
     ui.policy.addEventListener('change', () => { activeReplay = Number(ui.policy.value); updateCompare(); refresh(); });
     ui.comparePolicy.addEventListener('change', () => { comparisonReference = Number(ui.comparePolicy.value); refresh(); });
     ui.slider.addEventListener('input', () => { now = Number(ui.slider.value); updateTime(); });
+    $('drop-jump').addEventListener('change', (e) => {
+      if (!e.target.value) return;
+      const drop = facts(current()).drops[Number(e.target.value)];
+      stop(); selectAircraft(drop.aircraft_index ?? 0); now = drop.time_s;
+      updateTime();
+    });
     ui.play.addEventListener('click', togglePlay);
     $('btn-reset').addEventListener('click', () => { stop(); now = 0; updateTime(); });
     ui.speed.addEventListener('change', () => { speed = Number(ui.speed.value) || 30; });
@@ -3535,6 +3562,7 @@ THE SOFTWARE.
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     window.addEventListener('load', () => requestAnimationFrame(toTop), {once: true});
     if ('ResizeObserver' in window) new ResizeObserver(() => drawTimelineGrowth()).observe($('timeline-growth'));
+    setHelp(!window.matchMedia('(max-width:640px)').matches);
     markCamMode(camMode); fillPolicies(); updateCompare(); setView(activeView); toTop();
     requestAnimationFrame(loop);
   }
@@ -3669,7 +3697,7 @@ THE SOFTWARE.
     for (const [id, m] of [['view-3d', '3d'], ['view-2d', '2d'], ['cam-chase', 'chase'], ['cam-front', 'front']]) {
       $(id).classList.toggle('selected', m === mode); $(id).setAttribute('aria-pressed', String(m === mode));
     }
-    $('camera-hint').textContent = `${mode === '2d' || rendererFailed ? 'Drag to pan' : 'Drag to orbit · Right-drag or Shift-drag to pan'} · Wheel to zoom · Double-click to center · Arrow keys to pan · Space to play`;
+    $('camera-hint').textContent = `${mode === '2d' || rendererFailed ? 'Drag to pan' : 'Drag to orbit · Right-drag or Shift-drag to pan'} · Wheel to zoom · Double-click to center · Arrow keys to pan${mode === '2d' || rendererFailed ? '' : ' · Shift + arrows to orbit'} · Space to play`;
   }
   // Every panel moves once: with syncing off, each move would also be copied to the panels still to move.
   function moveCameras(move) {
@@ -3699,10 +3727,13 @@ THE SOFTWARE.
     if (stat) ui.state.value = 'historical'; else if (ui.state.value === 'historical') ui.state.value = 'combined';
     ui.state.querySelector('[value=historical]').hidden = !stat;
     ui.slider.disabled = H === 0; ui.play.disabled = H === 0; $('btn-reset').disabled = H === 0;
-    ui.slider.step = H % 1 ? 'any' : '1';
+    ui.slider.step = H % 1 || facts(r).drops.some((d) => d.time_s % 1) ? 'any' : '1';
+    updateDropOptions(r);
+    updateFirstSpread(r);
     $('compare-card').hidden = activeView !== 'comparacion';
     document.querySelector('.workspace').classList.toggle('with-comparison', activeView === 'comparacion');
     if (!document.querySelector('.workspace').hidden) rebuildPanels(displayGroup());
+    $('aircraft-order').hidden = stat;
     updateFleetSelector(r);
     updateImageryOption(r);
     updateHeading(r); updateFinalMetrics(r); updateDecisionList(r); updateProvenance(r); updateTicks();
@@ -3716,6 +3747,8 @@ THE SOFTWARE.
     ui.slider.style.setProperty('--progress', `${H ? now / H * 100 : 0}%`);
     ui.slider.setAttribute('aria-valuetext', `${timelineClock(now, H)} of ${timelineClock(H, H)}`);
     $('time-display').textContent = timelineClock(now, H); $('time-end').textContent = timelineClock(H, H);
+    const drop = facts(r).drops[Number($('drop-jump').value)];
+    if (drop?.time_s !== now || (drop.aircraft_index ?? 0) !== selectedAircraftIndex) $('drop-jump').value = '';
     updateEnvironment(r); updateInspector(r); updateLive(r); updateClock(r); updateComparisonNow();
     const index = (r.decisions || []).indexOf(latestDecision(r, episodeTime(r), selectedAircraftIndex));
     document.querySelectorAll('.decision-item').forEach((el, i) => {
@@ -3777,7 +3810,11 @@ THE SOFTWARE.
   function canvasKey(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;   // leave browser shortcuts alone
     const map = {ArrowLeft: [-0.06, 0], ArrowRight: [0.06, 0], ArrowUp: [0, 0.06], ArrowDown: [0, -0.06], a: [-0.06, 0], d: [0.06, 0], w: [0, 0.06], s: [0, -0.06]};
-    if (map[e.key]) { e.preventDefault(); moveCameras((r) => r.panBy(...map[e.key])); }
+    if (map[e.key]) {
+      e.preventDefault();
+      if (e.shiftKey && e.key.startsWith('Arrow') && camMode === '3d') moveCameras((r) => r.orbitBy?.(...map[e.key]));
+      else moveCameras((r) => r.panBy(...map[e.key]));
+    }
     else if (e.key === '+' || e.key === '=') { e.preventDefault(); moveCameras((r) => r.zoomBy(1.2)); }
     else if (e.key === '-') { e.preventDefault(); moveCameras((r) => r.zoomBy(1 / 1.2)); }
     else if (e.key === 'Home' || e.key === '0') { e.preventDefault(); resetCamera(); }
@@ -3790,6 +3827,7 @@ THE SOFTWARE.
   function updateHeading(r) {
     const f = facts(r), grid = r.grid || {}, terrain = r.environment?.terrain?.source || r.metadata?.terrain?.source;
     const dem = terrain && typeof terrain === 'object' ? [terrain.provider, terrain.dataset].filter(Boolean).join(' · ') : (typeof terrain === 'string' ? terrain : '');
+    $('map-kind').hidden = isStatic(r);
     $('map-title').textContent = isStatic(r) ? 'Initial historical mapping · no episode' : (canonicalLabel(r.metadata?.name) || r.scenario_id || 'Landscape');
     $('map-subtitle').textContent = `${grid.rows ?? '?'}×${grid.cols ?? '?'} cells · ${fmt(grid.cell_size_m, 0)} m · ${fmt(f.minElev, 0)}–${fmt(f.maxElev, 0)} m · ${r.crs || 'CRS not recorded'}${dem ? ` · ${dem}` : ''}`;
     const t = r.metadata?.terrain, note = $('terrain-note');
@@ -3839,6 +3877,22 @@ THE SOFTWARE.
     $('off-map').hidden = !craft;
     if (craft) $('off-map').textContent = `${craft.callsign} is outside the mapped area · ${craft.phase.toLowerCase()}`;
     for (const view of views) if (view.scale) label(view.renderer, view.scale);
+  }
+  function updateDropOptions(r) {
+    const select = $('drop-jump'), H = Number(r.horizon_s) || 0, f = facts(r);
+    select.replaceChildren(new Option('Jump to drop', ''));
+    f.drops.forEach((d, index) => {
+      if (d.time_s < 0 || d.time_s > H) return;
+      const unit = f.fleet.length > 1 ? ` · ${PandionFleet.callsign(d.aircraft_index ?? 0)}` : '';
+      select.add(new Option(`Drop ${index + 1} · ${timelineClock(d.time_s, H)}${unit}`, String(index)));
+    });
+    select.hidden = !H || select.options.length === 1;
+  }
+  function updateFirstSpread(r) {
+    const spread = $('first-spread'), H = Number(r.horizon_s) || 0;
+    const t = facts(r).arrivals.find((time) => time > 0 && time <= H);
+    spread.hidden = !H;
+    spread.textContent = t === undefined ? 'No spread after the start' : `First spread at ${timelineClock(t, H)}`;
   }
   function updateTicks() {
     const r = current(), H = horizon(), box = $('timeline-ticks'); box.replaceChildren();
@@ -3951,16 +4005,32 @@ THE SOFTWARE.
     const target = order.target_m || order.position_m;
     return Array.isArray(target) ? `${kind} · (${fmt(target[0], 0)}, ${fmt(target[1], 0)}) m` : String(kind);
   }
-  function latestDecision(r, t = Math.min(now, r.horizon_s), aircraft = null) { let found = null; for (const d of (r.decisions || [])) { if (aircraft !== null && (d.aircraft_index ?? 0) !== aircraft) continue; const time = Number(d.time_s); if (time <= t && (!found || time >= Number(found.time_s))) found = d; } return found; }
+  function latestDecision(r, t = episodeTime(r), aircraft = null, issued = false) {
+    const timestamp = (d) => Number(issued ? d.decision_time_s ?? d.time_s : d.time_s);
+    let found = null;
+    for (const d of r.decisions || []) {
+      if (aircraft !== null && (d.aircraft_index ?? 0) !== aircraft) continue;
+      const time = timestamp(d);
+      if (time <= t && (!found || time >= timestamp(found))) found = d;
+    }
+    return found;
+  }
   function latestObservation(r, t) { return latestDecision(r, t)?.observation || null; }
   function updateInspector(r) {
-    const decision = latestDecision(r, episodeTime(r), selectedAircraftIndex), observation = decision?.observation;
-    const owner = facts(r).fleet.length > 1 ? `${PandionFleet.callsign(selectedAircraftIndex)} · ` : '';
-    $('inspector-time').textContent = decision ? `Issued ${clock(Number(decision.time_s))}` : '';
-    $('inspector-action').textContent = decision ? owner + decisionLabel(decision) : r.horizon_s === 0 ? 'Historical mapping' : 'No decisions recorded yet';
+    const t = episodeTime(r), f = facts(r), H = Number(r.horizon_s) || 0;
+    const decision = latestDecision(r, t, selectedAircraftIndex, true), observation = decision?.observation;
+    const owner = f.fleet.length > 1 ? `${PandionFleet.callsign(selectedAircraftIndex)} · ` : '';
+    const craft = aircraftAt(r, t);
+    $('inspector-time').textContent = decision ? `Issued ${timelineClock(Number(decision.decision_time_s ?? decision.time_s), H)}` : '';
+    $('inspector-action').textContent = decision ? owner + decisionLabel(decision) : f.fleet.length ? 'No order recorded yet' : 'No aircraft';
+    const lastDrop = f.drops.filter((d) => (d.aircraft_index ?? 0) === selectedAircraftIndex && d.time_s <= t)
+      .reduce((latest, d) => Math.max(latest, d.time_s), -Infinity);
+    $('inspector-status').textContent = [craft?.phase, finite(lastDrop) ? `Last drop at ${timelineClock(lastDrop, H)}` : ''].filter(Boolean).join(' · ');
+    $('inspector-status').hidden = !$('inspector-status').textContent;
+    $('inspector-observation').hidden = !f.fleet.length;
     const reports = observation?.fire_reports;
     $('inspector-observation').textContent = observation
-      ? `The controller had been told about ${Array.isArray(reports) ? reports.length : '—'} cells on fire${latestDeliveredWeather(r) ? ' and the current weather' : ''}.`
+      ? `The controller had been told about ${Array.isArray(reports) ? reports.length : 'an unknown number of'} cells on fire when it issued this order.`
       : 'No controller observation is recorded for this time.';
   }
   function updateComparisonResults() {
@@ -3974,7 +4044,7 @@ THE SOFTWARE.
     box.hidden = false;
     const table = document.createElement('table'); table.className = 'compare-table';
     const head = document.createElement('thead'), hr = document.createElement('tr');
-    ['Policy', 'Now (ha)', 'Final (ha)', 'Total water (L)', 'Total drops'].forEach((s) => {
+    ['Policy', 'Burned now (ha)', 'Final burned (ha)', 'Total water (L)', 'Total drops'].forEach((s) => {
       const th = document.createElement('th'); th.scope = 'col'; th.textContent = s; hr.append(th);
     });
     head.append(hr); const body = document.createElement('tbody');
@@ -3991,6 +4061,14 @@ THE SOFTWARE.
         });
       body.append(tr);
     });
+    const totals = group.map((r) => r.affected_area_ha);
+    if (!mixed && totals.every(finite)) {
+      const summary = document.createElement('p'); summary.className = 'compare-summary';
+      const difference = Math.abs(totals[0] - totals[1]), lower = totals[0] < totals[1] ? 0 : 1;
+      summary.textContent = difference === 0 ? 'Both finished with the same burned area.'
+        : `${policyLabel(group[lower])} burned ${difference < 0.01 ? 'less than 0.01' : fmt(difference, 2)} ha less than ${policyLabel(group[1 - lower])}.`;
+      box.append(summary);
+    }
     table.append(head, body); box.append(table);
     updateComparisonNow();
   }
