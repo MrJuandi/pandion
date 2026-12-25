@@ -1,7 +1,7 @@
 """Fit the three learned maps of D-107 (speed, water effect, arrival) without some fires (D-126).
 
     fit_maps.py collect --runs RUNS --data DIR [--workers 9] [--every N]
-    fit_maps.py fit --data DIR --out DIR [--exclude EMSR538 EMSR898] [--speed-epochs 60]
+    fit_maps.py fit --data DIR --out DIR [--exclude EMSR538 EMSR898] [--speed-epochs 60] [--turns]
     fit_maps.py compare --data DIR --maps A B
 
 ``collect`` flies the rules once over the 928 training and 128 selection scenarios; every fold then fits on a part of
@@ -24,6 +24,7 @@ import time
 
 import numpy as np
 
+from pandion.augmentation import NUM_TRANSFORMS, transform_grid, transform_vector
 from pandion.environment import MOISTURE_KEYS
 from pandion.identity import incident_group
 from pandion.policy_artifact import file_hash
@@ -39,6 +40,41 @@ ARRIVAL_RULES = (*HOLD_RULES, "no_intervention")
 HORIZON, NEVER, N, BREAKS = 3600.0, 1e9, 40, 9
 DIRS = np.array(((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)))
 DROPS = 7                                     # column of the water-effect rows with the number of drops
+
+
+def _turn_arrival(array: np.ndarray, turn: int, *, channels: bool = False) -> np.ndarray:
+    if not turn:
+        return array
+    result = np.moveaxis(transform_grid(np.moveaxis(array, (-2, -1), (0, 1)), turn), (0, 1), (-2, -1))
+    if channels:
+        # Both signed permutations are the same as for an (east, north) scenario vector.
+        vectors = [transform_vector(axis, turn) for axis in ((1, 0), (0, 1))]
+        for east, north in ((6, 7), (15, 16)):
+            a, b = result[:, east].copy(), result[:, north].copy()
+            result[:, east] = a * vectors[0][0] + b * vectors[1][0]
+            result[:, north] = a * vectors[0][1] + b * vectors[1][1]
+    return result
+
+
+def _turn_speed_static(scenario: dict, turn: int) -> dict:
+    return {**scenario, "fuel": transform_grid(scenario["fuel"], turn), "elev": transform_grid(scenario["elev"], turn),
+            "forcing": [{**g, "midflame_wind_to_m_s": transform_vector(g["midflame_wind_to_m_s"], turn)} for g in scenario["forcing"]]}
+
+
+def _speed_turn_indices(turn: int, size: int = N) -> tuple[np.ndarray, np.ndarray]:
+    cells = np.argsort(transform_grid(np.arange(size ** 2).reshape(size, size), turn).ravel())
+    directions = {tuple(d): i for i, d in enumerate(DIRS)}
+    before = np.argsort([directions[transform_vector((dc, dr), turn)[::-1]] for dr, dc in DIRS])
+    return cells, before
+
+
+def _turn_speed_batch(samples: dict, index, cells, before, offset: int) -> dict:
+    batch = {k: v[index] for k, v in samples.items()}
+    batch["s"] += offset
+    batch["j"] = cells[batch["j"]]
+    batch["src"] = batch["src"][:, before]
+    batch["wo"] = batch["wo"][:, before[:4]]
+    return batch
 
 
 # --- flights -------------------------------------------------------------------------------------------------------
@@ -57,7 +93,21 @@ def _speed_record(scenario: dict) -> dict:
             "init": np.array(fire["burn_mask"], bool), "forcing": scenario["environment"]["forcing"], "runs": runs}
 
 
-def _hold_rows(scenario: dict, policy: str) -> list[tuple]:
+def _oriented_hold_neighbor(elevation, wind, size, r, c, near) -> tuple[float, float, int, int]:
+    east, north = wind
+
+    def projections(dr, dc):
+        step = math.hypot(dr, dc)
+        return ((float(elevation[r][c]) - float(elevation[r - dr][c - dc])) / (step * size),
+                (dc * east + dr * north) / step / 10)
+
+    heat = max(h for h, _, _ in near)
+    # Match the flight tie break in action_features.target_feature_array.
+    wind_to, slope, dr, dc = max((*projections(dr, dc)[::-1], dr, dc) for h, dr, dc in near if h == heat)
+    return slope, wind_to, dr, dc
+
+
+def _hold_rows(scenario: dict, policy: str, oriented: list | None = None) -> list[tuple]:
     from pandion.geographic_integrated import NEIGHBORS, run_geographic_integrated as run
     from pandion.policies import candidate_cells, treated_counts
     from pandion.policy_inputs import fuel_family
@@ -92,7 +142,11 @@ def _hold_rows(scenario: dict, policy: str) -> list[tuple]:
                         (dc * east + dr * north) / step / 10, float(np.hypot(east, north)) / 10, (horizon - now) / horizon,
                         min(have.get((r, c), 0), 3) / 3, *(float(moisture[k]) for k in MOISTURE_KEYS)]
             family = fuel_family(int(fuel[r][c]))
-            out.append((features + [float(family == k) for k in range(7)], float(arrival[r][c] is not None)))
+            row, label = features + [float(family == k) for k in range(7)], float(arrival[r][c] is not None)
+            out.append((row, label))
+            if oriented is not None:
+                projections = _oriented_hold_neighbor(elevation, (east, north), size, r, c, near)[:2]
+                oriented.append(projections)
     return out
 
 
@@ -115,7 +169,8 @@ def _fly(item: tuple) -> dict:
     scenario, index, training = item
     row = {"id": scenario["scenario_id"], "fire": scenario["activation_id"], "speed": _speed_record(scenario)}
     if training:
-        row["hold"] = [x for rule in HOLD_RULES for x in _hold_rows(scenario, rule)]
+        row["hold_oriented"] = []
+        row["hold"] = [x for rule in HOLD_RULES for x in _hold_rows(scenario, rule, row["hold_oriented"])]
         row["arrival"] = [x for j, rule in enumerate(ARRIVAL_RULES) for x in _arrival_grids(scenario, rule, 100 + (4 * index + j) % 5)]
     return row
 
@@ -151,6 +206,8 @@ def collect(runs: Path, data: Path, workers: int, every: int = 1) -> None:
     grids = [(row["fire"], x) for row in rows for x in row.get("arrival", [])]
     np.savez(partial / "hold.npz", X=np.array([x[0] for _, x in hold], np.float32), y=np.array([x[1] for _, x in hold], np.float32),
              fire=np.array([fire for fire, _ in hold]))
+    if any("hold_oriented" in row for row in rows):
+        np.save(partial / "hold_oriented.npy", np.array([x for row in rows for x in row.get("hold_oriented", [])], np.float32))
     for name, k in (("X", 0), ("minutes", 1), ("mask", 2)):
         np.save(partial / f"arrival_{name}.npy", np.stack([x[k] for _, x in grids]))
     np.save(partial / "arrival_fire.npy", np.array([fire for fire, _ in grids]))
@@ -203,7 +260,7 @@ def _speed_samples(data: list[dict]) -> dict:
     return {k: torch.tensor(np.array(v), dtype=kinds.get(k, torch.long)) for k, v in out.items()}
 
 
-def _speed_data(folder: Path) -> tuple[list[dict], dict]:
+def _speed_data(folder: Path, *, write_cache: bool = True) -> tuple[list[dict], dict]:
     import torch
     data = pickle.loads((folder / "speed.pkl").read_bytes())
     for scenario in data:                     # a station series with three intervals repeats the last one
@@ -211,21 +268,28 @@ def _speed_data(folder: Path) -> tuple[list[dict], dict]:
         scenario["forcing"] = scenario["forcing"] + [scenario["forcing"][-1]] * (4 - len(scenario["forcing"]))
     cache = folder / "speed_samples.pt"
     if not cache.exists():
-        torch.save(_speed_samples(data), cache)
+        samples = _speed_samples(data)
+        if not write_cache:
+            return data, samples
+        torch.save(samples, cache)
     return data, torch.load(cache, weights_only=True)
 
 
-def _fit_speed(data: list[dict], samples: dict, training: set[int], stopping: set[int], seed: int, epochs: int) -> tuple[dict, float]:
+def _fit_speed(data: list[dict], samples: dict, training: set[int], stopping: set[int], seed: int, epochs: int,
+               *, turns: bool = False, measure=None) -> tuple[dict, float]:
     import torch
     from torch import nn
     count = len(data)
+    if turns or measure is not None:
+        data = data + [_turn_speed_static(s, turn) for turn in range(1, NUM_TRANSFORMS) for s in data]
+        indices = [tuple(torch.from_numpy(v) for v in _speed_turn_indices(turn)) for turn in range(NUM_TRANSFORMS)]
     dirs, unit = torch.tensor(DIRS), torch.tensor(DIRS / np.linalg.norm(DIRS, axis=1, keepdims=True), dtype=torch.float32)
     distance = torch.tensor(100.0 * np.linalg.norm(DIRS, axis=1), dtype=torch.float32)
     where = {tuple(d): i for i, d in enumerate(DIRS[:4].tolist())}
     flanks = torch.tensor([[0, 0]] * 4 + [[where[r, 0], where[0, c]] for r, c in DIRS[4:].tolist()])
-    fuel = torch.tensor(np.stack([s["fuel"] for s in data]).astype(np.int64)).reshape(count, -1)
+    fuel = torch.tensor(np.stack([s["fuel"] for s in data]).astype(np.int64)).reshape(len(data), -1)
     height = np.stack([s["elev"] for s in data]).astype(np.float64)
-    gx, gy = (torch.tensor(np.gradient(height, 100.0, axis=axis), dtype=torch.float32).reshape(count, -1) for axis in (2, 1))
+    gx, gy = (torch.tensor(np.gradient(height, 100.0, axis=axis), dtype=torch.float32).reshape(len(data), -1) for axis in (2, 1))
     wind = torch.tensor([[g["midflame_wind_to_m_s"] for g in s["forcing"]] for s in data], dtype=torch.float32)
     moisture = torch.tensor([[[g["moisture"][k] for k in MOISTURE_KEYS] for g in s["forcing"]] for s in data], dtype=torch.float32)
     member = torch.zeros(count, dtype=torch.long)
@@ -297,7 +361,10 @@ def _fit_speed(data: list[dict], samples: dict, training: set[int], stopping: se
             arrival = low[r, k] + ((length[:, 0] - before[r, k]).clamp(min=0.01) / speed[r, k].clamp(min=1e-9)).clamp(max=1e7)
             return torch.min(torch.full((len(i), 8), 1e8).index_put((b, e), arrival), 1).values
 
-    def loss(net, x, i):
+    def loss(net, x, i, turn=0):
+        if turn:
+            x = _turn_speed_batch(x, i, *indices[turn], turn * count)
+            i = torch.arange(len(i))
         start, a = x["src"][i].min(1).values, x["a"][i]
         never = ~torch.isfinite(a)
         error = torch.log((net(x, i) - start).clamp(min=0) + 30) - torch.log(torch.where(never, torch.tensor(HORIZON), a) - start + 30)
@@ -310,20 +377,33 @@ def _fit_speed(data: list[dict], samples: dict, training: set[int], stopping: se
     dry_count = min(len(dry), 2 * len(wet))
     schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 4e-3, total_steps=epochs * ((dry_count + len(wet)) // 1024) + epochs + 5)
     best, state = math.inf, None
-    for _ in range(epochs):
+    steps = 0
+    for epoch in range(epochs):
         pick = torch.cat([wet, dry[torch.randperm(len(dry), generator=generator)[:dry_count]]])
         pick = pick[torch.randperm(len(pick), generator=generator)]
         for i in pick[:len(pick) // 1024 * 1024].split(1024):
             optimizer.zero_grad()
-            loss(net, tr, i).mean().backward()
+            turn = steps % NUM_TRANSFORMS if turns else 0
+            loss(net, tr, i, turn).mean().backward()
             nn.utils.clip_grad_norm_(net.parameters(), 1.0)
             optimizer.step()
             schedule.step()
+            steps += 1
         with torch.no_grad():
-            values = torch.cat([loss(net, va, i) for i in torch.arange(len(va["s"])).split(4096)])
+            if turns:
+                values = torch.empty(len(va["s"]))
+                order = torch.arange(len(values))
+                for turn in range(NUM_TRANSFORMS):
+                    for i in order[turn::NUM_TRANSFORMS].split(4096):
+                        if len(i):
+                            values[i] = loss(net, va, i, turn)
+            else:
+                values = torch.cat([loss(net, va, i) for i in torch.arange(len(va["s"])).split(4096)])
         score = float(values[va["wet"]].mean() + values[~va["wet"]].mean()) / 2
         if score < best:
             best, state = score, {k: v.clone() for k, v in net.state_dict().items()}
+        if measure is not None:
+            measure(epoch + 1, steps, score, net, loss)
     names = {"idx": "idx", "emb.weight": "emb", **{f"dry.{2 * k}.{long}": f"{short}{k}" for k in range(3) for long, short in (("weight", "w"), ("bias", "b"))}}
     return {short: state[long].numpy() for long, short in names.items()}, best
 
@@ -344,11 +424,17 @@ def _log_loss(p: np.ndarray, y: np.ndarray) -> float:
     return float(-(y * np.log(p) + (1 - y) * np.log(1 - p)).mean())
 
 
-def _fit_hold(folder: Path, excluded: tuple[str, ...]) -> tuple[dict, dict]:
+def _fit_hold(folder: Path, excluded: tuple[str, ...], *, turns: bool = False) -> tuple[dict, dict]:
     import torch
     with np.load(folder / "hold.npz") as z:
         keep = ~np.isin([incident_group(f) for f in z["fire"]], excluded)
         x, y, fires = z["X"][keep], z["y"][keep], z["fire"][keep]
+    sidecar = folder / "hold_oriented.npy"
+    if turns and sidecar.is_file():
+        projections = np.load(sidecar)
+        if projections.shape != (len(keep), 2):
+            raise ValueError(f"{sidecar}: expected two projections for each water row")
+        x[:, 3:5] = projections[keep]
     torch.manual_seed(0)
     rng = np.random.default_rng(0)
     parts = _parts(fires, rng)
@@ -394,45 +480,64 @@ def _arrival_net(outputs: int):
     return net
 
 
-def _fit_arrival(folder: Path, excluded: tuple[str, ...]) -> tuple[dict, dict]:
+def _fit_arrival(folder: Path, excluded: tuple[str, ...], *, turns: bool = False, device: str | None = None,
+                 every: int = 1, epochs: int = 25, measure=None) -> tuple[dict, dict]:
     import torch
     x, minutes, mask = (np.load(folder / f"arrival_{name}.npy", mmap_mode="r") for name in ("X", "minutes", "mask"))
     fires = np.load(folder / "arrival_fire.npy")
     rows = np.flatnonzero(~np.isin([incident_group(f) for f in fires], excluded))
     limits = np.array([1, 3, 10, 30, 120], np.float32)       # 120 is past the horizon: "by the end"
     torch.manual_seed(0)
-    device, rng = "mps" if torch.backends.mps.is_available() else "cpu", np.random.default_rng(0)
+    device = device or ("mps" if torch.backends.mps.is_available() else "cpu")
+    rng = np.random.default_rng(0)
     parts = {name: rows[part] for name, part in _parts(fires[rows], np.random.default_rng(0)).items()}
+    if every != 1:
+        sampling = np.random.default_rng(20261225)
+        parts = {name: np.sort(sampling.choice(indices, max(1, len(indices) // every), replace=False)) for name, indices in parts.items()}
     total, square, cells = np.zeros(25), np.zeros(25), 0
     for i in range(0, len(parts["fit"]), 256):
         block = x[parts["fit"][i:i + 256]].astype(np.float64)
         total, square, cells = total + block.sum((0, 2, 3)), square + (block ** 2).sum((0, 2, 3)), cells + block[:, 0].size
     mu = (total / cells).astype(np.float32)
     sd = (np.sqrt(np.maximum(square / cells - (total / cells) ** 2, 0)) + 1e-3).astype(np.float32)
+    if turns:
+        # All eight copies have zero mean and a shared second moment for each vector pair.
+        for pair in ([6, 7], [15, 16]):
+            mu[pair] = 0
+            sd[pair] = math.sqrt(float(square[pair].mean() / cells)) + 1e-3
     net = _arrival_net(len(limits)).to(device)
     optimizer, loss = torch.optim.Adam(net.parameters(), 1.5e-3, weight_decay=1e-5), torch.nn.BCEWithLogitsLoss(reduction="none")
 
-    def batch(index):
+    def batch(index, turn=0):
         index = np.sort(index)
-        values = (x[index].astype(np.float32) - mu[None, :, None, None]) / sd[None, :, None, None]
-        label = (minutes[index][:, None] <= limits[None, :, None, None]).astype(np.float32)
-        return (torch.from_numpy(a).to(device) for a in (values, label, mask[index].astype(np.float32)[:, None]))
+        grids = _turn_arrival(x[index].astype(np.float32), turn, channels=True)
+        values = (grids - mu[None, :, None, None]) / sd[None, :, None, None]
+        label = (_turn_arrival(minutes[index], turn)[:, None] <= limits[None, :, None, None]).astype(np.float32)
+        valid = _turn_arrival(mask[index].astype(np.float32), turn)[:, None]
+        return (torch.from_numpy(a).to(device) for a in (values, label, valid))
 
     best, state, stale = math.inf, None, 0
-    for _ in range(25):
+    steps = 0
+    for epoch in range(epochs):
         rng.shuffle(parts["fit"])
         for i in range(0, len(parts["fit"]), 32):
-            values, label, valid = batch(parts["fit"][i:i + 32])
+            turn = steps % NUM_TRANSFORMS if turns else 0
+            values, label, valid = batch(parts["fit"][i:i + 32], turn)
             optimizer.zero_grad()
             ((loss(_arrival_logits(net, values), label) * valid).sum() / (valid.sum() * len(limits)).clamp(min=1)).backward()
             optimizer.step()
+            steps += 1
         error = weight = 0.0
+        stop = [(turn, parts["stop"][turn::NUM_TRANSFORMS]) for turn in range(NUM_TRANSFORMS)] if turns else [(0, parts["stop"])]
         with torch.no_grad():
-            for i in range(0, len(parts["stop"]), 64):
-                values, label, valid = batch(parts["stop"][i:i + 64])
-                error += float((loss(_arrival_logits(net, values), label) * valid).sum())
-                weight += float(valid.sum()) * len(limits)
+            for turn, indices in stop:
+                for i in range(0, len(indices), 64):
+                    values, label, valid = batch(indices[i:i + 64], turn)
+                    error += float((loss(_arrival_logits(net, values), label) * valid).sum())
+                    weight += float(valid.sum()) * len(limits)
         value = error / weight
+        if measure is not None:
+            measure(epoch + 1, steps, value, net, mu, sd, limits)
         if value < best - 1e-4:
             best, state, stale = value, {k: v.detach().cpu().clone() for k, v in net.state_dict().items()}, 0
         else:
@@ -443,12 +548,12 @@ def _fit_arrival(folder: Path, excluded: tuple[str, ...]) -> tuple[dict, dict]:
     return weights, {"test_areas": sorted(set(fires[parts["test"]])), "stop_log_loss": round(best, 4)}
 
 
-def fit(data: Path, out: Path, excluded: tuple[str, ...], speed_epochs: int = 60) -> dict:
+def fit(data: Path, out: Path, excluded: tuple[str, ...], speed_epochs: int = 60, *, turns: bool = False) -> dict:
     """Write the three maps and maps.json, which lists the fires that each one has seen."""
     partial = _partial_folder(out)
     import torch
     collected = json.loads((data / "collected.json").read_text())
-    scenarios, samples = _speed_data(data)
+    scenarios, samples = _speed_data(data, write_cache=not turns)
     groups = [incident_group(s["activation_id"]) for s in scenarios]
     unknown = set(excluded) - (set(groups) - set(SELECTION))
     if unknown:
@@ -458,19 +563,22 @@ def fit(data: Path, out: Path, excluded: tuple[str, ...], speed_epochs: int = 60
     start, seconds = time.time(), {}
     torch.set_num_threads(3)
     with ThreadPoolExecutor(3) as pool:
-        nets = list(pool.map(lambda seed: _fit_speed(scenarios, samples, training, stopping, seed, speed_epochs), (1, 2, 3)))
+        nets = list(pool.map(lambda seed: _fit_speed(scenarios, samples, training, stopping, seed, speed_epochs, turns=turns), (1, 2, 3)))
     np.savez(partial / MAPS[0], **{f"{i}/{k}": v for i, (weights, _) in enumerate(nets) for k, v in weights.items()})
     seconds["speed"], start = round(time.time() - start), time.time()
-    hold, hold_info = _fit_hold(data, excluded)
+    hold, hold_info = _fit_hold(data, excluded, turns=turns)
     np.savez(partial / MAPS[1], **hold)
     seconds["hold"], start = round(time.time() - start), time.time()
-    arrival, arrival_info = _fit_arrival(data, excluded)
+    arrival, arrival_info = _fit_arrival(data, excluded, turns=turns)
     np.savez(partial / MAPS[2], **arrival)
     seconds["arrival"] = round(time.time() - start)
     info = {"excluded": sorted(excluded), "training_fires": sorted({groups[i] for i in training}), "stopping_fires": sorted(SELECTION),
             "training_scenarios": len(training), "speed_epochs": speed_epochs, "speed_stop_loss": [round(v, 5) for _, v in nets],
             "hold": hold_info, "arrival": arrival_info, "seconds": seconds, "collected": collected,
             "sha256": {name: file_hash(partial / name) for name in MAPS}}
+    if turns:
+        info["turns"] = NUM_TRANSFORMS
+        info["hold_oriented"] = (data / "hold_oriented.npy").is_file()
     (partial / "maps.json").write_text(json.dumps(info, indent=1))
     partial.rename(out)
     print(json.dumps(info))
@@ -533,6 +641,7 @@ def main() -> None:
     fitting.add_argument("--out", type=Path, required=True)
     fitting.add_argument("--exclude", nargs="+", default=[], metavar="FIRE")
     fitting.add_argument("--speed-epochs", type=int, default=60)
+    fitting.add_argument("--turns", action="store_true", help="Cycle through the eight scenario symmetries during fitting")
     comparing = commands.add_parser("compare")
     comparing.add_argument("--maps", nargs="+", type=Path, required=True)
     for command in (collecting, fitting, comparing):
@@ -542,7 +651,7 @@ def main() -> None:
         if args.command == "collect":
             collect(args.runs, args.data, args.workers, args.every)
         elif args.command == "fit":
-            fit(args.data, args.out, tuple(args.exclude), args.speed_epochs)
+            fit(args.data, args.out, tuple(args.exclude), args.speed_epochs, turns=args.turns)
         else:
             compare(args.data, args.maps)
     except ValueError as error:

@@ -169,7 +169,7 @@ class MapTests(unittest.TestCase):
         maps = load("fit_maps")
         scenario = {"activation_id": "EMSR538_AOI01"}
         ppo = SimpleNamespace(load_geographic_split=lambda *_: [scenario], with_fleet=lambda scenarios, _: scenarios)
-        row = {"fire": scenario["activation_id"], "hold": [([1], 0)], "arrival": [([1], [2], [3])], "speed": {}}
+        row = {"fire": scenario["activation_id"], "hold": [([1], 0)], "hold_oriented": [(0.1, 0.2)], "arrival": [([1], [2], [3])], "speed": {}}
         with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {"pandion.geographic_ppo": ppo}), \
                 patch.object(maps, "get_context") as context, patch.object(maps, "file_hash", return_value="hash"):
             runs, data = Path(tmp), Path(tmp) / "data"
@@ -183,6 +183,7 @@ class MapTests(unittest.TestCase):
             (partial / "stale").touch()
             maps.collect(runs, data, workers=1)
             self.assertEqual(json.loads((data / "collected.json").read_text())["scenarios"], 1)
+            np.testing.assert_array_equal(np.load(data / "hold_oriented.npy"), np.array([[0.1, 0.2]], np.float32))
             self.assertFalse((data / "stale").exists())
             self.assertFalse(partial.exists())
             context.reset_mock()
@@ -235,10 +236,10 @@ class RunMapsTests(unittest.TestCase):
         (self.out / "data").mkdir()
         (self.out / "data/collected.json").touch()
         self.fake = self.out / "python"
-        self.fake.write_text("""#!/bin/sh
+        self.fake.write_text(r"""#!/bin/sh
 set -eu
 case "$2" in
-  fit) mkdir "$6"; touch "$6/maps.json";;
+  fit) mkdir "$6"; touch "$6/maps.json"; printf '%s\n' "$@" > "$6/args";;
   compare) echo '{"compared": true}'; exit "$COMPARE_STATUS";;
   fires) echo EMSR538 EMSR898;;
   *) exit 99;;
@@ -246,10 +247,10 @@ esac
 """)
         self.fake.chmod(0o755)
 
-    def run_maps(self, *folds, compare_status="0"):
+    def run_maps(self, *folds, compare_status="0", out=None):
         return subprocess.run([str(FOLDER / "run_maps.sh"), *folds], capture_output=True, text=True,
                               env={**os.environ, "PYTHON": str(self.fake), "RUNS": str(self.out),
-                                   "OUT": str(self.out), "COMPARE_STATUS": compare_status})
+                                   "OUT": str(out or self.out), "COMPARE_STATUS": compare_status})
 
     def test_run_maps_skips_finished_fold(self):
         (self.out / "maps-fold1").mkdir()
@@ -273,6 +274,27 @@ esac
         self.assertEqual(result.returncode, 7, result.stderr)
         self.assertFalse(self.comparison.exists())
         self.assertFalse((self.out / "maps-fold1").exists())
+
+    def test_run_maps_turns_are_opt_in(self):
+        result = self.run_maps("1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        default = (self.out / "maps-fold1/args").read_text().splitlines()
+        self.assertNotIn("--turns", default)
+        result = self.run_maps("--turns", "2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        turned = (self.out / "maps-fold2/args").read_text().splitlines()
+        self.assertEqual(turned[turned.index("--turns"):], ["--turns", "--exclude", "EMSR538", "EMSR898"])
+
+    def test_run_maps_turns_reuse_the_d126_collection(self):
+        source = self.out / "generalisation-d126"
+        source.mkdir()
+        (self.out / "data").rename(source / "data")
+        out = self.out / "turned"
+        result = self.run_maps("--turns", out=out)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = (out / "maps-all/args").read_text().splitlines()
+        self.assertEqual(args[args.index("--data") + 1], str(source / "data"))
+        self.assertFalse((out / "data").exists())
 
 
 if __name__ == "__main__":
