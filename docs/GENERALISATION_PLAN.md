@@ -116,6 +116,32 @@ In that first sample, the speed difference is almost all in the slowest eighth o
 | Training of each fold | about 2.5 h |
 | Final flights | about 12 min |
 
+## Fitting the maps with turned copies (2026-12-25, not used by D-126)
+
+Training turns or mirrors seven of every eight episodes, and the maps were fitted without those copies. `fit_maps.py fit --turns` (or `run_maps.sh --turns FOLD...`) turns the recorded samples as `pandion/augmentation.py` turns a scenario, one orientation per batch, with the same updates per epoch and the same areas kept for testing. Nothing is flown again. Without the option the fit is the same, byte for byte. `run_maps.sh --turns` writes in `$RUNS/generalisation-turns` and reads the D-126 flights.
+
+**Only the arrival map needs it.**
+
+- **Water.** Its inputs do not depend on the orientation, except when several neighbours are equally bright: the collection then chose one by its position on the grid, and the flight chooses by wind and slope. With the choice of the flight, 0 of 42,868 turned rows differ from the unturned ones; with the one of the collection, 4,502 do. New collections also save the choice of the flight (`hold_oriented.npy`), and `--turns` uses it. The D-126 flights do not have it, so the exact loss of the water map on turned copies is not available.
+- **Speed.** Quarter turns change nothing. A mirror changes only edges with the wind exactly along them, about 400 of the 41,673 test rows. The mean error of the logarithm of the travel time is 0.027 to 0.028 on dry cells, turned or not, with and without `--turns`.
+
+**The fit and the flight read different water rows.** On 20 development scenarios flown once with `heuristic`, the choice differs in 418 of 6,124 rows (6.8 %). There the published map has a log loss of 0.276 with the choice of the collection and 0.260 with the one of the flight, a difference of −0.016 [−0.090, +0.028] by scenario. The mismatch exists, but no harm was measured.
+
+**Arrival map.** Log loss near the fire on 640 grids of the five test areas, one fit per row, CPU. A complete fit takes hours there, so both versions used the same fixed part of the grids:
+
+| Fit | Updates | 10 min, unturned | Turned | By the end, unturned | Turned |
+|---|---|---|---|---|---|
+| D-126, all the grids, without `--turns` | complete | 0.042 | 0.048 | 0.244 | 0.248 |
+| 1/16 of the grids, without | 228 (its best) | 0.057 | 0.064 | 0.245 | 0.274 |
+| 1/16, without | 285 | 0.058 | 0.069 | 0.277 | 0.320 |
+| 1/16, with `--turns` | 285 (its best) | 0.066 | 0.065 | 0.331 | 0.323 |
+| 1/32, without | 100 (its best) | 0.068 | 0.072 | 0.339 | 0.330 |
+| 1/32, with `--turns` | 150 (its best) | 0.065 | 0.068 | 0.282 | 0.278 |
+
+With `--turns` the two orientations score about the same, but the turned copies are not predicted clearly better: it wins with 1/32 of the grids and not with 1/16. One area (EMSR538) decides most of the difference. All these fits are far from the complete one at 10 minutes, so they do not say what a complete fit with `--turns` would give.
+
+**Decision for the next training: not yet.** First repeat the complete arrival fit with `--turns` on the GPU, where the original took one to two minutes, with several seeds, and use it only if it lowers the loss on turned copies without raising it on unturned ones. An update costs the same; the number of updates needed by the complete fit is not known. The effect on the networks was not measured.
+
 ## Limits
 
 - Leaving two fires out also removes about a sixth of the difficult cases, so part of any loss may come from having less data, not from memorising.
