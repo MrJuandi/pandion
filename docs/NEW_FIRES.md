@@ -43,3 +43,5 @@ Not checked by this inventory: terrain, satellite images, weather and the real g
 ```sh
 experiments/new-fires/run.sh     # PYTHON and OUT can be set; needs only numpy
 ```
+
+The inventory rejects an area if its AOI layer contains non-finite JSON numbers. It records the error for that area and continues.

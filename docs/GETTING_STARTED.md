@@ -27,6 +27,8 @@ python3.12 -m pandion.viewer runs/first.json --output runs/first.html
 Generated Pandion 3D viewer at: runs/first.html
 ```
 
+If a replay's cell size is outside the floating-point range, the viewer reports the replay file and the invalid field.
+
 Open `runs/first.html` in a browser and press the play button. You see a small invented fire and one aircraft that flies, drops, refills and returns. The page works without a connection. `runs/` is ignored by Git, so you can delete anything in it.
 
 This first example is a separate, simpler simulator. The next steps use the one behind the results in the [README](../README.md).

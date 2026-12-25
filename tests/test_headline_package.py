@@ -115,6 +115,17 @@ class HeadlinePackageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.output.read_bytes(), second.read_bytes())
 
+    def assert_nonfinite_json_rejected(self, number):
+        self.write_input("model/report.json", '{"score": ' + number + '}')
+        self.write_checksums()
+        self.assert_rejected("Invalid JSON in model/report.json: non-finite")
+
+    def test_nan_json_refused(self):
+        self.assert_nonfinite_json_rejected("NaN")
+
+    def test_overflowed_json_exponent_refused(self):
+        self.assert_nonfinite_json_rejected("1e999")
+
     def test_missing_file(self):
         (self.runs / "model" / "weights.pt").unlink()
         self.assert_rejected("Missing evaluation input: model/weights.pt")
