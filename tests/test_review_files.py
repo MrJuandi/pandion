@@ -6,6 +6,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -29,6 +30,60 @@ class ReviewFilesTests(unittest.TestCase):
         self.assertEqual(result.exception.code, 2)
         self.assertIn("would overwrite", stderr.getvalue())
         self.assertEqual(source.read_bytes(), before)
+
+    def test_report_and_sidecar_survive_kill_after_each_rename(self):
+        checkpoint = self.root / "weights.pt"
+        report = self.root / "report.json"
+        checkpoint.write_bytes(b"weights")
+        # All three publication boundaries, plus the point before the first rename.
+        program = """
+import os
+from pathlib import Path
+import signal
+import sys
+from unittest.mock import patch
+from pandion.policy_artifact import write_report
+
+checkpoint, report = map(Path, sys.argv[1:3])
+stop, seed = map(int, sys.argv[3:5])
+replace = Path.replace
+remaining = stop
+
+def killed(path, target):
+    global remaining
+    result = replace(path, target)
+    remaining -= 1
+    if remaining == 0:
+        os.kill(os.getpid(), signal.SIGKILL)
+    return result
+
+with patch.object(Path, "replace", killed):
+    if stop == 0:
+        os.kill(os.getpid(), signal.SIGKILL)
+    write_report({"recurrent": False, "seed": seed}, report, checkpoint)
+"""
+
+        def kill_writer(boundary, seed):
+            proc = subprocess.run([sys.executable, "-c", program, str(checkpoint), str(report), str(boundary), str(seed)], check=False)
+            self.assertEqual(proc.returncode, -9)
+
+        for boundary, seed in enumerate((42, 42, 43, 43)):
+            with self.subTest(boundary=boundary):
+                policy_artifact.write_report({"recurrent": False, "seed": 42}, report, checkpoint)
+                kill_writer(boundary, 43)
+                value = json.loads(report.read_text())
+                self.assertEqual(value["seed"], seed)
+                self.assertTrue(policy_artifact.verify_binding(checkpoint, report, value))
+        with self.subTest("a second writer killed before the first one was repaired"):
+            kill_writer(2, 45)
+            kill_writer(1, 46)
+            value = json.loads(report.read_text())
+            self.assertEqual(value["seed"], 45)
+            self.assertTrue(policy_artifact.verify_binding(checkpoint, report, value))
+        value["seed"] = 44
+        report.write_text(json.dumps(value))
+        with self.assertRaisesRegex(ValueError, "binding mismatch"):
+            policy_artifact.verify_binding(checkpoint, report, value)
 
     def test_ppo_rejects_output_alias_before_loading_scenarios(self):
         from pandion import geographic_ppo
