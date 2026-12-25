@@ -62,6 +62,7 @@ def _config(report: dict[str, Any]) -> dict[str, Any]:
         config[field] = inf[field]
     for flag in ("action_features", "action_skip", "measured_intensity"):
         config[flag] = bool(inf.get(flag, False))
+    config["team"], config["blind_team"] = inf.get("team", "one"), inf.get("blind_team", False)
     config["water_model"] = inf.get("water_model")
     config["frontier_ceiling"] = inf.get("frontier_ceiling")
     aux_hashes = (report.get("artifact") or {}).get("auxiliary_sha256") or {}

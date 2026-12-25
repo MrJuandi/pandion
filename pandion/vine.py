@@ -122,10 +122,12 @@ def _forward(model: Any, inputs: tuple, state: Any) -> tuple[Any, Any]:
 
 def _new_env(scenario: dict, model: Any, options: dict) -> tuple[Any, dict, Any, Any]:
     from .geographic_ppo import make_input_tensorizer
-    from .geographic_training_env import GeographicTrainingEnv
+    from .team_model import team_env
     action_mode = getattr(model, "action_mode", "tactical")
     drop_distances = getattr(model, "drop_distances", (0,))
-    env = GeographicTrainingEnv(scenario, drop_bonus_per_cell=options["drop_bonus_per_cell"],
+    team_inputs = getattr(model, "team_inputs", {})
+    env = team_env(team_inputs.get("blind_team", False))(
+        scenario, drop_bonus_per_cell=options["drop_bonus_per_cell"],
                                 action_mode=action_mode, drop_distances=drop_distances,
                                 reward_reference=options.get("reward_reference"))
     observation = env.reset(seed=scenario.get("seed"))
@@ -138,7 +140,7 @@ def _new_env(scenario: dict, model: Any, options: dict) -> tuple[Any, dict, Any,
                                        focus_slots=action_mode in ("parametric", "frontier"),
                                        frontier=action_mode == "frontier",
                                        action_features=getattr(model, "action_feature_dim", 0) > 0,
-                                       drop_distances=drop_distances)
+                                       drop_distances=drop_distances, **team_inputs)
     return env, observation, env.action_mapper(), tensorizer
 
 
