@@ -5,6 +5,8 @@ from io import BytesIO, StringIO
 from http.client import IncompleteRead
 import json
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -35,6 +37,12 @@ class InventoryTests(unittest.TestCase):
         self.first = {"initial_perimeter": {"burned_cells_count": 400, "rasterized_area_ha": 400}}
         self.window = {"rows": 40, "cols": 40, "origin_utm_easting_m": 500000, "origin_utm_northing_m": 5000000,
                        "burn_mask": [[True] * 40 for _ in range(40)]}
+
+    def test_leaves_no_stand_in_of_the_trainer(self):
+        code = ("import sys, types; sys.modules['pyretechnics'] = None; from runpy import run_path; "
+                f"run_path({str(Path(self.inventory.__file__))!r}); "
+                "sys.exit(isinstance(sys.modules.get('pandion.geographic_ppo'), types.SimpleNamespace))")
+        self.assertEqual(subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1]).returncode, 0)
 
     def run_inventory(self, *activations):
         (self.raw / "activations.json").write_text(json.dumps({"results": activations}))

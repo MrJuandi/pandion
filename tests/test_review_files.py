@@ -1,7 +1,7 @@
 """Regression checks for interrupted publication and aliased CLI paths."""
 from contextlib import redirect_stderr, redirect_stdout
 from importlib import import_module
-from importlib.util import module_from_spec, spec_from_file_location
+from importlib.util import find_spec, module_from_spec, spec_from_file_location
 from io import StringIO
 import json
 import os
@@ -104,6 +104,7 @@ with patch.object(Path, "replace", killed):
             self.rejected(geographic_ppo.main, ["--eval", "--split", "validation", "--scenarios-dir", self.root,
                                                 "--checkpoint", checkpoint, "--output", scenario], scenario)
 
+    @unittest.skipUnless(find_spec("torch"), "requires torch")
     def test_ppo_may_still_resume_into_the_same_weights(self):
         from pandion import geographic_ppo
 

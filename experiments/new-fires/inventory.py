@@ -36,11 +36,13 @@ from pandion.identity import incident_group
 from pandion.policy_artifact import atomic_write
 
 try:
-    import torch  # noqa: F401
-except ImportError:  # the ignition rules need no network, but their module imports the trainer
+    from pandion.ignition_family import ignition_candidates
+    from pandion.multi_ignition_family import FOCI_RANGE, sample_foci
+except ImportError:  # these rules need only numpy, but their modules import the trainer, which needs more
     sys.modules["pandion.geographic_ppo"] = types.SimpleNamespace(load_geographic_split=None)
-from pandion.ignition_family import ignition_candidates
-from pandion.multi_ignition_family import FOCI_RANGE, sample_foci
+    from pandion.ignition_family import ignition_candidates
+    from pandion.multi_ignition_family import FOCI_RANGE, sample_foci
+    del sys.modules["pandion.geographic_ppo"]  # nobody else may find the stand-in
 
 API = "https://rapidmapping.emergency.copernicus.eu/backend/dashboard-api"
 EUROPE = (-10.0, 34.0, 30.0, 72.0)  # west, south, east, north: UTM 29 to 35, inside CORINE 2018
