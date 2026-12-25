@@ -2,8 +2,7 @@
 
 A measurement, not a controller. For each scenario it repeats the whole hour many times, wind included, changes one order
 at a time and keeps the change if less burns. Nobody could fly the result: it needs to know the future. What it gives is
-an area that is possible, so the distance to it is the most that a better controller could be shown to gain. The true
-minimum can be lower still.
+an area that is known to be reachable. The true minimum is lower or the same, and a controller can also do better than it.
 """
 from __future__ import annotations
 

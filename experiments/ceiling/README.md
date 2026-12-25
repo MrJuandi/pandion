@@ -8,7 +8,8 @@ This is a measurement, never a controller. Each change is kept because the whole
 so nobody could fly the result. The owner has excluded controllers that simulate the future: the fire formula moves the
 fire and never reaches the one who decides (D-91), and nothing is simulated at decision time (D-100). The plans are not a
 training target either, because a network that copied them would be learning from decisions taken with the future known.
-What they give is a distance: how much a better controller could still be shown to gain.
+What they give is an area that is known to be reachable with the same aircraft. It is not a floor: the search tries
+a few thousand plans, and in some cases a network that knew nothing of the future burned less.
 
 ## Run the experiment
 
@@ -23,6 +24,8 @@ python -m experiments.ceiling.search --family "$FAMILY" --activations EMSR578 --
 python -m experiments.ceiling.explain --family "$FAMILY" --input runs/ceiling/search.json \
   --fleet 2 --workers 1 --output runs/ceiling/explained.json
 python -m experiments.ceiling.tell --input runs/ceiling/explained.json
+python -m experiments.ceiling.changed --family "$FAMILY" --input runs/ceiling/search.json \
+  --fleet 2 --workers 1 --output runs/ceiling/changed.json
 ```
 
 1. **Search** writes one row per scenario. Areas are in hectares. `initial` is the area already reached at the start,
@@ -43,6 +46,10 @@ python -m experiments.ceiling.tell --input runs/ceiling/explained.json
    its own tie when it is in that set. Ranks use decisions with at least two alternatives and are reported as
    mean plus or minus descriptive standard error. A dash means no comparisons were available.
 
+4. **Changed** flies each plan that beat the rule, without the changes that do not help, in six hours a little different from
+   the one it was searched in: wind 10 % weaker and stronger, wind turned 10 degrees to each side, dead fuel 10 % drier and moister. The finishing
+   rule flies the same hours. The output gives the hectares that the plans gain in each one and the share of the original gain that they keep.
+
 A plan key is a zero-based decision index across the fleet. Only moments with water on board and at least one
 candidate count. A cell is `[row, column]` with rows increasing north and columns east. `null` waits, and an
 unavailable planned cell falls back to the rule. Removing an earlier override can change which later observation
@@ -59,4 +66,49 @@ fires or field performance.
 
 ## Results
 
-Being measured
+Flown on 2026-12-25 with 2,000 tries per case, on cases that grow over 10 ha without aircraft: the 85 of the selection fires and
+one of every two of the unseen ones (66). Mean hectares; intervals resample mapped areas.
+
+| Two aircraft | Selection (85) | Unseen (66) |
+|---|---|---|
+| No aircraft | 144.3 | 106.2 |
+| Fair rule | 118.4 | 92.3 |
+| Direct attack | 109.9 | 85.1 |
+| Finishing rule | 106.3 | 86.1 |
+| Three D-107 networks (mean) | 105.3 | 85.0 |
+| Best plan found | 93.3 | 77.9 |
+| **Best plan − finishing rule** | **−13.1 [−18.3, −9.0]** | **−8.2 [−14.5, −2.6]** |
+
+- **All the good controllers are close together and far from the best plans.** The networks and the two strong rules differ by a few
+  hectares at most. With the same aircraft and the same water, the best plans burn 10 to 12 % less.
+- **The search has not converged.** With 400 tries it had reached 96.9 and 79.7 ha, and the last 500 still lowered the mean by 0.4. In 4 of the 85 selection cases
+  and 1 of the 66 unseen ones, one of the networks burned less than the best plan.
+- **Better orders are worth about two aircraft.** On 29 of the selection cases, flown with one to four aircraft:
+
+| Aircraft | Finishing rule | Best plan found |
+|---|---|---|
+| 1 | 119.3 | 107.6 |
+| 2 | 109.2 | 97.8 |
+| 3 | 102.9 | 92.5 |
+| 4 | 98.7 | 87.5 |
+
+### Is it luck with the exact future?
+
+Partly. The criterion was written before these flights. The plans keep part of their gain when the hour is a little different from the one they were searched in, and nothing in them is adjusted:
+
+| Hectares gained over the finishing rule | Selection (71 plans) | Unseen (44 plans) |
+|---|---|---|
+| In the hour of the search | 15.6 | 12.3 |
+| Wind 10 % weaker | 9.5 | 4.6 |
+| Wind 10 % stronger | 9.0 | 3.7 |
+| Wind turned 10° to the left | 5.3 | 7.3 |
+| Wind turned 10° to the right | 4.2 | 3.9 |
+| Dead fuel 10 % drier | 8.0 | 5.0 |
+| Dead fuel 10 % moister | 10.4 | 6.2 |
+| **Share kept (mean of the six)** | **49 % [42, 61]** | **41 % [36, 52]** |
+
+Only plans that beat the rule are counted, so the means are larger than in the first table. A fixed plan cannot look at the fire and correct, and it still burns 5 to 8 ha less than a rule that
+can. So there are better orders than those of the rule that do not depend on knowing the exact future. This does not show that they can be
+recognised from what the aircraft sees; that is a separate question.
+
+Being measured: the training fires, which are the main set of the criterion.
