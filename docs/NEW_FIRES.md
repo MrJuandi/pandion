@@ -1,6 +1,6 @@
 # New fires: which ones could Pandion use?
 
-Criteria written on 2026-12-24, before looking at any candidate. **Status: first pass done. The service with the fuel does not answer, but the same map can now be read [from a file](#corine-from-a-local-file); the second pass has not been run.**
+Criteria written on 2026-12-24, before looking at any candidate. **Status: first pass done. The service with the fuel does not answer, but the same map can now be read [from a file](#corine-from-a-local-file); the second pass has not been read yet. The [rules for using the areas](#rules-for-choosing-and-using-them-2026-12-25) were written before it.**
 
 ## Why
 
@@ -53,7 +53,17 @@ United States, Chile, Australia and South Africa have no CORINE. Their fuel woul
 
 **Expected yield, a guess:** about 20 likely difficult areas from the 83 above (10–30) and about 5 from PT-FireSprd (0–10), because Portuguese heath is another fuel model. Fires before 2018 have one more problem: CORINE 2018 may already show their scar.
 
-**To decide before reading any fuel map:** what counts as difficult, whether a simulation without aircraft may choose areas, which areas are for testing and which for training, and the success criterion.
+## Rules for choosing and using them (2026-12-25)
+
+Written before reading the fuel of any of the 83 areas. The owner approved the four choices in bold; the rest are the details needed to apply them without choosing later.
+
+1. **Choosing.** First by the map: a candidate of the criteria above with at least 30 % of dry shrub. Then by simulation **without aircraft only**: 16 cases per area, made with the recipe of the current family. No rule and no network flies to choose an area.
+2. **Difficult** means that the fire grows **more than 10 ha** without aircraft. An area is difficult if at least 8 of its 16 cases do. The 50 ha used above belong to the map guide, which was measured with them, and do not decide anything here.
+3. **Sharing out.** **About 10 difficult areas are for the final test, drawn at random; the rest are for training.** The fires with difficult areas are sorted by code and shuffled with `random.Random(20261225)`; whole fires go to the test, in that order, until it has at least 10 areas. A fire is never in both sets. If there are 10 areas or fewer, all are for the test.
+4. **Success.** On the cases of the test that grow more than 10 ha, the networks burn **at least 1 ha less than `finish_limited_heuristic`, with the whole 95 % t interval over mapped areas below 0**. The same interval over fires is reported beside it.
+5. **The test is flown once,** after the recipe and the weights are fixed. Until then no rule or network flies over its areas.
+
+Ten areas show a difference of 2 ha about four times out of five; 1 ha needs about 31 ([NEXT_TRAINING](NEXT_TRAINING.md#what-a-next-training-has-to-show)). So a real advantage of 1 ha would probably end without a conclusion.
 
 ## Command
 
