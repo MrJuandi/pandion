@@ -110,6 +110,8 @@ class FlightTests(unittest.TestCase):
             self.assertGreater(mean({key: cell for key, cell in plan.items() if key != index}), mean(plan))
         row = several.compare((self.scenario, 5))
         self.assertEqual(set(row["areas"]), {"recorded", *CHANGES})
+        for who, plan in json.loads(json.dumps(row["plans"])).items():
+            self.assertEqual(fly(self.scenario, decode_plan({"plan": plan}), RULE)[0], row["areas"]["recorded"][who])
         self.assertEqual(row["areas"]["wind_x1.1"]["rule"], fly(change(self.scenario, "wind_x1.1"), {}, RULE)[0])
         result = several.summarize([row, {**row, "activation_id": "EMSR999_AOI01"}])
         expected = sum(row["areas"][name]["several hours"] - row["areas"][name]["rule"] for name in CHANGES) / len(CHANGES)

@@ -136,7 +136,7 @@ hours did not get worse: the recorded one and four with other winds and fuel moi
 python -m experiments.ceiling.several --family "$FAMILY" --scenarios "$SCENARIOS" --tries 500 --output runs/ceiling/several.json
 ```
 
-The scenarios and the rows are in `runs/ceiling-20261225` (`several-ids.json`, `several.json`).
+Each row keeps the areas and both plans. The scenarios and the rows of this table are in `runs/ceiling-20261225` (`several-ids.json`, `several.json`, which has no plans because it was flown before they were kept).
 
 ### Can a network learn from the plans?
 

@@ -70,6 +70,7 @@ def compare(job: tuple[dict, int]) -> dict:
              "several hours": search_hours([scenario, *drawn_hours(scenario)], tries, name)}
     hours = {"recorded": scenario, **{change_name: change(scenario, change_name) for change_name in CHANGES}}
     return {"scenario_id": name, "activation_id": scenario["activation_id"], "changes": {key: len(plan) for key, plan in plans.items()},
+            "plans": {key: {str(index): cell for index, cell in sorted(plan.items())} for key, plan in plans.items()},
             "areas": {key: {who: fly(hour, plan, RULE)[0] for who, plan in plans.items()} for key, hour in hours.items()}}
 
 
