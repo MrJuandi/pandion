@@ -1,6 +1,6 @@
 # The next training: a proposal
 
-**Status: proposal of 2026-12-25. Nothing here has been trained, and the owner decides what is.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
+**Status: proposal of 2026-12-25. Only seed 42 of step 1 has been trained ([result](#step-1-in-detail)); the owner decides the rest.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
 (D-126) ended "not clear" and does not change the order.
 
 ## What is known
