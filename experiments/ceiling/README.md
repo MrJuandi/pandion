@@ -172,4 +172,14 @@ By the criterion neither reading is resolved: the network did not improve on the
 With almost twice the examples the result is the same. In the second reading the plans choose the same cell as the rule in 79 % of the examples, and the network that learned from them agrees with the plans
 in 67 % of those of the fires that only decided when to stop its fit: it copies them worse than the rule that they correct. The description of each cell may lack what matters, or the good orders may depend on what nobody can see.
 
+**Is there anything to learn in what the aircraft sees?** A little. Half of the incidents were used to look and the other half once, with the protocol written before (`runs/learn-from-plans-20261225/signals`):
+
+| On the 11 incidents kept apart | Best model | Best single input | Chance |
+|---|---|---|---|
+| When a plan leaves the rule (area under the ROC curve, 756 decisions) | 0.66 [0.58, 0.74] | 0.60 [0.54, 0.67] | 0.50 |
+| Which other burning cell it takes (hit rate, 159 decisions) | 40 % [32, 48] | 33 % [26, 41] | 28 % |
+
+Plans leave the rule more often early, and when the cell of the rule has more open fuel around it and the wind pushes into it. They then tend to take a cell that is more exposed and already started.
+That is far from enough to copy them. The label is noisy too: of 36 equal situations seen by two searches of the same fire, both left the rule in 3 and never for the same cell. What is missing may be the shape of the fire around each cell, which these numbers only summarise; that has not been tried.
+
 A third reading changes only the plans: those for [several possible hours](#can-fixed-orders-gain-without-the-exact-weather), on the 82 cases of the first. They are being searched.
