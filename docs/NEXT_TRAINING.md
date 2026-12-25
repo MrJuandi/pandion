@@ -50,7 +50,7 @@ One change at a time, with its criterion written before training.
 
 | # | What | Cost | Continue if |
 |---|---|---|---|
-| 1 | **Twice as long** ([detail](#step-1-in-detail)): the same recipe for 500 updates, against the same one for 250, seed 42 | About 4 hours the two, estimated from the measured update | The two conditions of the detail. Then seeds 43 and 44, about 7 hours more |
+| 1 | **Twice as long** ([detail](#step-1-in-detail)): the same recipe for 500 updates, against the same one for 250, seed 42 | About 4 hours the two, estimated from the measured update | The two conditions of the detail. Then seeds 43 and 44, about 6.5 hours more. **Seed 42 meets both**; seeds 43 and 44 wait for the owner |
 | 2 | **One network or two:** the six trainings of [experiments/teams](../experiments/teams/README.md) | 14 to 18 hours with its frozen code (`ff8525c`), about 8 with D-148, which means freezing it again; not started | Its own criterion |
 | 3 | **The corrected family** (D-129): slopes, enough starting cells in every area. New scenarios, maps fitted again, rules flown again | About a day, and it ends the comparison with D-107 | Done once, with the recipe that comes out of 1 and 2 |
 | 4 | **New difficult fires** for the final test, with the criterion written first | Days: fuel, terrain, images, water | Needed for any claim, whatever the recipe |
@@ -72,6 +72,17 @@ One change at a time, with its criterion written before training.
 - **Only one, or none:** more length alone is not the answer. It stops there and the next step is chosen again.
 
 One pair cannot prove anything: the three D-107 networks differ by up to 0.6 ha in that mean, and five networks of D-126 by up to 3.2, though each trained on other fires. It only says whether to spend the other seven hours. And selection fires cannot confirm a claim, because they choose the weights: that needs [new difficult fires](NEW_FIRES.md), about 10 areas to see 2 ha.
+
+**Result of seed 42 (2026-12-25): both conditions are met.** Trained from commit 9cf4adb without interruptions; 1 h 07 min and 2 h 09 min. Mean hectares on the selection fires:
+
+| Network | Last three checkpoints | Their mean | Best checkpoint |
+|---|---|---:|---:|
+| 250 updates (control) | 73.05, 71.77, 73.02 | 72.61 | 71.77 |
+| 500 updates | 71.06, 70.41, 69.83 | **70.43** | 69.83 |
+| `finish_limited_heuristic` | | 71.19 | |
+
+The long one burns 2.18 ha less than the control and 0.76 less than the rule. By the criterion, seeds 43 and 44 are worth training, about 6.5 hours more; they wait for the owner.
+Part of the 2.18 may be a weak control: the three D-107 networks, also of 250 updates, have means of 71.07, 71.54 and 71.68, so against them the long one gains 0.6 to 1.3 ha. They were trained with older code and only one zone of EMSR837 left out, so that comparison is a guide and not part of the criterion. One pair proves nothing, and these fires choose the weights. Reports: `runs/length-20261225`.
 
 **Commands.** The fires of EMSR837 are left out and not flown at the end, so that nothing is seen of them. Both run from one commit that includes D-148. They need the scenarios, images and learned maps in `runs/`, which are not published yet. Run the same command again after a stop: it goes on.
 

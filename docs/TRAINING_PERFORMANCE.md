@@ -151,7 +151,7 @@ The share of worker time idle at the end of the branches fell from 9–14 % to 2
 
 **What was left.** After D-147, learning on the GPU was a third of an update, and the branches less than half. The [second round](#second-round-the-same-day-d-148) starts there. The longest single branching task lasts 5 to 6 s, so many more cores would not take the branches below that without splitting tasks.
 
-**What this does not say.** Learning takes 7 s here with a finished network, and 4 to 6 s in the logs of the real trainings. With random weights it takes 5 s, like the start of those logs; the rest of the gap was not traced. The length of a complete training has not been measured; the second round gives the estimate.
+**What this does not say.** Learning takes 7 s here with a finished network, and 4 to 6 s in the logs of the real trainings. With random weights it takes 5 s, like the start of those logs; the rest of the gap was not traced. Complete trainings are timed in the second round.
 
 Scripts, every run and the task times: `runs/training-speed-20261225` (`final.sh`, `table.py`).
 
@@ -164,7 +164,7 @@ Same method: Mac free, codes alternating, seeds 42, 43 and 44, the first update 
 | With D-147, measured again | 21.6 [20.4, 23.2] | 5.9 | 8.2 | 7.4 |
 | With D-148 | **16.1 [15.3, 18.3]** | 3.2 | 7.2 | 5.7 |
 
-A quarter less, and 56 % less than the 36.7 s of the D-126 code, which was measured in the first round. If the 155 minutes of the first D-126 network shrink like the update, a training would last about 70 minutes for 250 updates and 2 hours 20 minutes for 500. That is an estimate: no complete training was run.
+A quarter less, and 56 % less than the 36.7 s of the D-126 code, which was measured in the first round. If the 155 minutes of the first D-126 network shrink like the update, a training would last about 70 minutes for 250 updates and 2 hours 20 minutes for 500. Two complete trainings then took 1 h 07 min and 2 h 09 min, selection flights included, with a median of 14.6 and 14.2 s per update.
 
 | What was slow | What is done now | Effect |
 |---|---|---|
