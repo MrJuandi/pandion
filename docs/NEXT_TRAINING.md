@@ -42,12 +42,20 @@ One change at a time, with its criterion written before training.
 
 | # | What | Cost | Continue if |
 |---|---|---|---|
-| 1 | **Twice as long:** the same recipe for 500 updates, with the exploration bonus falling over the 500. Seed 42 first, then 43 and 44 | About 5 hours per network with the code of D-107, less with the faster flights of D-135 | On the selection fires, the mean of its last three checkpoints is at least 1 ha under that of D-107 with the same seed. If not, the length was not the limit |
+| 1 | **Twice as long** ([command](#command-of-step-1)): the same recipe for 500 updates, with the exploration bonus falling over the 500. Seed 42 first, then 43 and 44 | About 5 hours per network with the code of D-107, less with the faster flights of D-135 | On the selection fires, the mean of its last three checkpoints is at least 1 ha under that of the arm `one` of step 2 with the same seed, which has the usual length and the same code. If not, the length was not the limit |
 | 2 | **One network or two:** the six trainings of [experiments/teams](../experiments/teams/README.md) | About 14 hours, already queued | Its own criterion |
 | 3 | **The corrected family** (D-129): slopes, enough starting cells in every area. New scenarios, maps fitted again, rules flown again | About a day, and it ends the comparison with D-107 | Done once, with the recipe that comes out of 1 and 2 |
 | 4 | **New difficult fires** for the final test, with the criterion written first | Days: fuel, terrain, images, water | Needed for any claim, whatever the recipe |
 
-Two ideas need a decision first:
+### Command of step 1
+
+The fires of EMSR837 are left out and not flown at the end, so that nothing is seen of them. Run it again after a stop: it goes on.
+
+```sh
+UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 OUT=runs/longer STATE=runs/longer/seed42.state experiments/headline-d107/train.sh 42
+```
+
+### Two ideas that need a decision first
 
 - **Examples taken from good plans.** The plans of the search are not used for teaching (D-139). Others have done it with success in problems where only the outside is uncertain
   ([RELATED_WORK](RELATED_WORK.md#7-teaching-a-network-with-plans-made-by-someone-who-knows-the-future)). A first small test says it is not easy: see [experiments/ceiling](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans).
