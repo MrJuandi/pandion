@@ -107,6 +107,8 @@ Opened on 2026-12-24 at 14:41 UTC from commit `da552f4`, in one run, with no fai
 
 > On two reserved fires, opened once, the policy burned 1.69 ha less than the rule with the same information; it is not worse than direct attack alone by more than 1 ha.
 
+Read it with two conditions: "the same information" leaves out the learned maps, which the rule does not get, and the fair rule is weak because of its order ([audit](EVALUATION.md#audit-of-the-simulator-and-the-training-d-128-2026-12-24), written after this test).
+
 | Criterion | Upper limit | Both fires below 0 | Met |
 |---|---|---|---|
 | Primary: better than the fair rule | −0.50 ha (needed < 0) | Yes | **Yes** |

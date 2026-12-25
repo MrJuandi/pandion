@@ -10,8 +10,9 @@ license: MIT
 repository-code: https://github.com/MrJuandi/pandion
 abstract: >-
   Pandion is a research simulator for wildfire response.
-  A reinforcement-learning policy decides where and when water-dropping aircraft act, and is evaluated against transparent rules
-  that receive the same observation.
+  A reinforcement-learning policy decides where and when water-dropping aircraft act, and is compared with written rules
+  that read the same observation, without the learned maps. In this simulator the trained networks
+  do about as well as a good simple rule and are not shown to do better.
 keywords:
   - wildfire
   - aerial firefighting

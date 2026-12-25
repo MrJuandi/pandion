@@ -1,13 +1,13 @@
 # Reproducing the headline results
 
-This page rebuilds the README results: the main configuration (D-107) and, below it, the earlier D-85 table. Both use the same [environment](#environment).
+This page rebuilds the results of the main configuration (D-107), which the [README](../README.md) summarises, and of the earlier D-85 configuration. Both use the same [environment](#environment). Two things in the README table need more than `evaluate.sh`: the finishing-rule row (`python -m experiments.rules.against_networks`, [what it needs](USAGE.md#development-and-use)) and the intervals that also resample training seeds (`summarize --blocks --seed-intervals`, [packaged evaluation](EVALUATION.md#packaged-evaluation-of-the-main-configuration-d-121-2026-12-24)).
 
 ## Main configuration (D-107)
 
 | Step | Status |
 |---|---|
 | Scoring the networks | **Exact.** On 2026-12-24, with this repository's code, one of the 2,496 stored flights on the 312 unseen scenarios differed, because of a fix made after training (D-116). |
-| Summary (README table) | [`expected-summary.json`](../experiments/headline-d107/expected-summary.json) is the output of that run. |
+| Summary | [`expected-summary.json`](../experiments/headline-d107/expected-summary.json) is the output of that run. |
 | Training new weights | Recipe only: same options as the recorded runs, checked flag by flag, not run again. The recorded networks come from commit `cad7d58` on Apple MPS, and the training code has changed since (D-111, D-116). |
 
 Put the files listed in [`experiments/headline-d107/SHA256SUMS`](../experiments/headline-d107/SHA256SUMS) under one folder (default `runs/`): the scenario family and the imagery described under [Inputs](#inputs), and from `geographic-free-water-20261126/` the weights `v1.pt`, `v2.pt`, `v3.pt` (seeds 42, 43, 44), the report `v1.json` and the three learned maps `learned_*.npz`. Then:

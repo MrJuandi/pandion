@@ -13,7 +13,7 @@ Written on 2026-12-24, last changed on 2026-12-25. Differences are hectares burn
 
 | Question | Answer | Evidence |
 |---|---|---|
-| Does the policy beat the rule with the same observation? | **Yes**, on unseen fires and on the reserved ones | −3.66 [−5.39, −2.20] on 312 scenarios, −1.69 on 24 |
+| Does the policy beat the rule with the same observation, without the learned maps? | **Yes**, on unseen fires and on the reserved ones | −3.66 [−5.39, −2.20] on 312 scenarios, −1.69 on 24 |
 | Is that because it chooses better? | **Mostly not.** The rule wastes drops on unburned cells. With its order corrected, the margin is small | −0.42 [−0.72, −0.15] |
 | Does it beat dropping only on burning cells (direct attack)? | **Not established** | −0.33 [−0.71, +0.03] unseen; +0.06 reserved |
 | Does it beat the finishing rule, the best of a search that was not allowed to use the three-drop limit? | **Not established on average on any set**, not even on its training fires | −0.29 [−0.82, +0.10] unseen; −0.19 [−0.77, +0.36] training |
@@ -50,7 +50,7 @@ Two more seeds of the same recipe (43, 44; run in parallel, `seeds.sh`): selecti
 | 44 | −8.84 [−9.77, −7.58] | −2.82 [−5.63, −0.12] | −5.39 [−7.10, −3.90] | −1.99 [−3.20, −1.01] | −1.00 [−1.55, −0.35] |
 | Mean of 3 (70.90 / 43.19 ha) | −9.03 [−10.33, −7.68] | −3.00 [−6.52, +0.01] | −5.65 [−7.40, −4.15] | −2.25 [−3.51, −1.27] | −1.26 [−1.82, −0.67] |
 
-Reading: all three seeds beat the fair rule on both sets with wide margins, and beat both burning-only rules on the 928 training scenarios. On the 128 selection scenarios (four incidents) every seed is about 3 ha better than the burning-only rule, but the interval of seed 43 and of the three-seed mean reaches zero, so against that rule the selection win is not established. Against `hold_aware_heuristic` burning-only all intervals exclude zero. Development data only; the unseen activations have not been flown.
+Reading: all three seeds beat the fair rule on both sets with wide margins, and beat both burning-only rules measured then on the 928 training scenarios. On the 128 selection scenarios (four incidents) every seed is about 3 ha better than the burning-only rule, but the interval of seed 43 and of the three-seed mean reaches zero, so against that rule the selection win is not established. Against `hold_aware_heuristic` burning-only all intervals exclude zero. Development data only; the unseen activations have not been flown.
 
 Unseen incidents for the free-water seeds (`UNSEEN_CRITERION.md`, written before flying; `unseen.py`, `unseen_compare.py`): the three frozen seeds and the rules on EMSR837 (288 scenarios) and EMSR590 (24), same physics, two aircraft; intervals resample AOI blocks (EMSR590 is one block, so it has no interval). Both activations are unseen by these weights, but both were used in earlier comparisons, and EMSR590 also chose the weights of earlier policies.
 
@@ -397,4 +397,4 @@ Checked on 2026-12-24. The run folders below are cited in this repository but ar
 
 **Cause:** the runs in the first row were written inside a secondary worktree, where `runs/` is ignored by Git, and were deleted with that worktree on 2026-11-27 after its branch had been merged. Only some folders had been copied to the main checkout. When the four scripts were lost is not known. The timing runs cited in [TRAINING_PERFORMANCE.md](TRAINING_PERFORMANCE.md) do exist, in the owner's archive of old worktrees.
 
-**What this affects:** the D-104 figures listed in the README as an earlier configuration (77.45 / 47.03 ha) and the policy rows of the sections on D-91 to D-104. **What it does not affect:** the D-84 and D-85 checkpoints; the three D-107 networks with their code copy, reports and flights; the learned speed, water and arrival maps; and the results of the rules, all of which remain on disk. The D-104 recipe is preserved: D-107 is the same recipe with the free-water options (`geographic-free-water-20261126/run.sh`), and the action mode is in the current code.
+**What this affects:** the D-104 figures (77.45 / 47.03 ha) and the policy rows of the sections on D-91 to D-104. **What it does not affect:** the D-84 and D-85 checkpoints; the three D-107 networks with their code copy, reports and flights; the learned speed, water and arrival maps; and the results of the rules, all of which remain on disk. The D-104 recipe is preserved: D-107 is the same recipe with the free-water options (`geographic-free-water-20261126/run.sh`), and the action mode is in the current code.

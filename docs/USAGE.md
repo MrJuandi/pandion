@@ -339,7 +339,7 @@ The run is inference only. It must give 141 ha for the policy, 152 ha for the fa
 
 The rules fly with the fleet and the water model of the policy they are compared with.
 
-`render_media.cjs` records the page's videos and posters (`site/media/`, about 7 MB) from `site/viewer.html`. It needs Playwright, ffmpeg and a computer with a graphics card; `--still SECONDS` writes one picture to check a camera. Each video position stands for one episode time, so the hectares on the page are counted from the recorded cells at the frame shown. If a clip's times change, change them in `site/landing.js` too; `tests/site_browser.cjs` compares both. `render_readme.cjs` then records the README animation and viewer picture from the finished page.
+`render_media.cjs` records the page's videos and posters (`site/media/`, about 7 MB) from `site/viewer.html`. It needs Playwright, ffmpeg and a computer with a graphics card; `--still SECONDS` writes one picture to check a camera. Each video position stands for one episode time, so the hectares on the page are counted from the recorded cells at the frame shown. If a clip's times change, change them in `site/landing.js` too; `tests/site_browser.cjs` compares both. `render_readme.cjs` then records the README animation from the finished page, and its viewer picture (`docs/assets/viewer-3d.jpg`). The page's replay is copied from the viewer, not recomputed. To see the page, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://127.0.0.1:8000/`.
 
 ### Notes on fold workspaces
 
@@ -372,4 +372,4 @@ Each rule file must contain the expected scenarios once each, with matching orde
 
 `python -m experiments.joint-decision.summarize FLIGHTS.json [--reference NAME=ROWS.json:FIELD ...]` compares teams flown on the same scenarios. It reports the mean of the three solo networks when all three flew, compares a turned network with its solo flight when both are available, and uses any supplied references. A file with no available comparison produces an error.
 
-The README table is rebuilt by `experiments/headline-d107/evaluate.sh`, and the earlier D-85 one by `experiments/headline-d85/evaluate.sh` ([REPRODUCING.md](REPRODUCING.md)).
+`experiments/headline-d107/evaluate.sh` rebuilds the flights and areas of the main configuration, and `experiments/headline-d85/evaluate.sh` the earlier D-85 table ([REPRODUCING.md](REPRODUCING.md) says which README figures need another command).

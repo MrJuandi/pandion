@@ -11,7 +11,7 @@ Start with the [project README](../README.md): the question, the results and the
 
 ## Repeating the results
 
-1. [REPRODUCING.md](REPRODUCING.md): environment, input files and commands behind the README tables.
+1. [REPRODUCING.md](REPRODUCING.md): environment, input files and commands behind the README results.
 2. [EVALUATION.md](EVALUATION.md): where the evidence stands, the results of the main configuration and how policies are compared.
 3. [USAGE.md](USAGE.md): all the commands, from building scenarios to training and the viewer.
 4. [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md): data sources, their limits and what validation would need.
