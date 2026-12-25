@@ -347,4 +347,16 @@ Options for `evaluate`: `--reference NAME=POLICY[:burning_only]` flies one more 
 
 `python -m pandion.fleet_metrics --report REPORT.json --learned-dir DIR --scenarios-dir FAMILY --imagery-dir IMAGERY [--checkpoint LABEL=PATH ...] [--reference NAME=POLICY[:burning_only] ...] --output FLEET.json` flies the development scenarios and measures what each aircraft does ([definitions](EVALUATION.md#per-aircraft-activity)). It only accepts the development split. `--exclude-activations ID ...` leaves whole incidents out, `--limit N` takes an evenly spaced sample, and `--workers N` flies in parallel. `--variant NAME` changes the fleet for networks and rules alike (`pandion.fleet_variants`): both aircraft start at the base (`both_from_base`) or at the water (`both_from_water`), fly at 75 % or 125 % of the speed (`slow`, `fast`), take twice as long to refill (`slow_refill`), or the second one is lost at the start, after 10 or after 30 minutes (`lose_second_at_start`, `lose_second_10min`, `lose_second_30min`). It also accepts the stress tests of `pandion.stress_variants` (D-130): drops that fail (`drops_fail_10`, `drops_fail_20`, `drops_fail_30`), stronger wind (`wind_x1.25`, `wind_x1.5`) and drier dead fuel (`dry_x0.75`, `dry_x0.5`).
 
+When a loss takes effect as an aircraft finishes a mission, the fleet metrics use the loss timestamp as the shared boundary between mission time and lost time.
+
+Compare the frozen rules with recorded network flights using this command.
+
+```sh
+python -m experiments.rules.against_networks --runs RUNS --out FOLDER
+```
+
+Each rule file must contain the expected scenarios once each, with matching order across rules. The unseen cache must match the recorded unseen scenario IDs. Fresh unseen flights are checked before writing the cache atomically. The intervals use 10,000 bootstrap draws, resampling mapped areas for the unseen set and activations for the development sets.
+
+`python -m experiments.joint-decision.summarize FLIGHTS.json [--reference NAME=ROWS.json:FIELD ...]` compares teams flown on the same scenarios. It reports the mean of the three solo networks when all three flew, compares a turned network with its solo flight when both are available, and uses any supplied references. A file with no available comparison produces an error.
+
 The README table is rebuilt by `experiments/headline-d107/evaluate.sh`, and the earlier D-85 one by `experiments/headline-d85/evaluate.sh` ([REPRODUCING.md](REPRODUCING.md)).

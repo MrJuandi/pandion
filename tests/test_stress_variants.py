@@ -57,6 +57,30 @@ class StressVariantTests(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("pyretechnics"), "install requirements-standard.txt")
 class DropFailureTests(unittest.TestCase):
+    def test_wind_and_dry_variants_scale_the_simulator_defaults(self):
+        from pandion.geographic_integrated import run_geographic_integrated
+
+        scenario = _scenario()
+        scenario.pop("environment")
+        scenario["fire"].pop("wind_to_m_s")
+        scenario["fire"].pop("moisture")
+
+        def observe(scenario):
+            return run_geographic_integrated(scenario, "no_intervention", _stop_after_steps=0)["pending_observation"]
+
+        baseline = observe(scenario)
+        wind, = with_stress([scenario], "wind_x1.25")
+        dry, = with_stress([scenario], "dry_x0.75")
+        self.assertEqual(observe(wind)["midflame_wind_to_m_s"], [v * 1.25 for v in baseline["midflame_wind_to_m_s"]])
+        self.assertEqual(observe(dry)["fuel_moisture"],
+                         {k: v * 0.75 if k.startswith("dead_") else v for k, v in baseline["fuel_moisture"].items()})
+
+        forcing = _scenario()["environment"]
+        scenario["environment"] = forcing
+        wind, = with_stress([scenario], "wind_x1.25")
+        self.assertNotIn("wind_to_m_s", wind["fire"])
+        self.assertEqual(observe(wind)["midflame_wind_to_m_s"], [2.5, 1.25])
+
     def fly(self, failure=None, policy="blind_hold_aware_heuristic", **options):
         from pandion.geographic_integrated import run_geographic_integrated
         scenario = _scenario()

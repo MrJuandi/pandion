@@ -127,7 +127,7 @@ All aircraft are identical. They always start with a full tank.
 
 Each water body also carries a description for people: name, type, latitude and longitude, area, length, and whether an aircraft can scoop there (`eligible_for_scooping`).
 
-`pandion.fleet_variants` makes copies of a scenario that change one of these: `initial_position_utm`, `fleet_initial_positions_utm`, `cruise_speed_m_s`, `refill_service_time_s` or `fleet_available_until_s`. `pandion.stress_variants` changes the wind, the dead fuel moisture or `water_model.drop_failure`.
+`pandion.fleet_variants` makes copies of a scenario that change one of these: `initial_position_utm`, `fleet_initial_positions_utm`, `cruise_speed_m_s`, `refill_service_time_s` or `fleet_available_until_s`. `both_from_water` puts both aircraft at the water source, including when the second has an explicit initial position. `pandion.stress_variants` changes the wind, the dead fuel moisture or `water_model.drop_failure`. Wind and moisture variants scale each forcing interval when present and use the simulator's defaults for omitted constant values when there is no forcing.
 
 ### water_model
 

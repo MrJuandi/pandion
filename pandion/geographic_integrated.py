@@ -18,7 +18,7 @@ from typing import Any
 
 from pyretechnics import fuel_models, surface_fire
 
-from .environment import MOISTURE_KEYS, delivered_weather, edge_arrival, validate_forcing, without_end
+from .environment import DEFAULT_MOISTURE, DEFAULT_WIND_TO_M_S, MOISTURE_KEYS, delivered_weather, edge_arrival, validate_forcing, without_end
 from .fire_standard import spread_distance_mode
 from .observation import build_reports, observe
 from .policies import MAX_STACKED_DROPS, candidate_cells, choose_order
@@ -186,11 +186,8 @@ def geographic_episode(
     fuel_grid = fire_dict["fuel_grid"]
     init_mask = fire_dict.get("burn_mask", fire_dict.get("initial_burn_mask"))
     horizon_s = float(fire_dict.get("horizon_s", scenario.get("horizon_s", 3600.0)))
-    wind_to = fire_dict.get("wind_to_m_s", (1.5, 1.5))
-    moisture = fire_dict.get("moisture", {
-        "dead_1h": 0.04, "dead_10h": 0.05, "dead_100h": 0.07,
-        "dead_herbaceous": 0.04, "live_herbaceous": 0.30, "live_woody": 0.60,
-    })
+    wind_to = fire_dict.get("wind_to_m_s", DEFAULT_WIND_TO_M_S)
+    moisture = fire_dict.get("moisture", DEFAULT_MOISTURE)
 
     # Elevation & gradient calculation (flat default if omitted)
     elevation_input = fire_dict.get("elevation_m")

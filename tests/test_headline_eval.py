@@ -35,6 +35,11 @@ class HeadlineSummaryTests(unittest.TestCase):
         low, high = bootstrap_ci(diff)
         self.assertTrue(-4.0 < low < high < 2.0)
 
+    def test_block_bootstraps_accept_a_draw_count(self):
+        diff, blocks = np.array([-4.0, 2.0]), ["a", "b"]
+        self.assertEqual(block_bootstrap_ci(diff, blocks, draws=1), [2.0, 2.0])
+        self.assertEqual(seed_block_bootstrap_ci(diff[None, :], blocks, draws=1), [2.0, 2.0])
+
     def test_summarize_with_chosen_references_and_blocks(self):
         rows = [{"scenario_id": f"s{i}", "activation_id": "AB"[i % 2], "heuristic": 9.0, "hold_aware_heuristic": 9.0,
                  "fair": 5.0 + i % 2, "p1": 4.0, "p2": 6.0} for i in range(4)]

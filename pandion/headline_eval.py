@@ -28,16 +28,16 @@ def bootstrap_ci(diff: np.ndarray) -> list[float]:
     return [round(float(value), 2) for value in np.percentile(means, [2.5, 97.5])]
 
 
-def block_bootstrap_ci(diff: np.ndarray, blocks: list[str]) -> list[float]:
+def block_bootstrap_ci(diff: np.ndarray, blocks: list[str], *, draws: int = 4_000) -> list[float]:
     """Seeded percentile interval for the mean difference, resampling whole blocks (mapped areas)."""
     groups = np.array(blocks)
     sums = np.array([[diff[groups == key].sum(), (groups == key).sum()] for key in sorted(set(blocks))])
-    pick = np.random.default_rng(0).integers(0, len(sums), (4000, len(sums)))
+    pick = np.random.default_rng(0).integers(0, len(sums), (draws, len(sums)))
     means = sums[pick, 0].sum(axis=1) / sums[pick, 1].sum(axis=1)
     return [round(float(value), 2) for value in np.percentile(means, [2.5, 97.5])]
 
 
-def seed_block_bootstrap_ci(diffs: np.ndarray, blocks: list[str]) -> list[float]:
+def seed_block_bootstrap_ci(diffs: np.ndarray, blocks: list[str], *, draws: int = 10_000) -> list[float]:
     """Seeded percentile interval that resamples training seeds (rows of ``diffs``) and whole mapped areas together.
 
     The other intervals take the trained networks as fixed. With three seeds this one is still too narrow: resampling
@@ -48,8 +48,8 @@ def seed_block_bootstrap_ci(diffs: np.ndarray, blocks: list[str]) -> list[float]
     sums = np.array([[row[groups == key].sum() for key in keys] for row in diffs])
     sizes = np.array([(groups == key).sum() for key in keys])
     rng = np.random.default_rng(0)
-    areas = rng.integers(0, len(keys), (10000, len(keys)))
-    seeds = rng.integers(0, len(diffs), (10000, len(diffs)))
+    areas = rng.integers(0, len(keys), (draws, len(keys)))
+    seeds = rng.integers(0, len(diffs), (draws, len(diffs)))
     totals = sums[seeds[:, :, None], areas[:, None, :]].sum(axis=2).mean(axis=1)
     return [round(float(value), 2) for value in np.percentile(totals / sizes[areas].sum(axis=1), [2.5, 97.5])]
 
