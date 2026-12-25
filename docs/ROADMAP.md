@@ -2,12 +2,12 @@
 
 No dates or performance targets are promised. A stage advances when its evidence gate passes.
 
-## Current status (2026-12-24)
+## Current status (2026-12-25)
 
 - **Scope:** decision research inside a conventional surface-fire simulator (D-109). Independent physical validation (O-18) and rekindling after direct attack (O-20, D-108) are out of scope and kept as future work.
 - **Stage 0:** the data, geodesy, provenance and reproducibility contract is closed for the geographic families. The physical-evidence part of the gate is not pursued under D-109.
 - **Stage 1:** closed for the provisional synthetic simulator (2026-09-29). Superseded in practice by the geographic two-aircraft work below.
-- **Stage 2:** two identical aircraft fly every reported geographic experiment since D-61–D-63. The main configuration is D-107 (D-121): on two unseen activations it beats the rule that gets the same observation, without the learned maps, and is about as good as direct attack alone, and in the reserved test, on two small fires, it beat that rule and was not worse than direct attack by more than 1 ha (D-125; README, [EVALUATION.md](EVALUATION.md)). The open items are listed under Stage 2.
+- **Stage 2:** two identical aircraft fly every reported geographic experiment since D-61–D-63. The main configuration is D-107 (D-121): on two unseen activations it beats the rule that gets the same observation, without the learned maps, and is about as good as direct attack alone, and in the reserved test, on two small fires, it beat that rule and was not worse than direct attack by more than 1 ha (D-125; README, [EVALUATION.md](EVALUATION.md)). The open items are listed under Stage 2. On average it is not shown to beat a two-line written rule on any set of fires (D-131), so the open question is whether a network can decide better than that rule. The order proposed for the next trainings is in [NEXT_TRAINING.md](NEXT_TRAINING.md).
 - **Stage 3:** not started.
 
 The stage sections below are kept as a chronological record; their entries describe what was done when, not the current state.
@@ -65,7 +65,7 @@ The geographic landscape/data contract (incident sources, provenance, axes, crop
 - Done: the reserved test, opened once on 2026-12-24 (D-125, [RESERVED_TEST.md](RESERVED_TEST.md#result)). D-107 beat the rule with the same observation, without the learned maps. By the preset criterion it was not worse than direct attack by more than 1 ha; the test does not show that they are equal. Both fires were easy.
 - Open: whether the advantage of D-107 over direct attack on difficult fires survives on fires it did not train on ([GENERALISATION_PLAN.md](GENERALISATION_PLAN.md), D-126; in training, no result yet).
 - Done: a stronger written rule (`finish_urgent_heuristic`, D-131). On average the D-107 networks are not shown to beat it on any set of fires, their own training fires included.
-- Open: a policy that beats that rule, or a set of fires that separates them. A new confirmation needs new reserved fires.
+- Open: a policy that beats that rule, or a set of fires that separates them. There is room: orders fixed in advance, searched over several possible hours, burn 4.2 ha less than the rule [2.6, 6.2] in hours that the search did not see ([experiments/ceiling](../experiments/ceiling/README.md#can-fixed-orders-gain-without-the-exact-weather)). A new confirmation needs new reserved fires.
 - Open: whether the comparison between controllers survives conditions that no training used (D-130): drops that fail 10, 20 or 30 % of the time, wind 1.25 or 1.5 times as strong, dead fuel with 0.75 or 0.5 times the moisture. The two best rules have flown them and [keep their order](EVALUATION.md#does-the-finishing-rule-survive-other-conditions-d-130-and-d-132-2026-12-25); the networks have not.
 - Open, for the next family of scenarios (D-128): correct the spread rate on slopes, ask for a minimum of different starting cells in every area, and decide whether to fit the learned maps with turned copies, which waits for a complete fit with several seeds (D-140). All three need new training and are ready as options (D-129, `fit_maps.py --turns`).
 - Open: measure duplicate work, response time, utilization and resource balance per aircraft. The tool is ready (`pandion.fleet_metrics`, [definitions](EVALUATION.md#per-aircraft-activity)); the flights on all the development scenarios are pending.
