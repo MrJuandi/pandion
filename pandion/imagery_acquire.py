@@ -17,8 +17,10 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+from http.client import HTTPException
 from io import BytesIO
 import json
+from math import isfinite
 from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
@@ -26,6 +28,7 @@ from urllib.request import Request, urlopen
 import numpy as np
 
 from .geodesy import utm_to_wgs84
+from .policy_artifact import _finite_float, check_new_directory, local_filename, read_json_object, staged_directory
 
 SCHEMA_VERSION = "nightjar-imagery-sources-0.1"
 STAC_SEARCH_URL = "https://earth-search.aws.element84.com/v1/search"
@@ -67,8 +70,11 @@ def search_window(activation_time_utc: str, margin_days: int, window_days: int) 
 
 def target_grid(rows: int, cols: int, cell_size_m: float, x0: float, y0: float, px_per_cell: int) -> dict:
     """North-up raster grid covering the scenario cells at px_per_cell resolution."""
-    if px_per_cell < 1:
+    if type(px_per_cell) is not int or px_per_cell < 1:
         raise ValueError("px_per_cell must be positive")
+    if (type(rows) is not int or type(cols) is not int or min(rows, cols) < 1
+            or not all(isfinite(v) for v in (cell_size_m, x0, y0)) or cell_size_m <= 0):
+        raise ValueError("invalid imagery grid dimensions or coordinates")
     pixel = cell_size_m / px_per_cell
     return {
         "width": cols * px_per_cell,
@@ -83,8 +89,12 @@ def family_grid(scenarios: list[dict]) -> tuple[int, int, float, float, float, s
     """Shared (rows, cols, cell_size, x0, y0, crs) of one activation's variants."""
     def key(s: dict) -> tuple:
         g = s["grid"]
-        return (int(g["rows"]), int(g["cols"]), float(g["cell_size_m"]),
-                float(g["origin_utm_easting_m"]), float(g["origin_utm_northing_m"]), s["crs"]["code"])
+        rows, cols = g["rows"], g["cols"]
+        size, x, y = (float(g[k]) for k in ("cell_size_m", "origin_utm_easting_m", "origin_utm_northing_m"))
+        target_grid(rows, cols, size, x, y, 1)
+        return rows, cols, size, x, y, s["crs"]["code"]
+    if not scenarios:
+        raise ValueError("no scenarios to align")
     reference = key(scenarios[0])
     for scenario in scenarios[1:]:
         other = key(scenario)
@@ -120,8 +130,9 @@ def obscured_mask(scl: np.ndarray, buffer_px: int = 0, margin_px: int = 0) -> np
     ``scl`` may carry margin_px extra pixels on every side (see ``with_margin``): they are
     buffered too and then cut off, so a cloud just outside the crop still hides its edge.
     """
-    if min(scl.shape) <= 2 * margin_px:
-        raise ValueError("empty SCL crop")
+    if (scl.ndim != 2 or min(scl.shape) <= 2 * margin_px or min(buffer_px, margin_px) < 0
+            or not np.isfinite(scl).all() or np.any((scl < 0) | (scl > 11))):
+        raise ValueError("invalid or empty SCL crop")
     mask = dilate(np.isin(scl, OBSCURED_SCL_CLASSES), buffer_px)
     return mask[margin_px:mask.shape[0] - margin_px, margin_px:mask.shape[1] - margin_px]
 
@@ -143,8 +154,14 @@ def north_up_to_grid(image: np.ndarray) -> np.ndarray:
 def _http_json(url: str, payload: dict | None = None) -> dict:
     data = json.dumps(payload).encode() if payload is not None else None
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    with urlopen(Request(url, data=data, headers=headers), timeout=60) as response:
-        return json.load(response)
+    try:
+        with urlopen(Request(url, data=data, headers=headers), timeout=60) as response:
+            value = json.load(response, parse_float=_finite_float, parse_constant=_finite_float)
+        if not isinstance(value, dict):
+            raise ValueError("expected a JSON object")
+        return value
+    except (OSError, ValueError, HTTPException) as exc:
+        raise ValueError(f"{url}: {exc}") from exc
 
 
 def _bbox_wgs84(x0: float, y0: float, width_m: float, height_m: float, zone: int) -> list[float]:
@@ -229,12 +246,24 @@ def acquire_imagery(scenarios_dir: Path, output_dir: Path, *, px_per_cell: int =
                     margin_days: int = DEFAULT_MARGIN_DAYS, window_days: int = DEFAULT_WINDOW_DAYS,
                     activations: list[str] | None = None) -> dict:
     """Acquire imagery for every incident in the family, or only ``activations`` when given."""
-    if output_dir.exists() and any(output_dir.iterdir()):
-        raise ValueError("imagery output must be new or empty")
+    check_new_directory(output_dir, ValueError)
     # Only grid/CRS metadata is used, so any family layout with split folders works.
-    scenarios = [json.loads(path.read_text())
-                 for split in ("development", "validation", "reserved")
-                 for path in sorted((scenarios_dir / split).glob("*.json"))]
+    scenarios = []
+    for split in ("development", "validation", "reserved"):
+        for path in sorted((scenarios_dir / split).glob("*.json")):
+            scenario = read_json_object(path)
+            try:
+                local_filename(scenario["activation_id"], path)
+                family_grid([scenario])
+                int(scenario["crs"]["utm_zone"])
+            except (KeyError, ValueError, TypeError) as exc:
+                raise ValueError(f"{path}: {exc}") from exc
+            scenarios.append(scenario)
+    manifest_path = scenarios_dir / "manifest.json"
+    if manifest_path.exists():
+        from .geographic_family import validate_manifest_counts
+
+        validate_manifest_counts(read_json_object(manifest_path), manifest_path)
     if not scenarios:
         raise ValueError(f"no scenario JSON files under {scenarios_dir}")
     present = sorted({s["activation_id"] for s in scenarios})
@@ -244,7 +273,13 @@ def acquire_imagery(scenarios_dir: Path, output_dir: Path, *, px_per_cell: int =
             raise ValueError("activations absent from family: " + ", ".join(sorted(missing)))
         present = [a for a in present if a in activations]
     groups = {a: [s for s in scenarios if s["activation_id"] == a] for a in present}
-    output_dir.mkdir(parents=True, exist_ok=True)
+    if not groups:
+        raise ValueError(f"{scenarios_dir}: no incidents selected")
+    with staged_directory(output_dir) as stage:
+        return _acquire_groups(groups, stage, px_per_cell, margin_days, window_days)
+
+
+def _acquire_groups(groups: dict, output_dir: Path, px_per_cell: int, margin_days: int, window_days: int) -> dict:
     sources: dict[str, Any] = {}
     for activation, group in groups.items():
         rows, cols, size, x0, y0, crs = family_grid(group)
@@ -264,7 +299,12 @@ def acquire_imagery(scenarios_dir: Path, output_dir: Path, *, px_per_cell: int =
         layers, used = [], []
         for item, fraction in ranked[:MAX_SCENES_COMPOSITED]:
             visual = np.moveaxis(_read_aligned(item["assets"]["visual"]["href"], crs, grid, "bilinear"), 0, -1)
+            if (visual.shape != (grid["height"], grid["width"], 3)
+                    or not np.isfinite(visual).all() or np.any((visual < 0) | (visual > 255))):
+                raise ValueError(f"{activation}: {item['id']}: invalid RGB crop")
             scl = _read_scl(item, crs, grid, buffer)
+            if scl.shape != (grid["height"] + 2 * buffer, grid["width"] + 2 * buffer) or not np.isfinite(scl).all():
+                raise ValueError(f"{activation}: {item['id']}: invalid scene classification crop")
             # Bilinear TCI is zero where the scene has no data.
             clear = ~obscured_mask(scl, buffer, buffer) & (visual.max(axis=-1) > 0)
             visual = visual.astype(np.uint8)
@@ -314,29 +354,57 @@ def acquire_imagery(scenarios_dir: Path, output_dir: Path, *, px_per_cell: int =
         manifest = {"schema_version": SCHEMA_VERSION, "seed": None,
                     "units": {"coordinates": "m", "pixel_size": "m", "time": "UTC"},
                     "created_at_utc": _iso(datetime.now(timezone.utc)), "activations": sources}
-        (output_dir / "sources.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+        (output_dir / "sources.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
         print(f"{activation}: {len(used)} scene(s), primary {primary['id']} "
               f"({contributions[0]:.1%} of pixels) -> {array_path.name}", flush=True)
     return sources
 
 
 def _read_activation_image(directory: Path, activation: str, source: dict) -> tuple[np.ndarray, str]:
-    path = directory / source["array"]
+    path = directory / local_filename(source.get("array"), directory / "sources.json")
+    if path.is_symlink():
+        raise ValueError(f"{path}: imagery array must not be a symbolic link")
     try:
         raw = path.read_bytes()
     except OSError as exc:
         raise ValueError(f"cannot read imagery for {activation}: {path}") from exc
     digest = sha256(raw).hexdigest()
-    if digest != source["array_sha256"]:
-        raise ValueError(f"imagery hash mismatch for {activation}")
-    image = np.lib.format.read_array(BytesIO(raw), allow_pickle=False)
-    grid, px = source["grid"], int(source["px_per_cell"])
+    if digest != source.get("array_sha256"):
+        raise ValueError(f"{path}: imagery hash mismatch for {activation}")
+    try:
+        image = np.lib.format.read_array(BytesIO(raw), allow_pickle=False)
+        grid, px = source["grid"], source["px_per_cell"]
+        target_grid(grid["rows"], grid["cols"], grid["cell_size_m"],
+                    grid["origin_utm_easting_m"], grid["origin_utm_northing_m"], px)
+    except (ValueError, KeyError, TypeError, EOFError) as exc:
+        raise ValueError(f"{path}: {exc}") from exc
     expected_shape = (grid["rows"] * px, grid["cols"] * px, 3)
     if image.shape != expected_shape or source.get("array_shape", list(expected_shape)) != list(image.shape):
-        raise ValueError(f"imagery array shape disagrees with manifest for {activation}")
+        raise ValueError(f"{path}: imagery array shape disagrees with manifest for {activation}")
     if image.dtype != np.uint8 or source.get("array_dtype", "uint8") != image.dtype.name:
-        raise ValueError(f"imagery array dtype disagrees with manifest for {activation}")
+        raise ValueError(f"{path}: imagery array dtype disagrees with manifest for {activation}")
     return image, digest
+
+
+def read_imagery_manifest(directory: Path) -> dict:
+    path = directory / "sources.json"
+    manifest = read_json_object(path)
+    sources = manifest.get("activations")
+    if manifest.get("schema_version") != SCHEMA_VERSION or not isinstance(sources, dict) or not sources:
+        raise ValueError(f"{path}: expected an imagery manifest with activations")
+    try:
+        arrays = [local_filename(source["array"], path) for source in sources.values()]
+        if len(set(arrays)) != len(arrays) or "sources.json" in arrays:
+            raise ValueError("imagery array filenames must be distinct and cannot be sources.json")
+        for source in sources.values():
+            grid = source["grid"]
+            target_grid(grid["rows"], grid["cols"], grid["cell_size_m"],
+                        grid["origin_utm_easting_m"], grid["origin_utm_northing_m"], source["px_per_cell"])
+            if not isinstance(source["crs"], str) or not isinstance(source["array_sha256"], str):
+                raise ValueError("invalid imagery CRS or digest")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    return manifest
 
 
 def downsample_imagery(source_dir: Path | str, output_dir: Path | str, factor: int = 2) -> dict:
@@ -346,37 +414,34 @@ def downsample_imagery(source_dir: Path | str, output_dir: Path | str, factor: i
     shape and hash, and records the derivation. Used for 4 px per cell (D-64).
     """
     source_dir, output_dir = Path(source_dir), Path(output_dir)
-    if output_dir.exists() and any(output_dir.iterdir()):
-        raise ValueError("downsampled imagery output must be new or empty")
-    manifest = json.loads((source_dir / "sources.json").read_text())
-    if manifest.get("schema_version") != SCHEMA_VERSION:
-        raise ValueError("unsupported imagery manifest")
-    if factor <= 0:
-        raise ValueError("downsample factor must be positive")
+    check_new_directory(output_dir, ValueError)
+    manifest = read_imagery_manifest(source_dir)
+    if type(factor) is not int or factor <= 0:
+        raise ValueError("downsample factor must be a positive integer")
     checked = {}
     for activation, source in manifest["activations"].items():
         if source["px_per_cell"] % factor:
             raise ValueError(f"{activation}: {source['px_per_cell']} px per cell is not divisible by {factor}")
         checked[activation] = _read_activation_image(source_dir, activation, source)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    for activation, source in manifest["activations"].items():
-        validated, digest = checked[activation]
-        image = validated.astype(np.float32)
-        h, w, _ = image.shape
-        small = np.rint(image.reshape(h // factor, factor, w // factor, factor, 3).mean(axis=(1, 3))).astype(np.uint8)
-        np.save(output_dir / source["array"], small)
-        transform = source.get("transform")
-        if transform is not None:
-            # Same top-left corner, coarser pixels: the affine scale must follow pixel_size_m.
-            transform = [transform[0] * factor, transform[1] * factor, transform[2],
-                         transform[3] * factor, transform[4] * factor, transform[5]]
-        source.update(px_per_cell=source["px_per_cell"] // factor, pixel_size_m=source["pixel_size_m"] * factor,
-                      array_shape=list(small.shape), **({"transform": transform} if transform is not None else {}),
-                      array_sha256=sha256((output_dir / source["array"]).read_bytes()).hexdigest(),
-                      derived_from={"imagery_dir": str(source_dir), "pooling": f"{factor}x{factor} mean",
-                                    "source_sha256": digest})
-    manifest["created_at_utc"] = _iso(datetime.now(timezone.utc))
-    (output_dir / "sources.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+    with staged_directory(output_dir) as stage:
+        for activation, source in manifest["activations"].items():
+            validated, digest = checked[activation]
+            image = validated.astype(np.float32)
+            h, w, _ = image.shape
+            small = np.rint(image.reshape(h // factor, factor, w // factor, factor, 3).mean(axis=(1, 3))).astype(np.uint8)
+            np.save(stage / source["array"], small)
+            transform = source.get("transform")
+            if transform is not None:
+                # Same top-left corner, coarser pixels: the affine scale must follow pixel_size_m.
+                transform = [transform[0] * factor, transform[1] * factor, transform[2],
+                             transform[3] * factor, transform[4] * factor, transform[5]]
+            source.update(px_per_cell=source["px_per_cell"] // factor, pixel_size_m=source["pixel_size_m"] * factor,
+                          array_shape=list(small.shape), **({"transform": transform} if transform is not None else {}),
+                          array_sha256=sha256((stage / source["array"]).read_bytes()).hexdigest(),
+                          derived_from={"imagery_dir": str(source_dir), "pooling": f"{factor}x{factor} mean",
+                                        "source_sha256": digest})
+        manifest["created_at_utc"] = _iso(datetime.now(timezone.utc))
+        (stage / "sources.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
     return manifest
 
 
@@ -386,12 +451,11 @@ def load_activation_image(imagery_dir: Path | str, scenario: dict) -> np.ndarray
     Rejects images whose recorded grid, CRS or hash disagree with the scenario.
     """
     imagery_dir = Path(imagery_dir)
-    manifest = json.loads((imagery_dir / "sources.json").read_text())
-    if manifest.get("schema_version") != SCHEMA_VERSION:
-        raise ValueError("unsupported imagery manifest")
+    manifest = read_imagery_manifest(imagery_dir)
     source = manifest["activations"].get(scenario["activation_id"])
     if source is None:
         raise KeyError(f"no imagery for {scenario['activation_id']}")
+    family_grid([scenario])
     g, expected = scenario["grid"], source["grid"]
     if (int(g["rows"]), int(g["cols"])) != (expected["rows"], expected["cols"]) or any(
         abs(float(g[k]) - float(expected[k])) > 1e-3
@@ -414,11 +478,14 @@ def main() -> None:
                         help="days of imagery before the cutoff, default 75 days (89 to 14 days before activation by default)")
     parser.add_argument("--activations", nargs="+", help="acquire only these incidents (default: all in the family)")
     args = parser.parse_args()
-    if args.downsample:
-        downsample_imagery(args.scenarios_dir, args.output_dir, args.downsample)
-        return
-    acquire_imagery(args.scenarios_dir, args.output_dir, px_per_cell=args.px_per_cell,
-                    margin_days=args.margin_days, window_days=args.window_days, activations=args.activations)
+    try:
+        if args.downsample is not None:
+            downsample_imagery(args.scenarios_dir, args.output_dir, args.downsample)
+            return
+        acquire_imagery(args.scenarios_dir, args.output_dir, px_per_cell=args.px_per_cell,
+                        margin_days=args.margin_days, window_days=args.window_days, activations=args.activations)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        parser.error(f"{args.scenarios_dir}: {exc}")
 
 
 if __name__ == "__main__":

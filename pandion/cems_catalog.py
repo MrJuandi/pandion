@@ -15,16 +15,20 @@ from __future__ import annotations
 import argparse
 from copy import deepcopy
 from hashlib import sha256
+from http.client import HTTPException
 import json
 import math
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from stat import S_ISLNK
 from typing import Any, Sequence
 from urllib.request import urlopen
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
+from zlib import error as ZlibError
 
 import numpy as np
 
+from .policy_artifact import _finite_float, atomic_write, file_hash, local_filename
 from .geodesy import utm_to_wgs84, wgs84_to_utm
 from .pilot_emsr578 import (
     CORINE_TO_SCOTT_BURGAN as EMSR578_CORINE_CROSSWALK,
@@ -505,7 +509,7 @@ def incidents_for_split(split: str) -> tuple[str, ...]:
 
 def raw_package_name(activation_id: str, stage: str = "del") -> str:
     """Local file name for a cached package, e.g. ``emsr578_del.zip`` or ``emsr625-aoi01_del.zip``."""
-    return f"{activation_id.lower().replace('_', '-')}_{stage}.zip"
+    return local_filename(f"{activation_id.lower().replace('_', '-')}_{stage}.zip", "CEMS package")
 
 
 def cems_product_url(activation_id: str, stage: str = "del") -> str:
@@ -524,7 +528,7 @@ def cems_product_url(activation_id: str, stage: str = "del") -> str:
 
 def landcover_filename(activation_id: str) -> str:
     """Local file for an incident's CORINE 2018 extract, e.g. ``emsr837-aoi05_clc2018.geojson``."""
-    return f"{activation_id.lower().replace('_', '-')}_clc2018.geojson"
+    return local_filename(f"{activation_id.lower().replace('_', '-')}_clc2018.geojson", "CORINE extract")
 
 
 def _clc2018_query(bounds: Sequence[float], where: str) -> list[dict[str, Any]]:
@@ -539,9 +543,11 @@ def _clc2018_query(bounds: Sequence[float], where: str) -> list[dict[str, Any]]:
         for attempt in range(6):  # the EEA service intermittently answers 500 under load
             try:
                 with urlopen(CLC2018_QUERY_URL + "?" + urlencode(params), timeout=180) as response:
-                    page = json.loads(response.read())
+                    page = json.loads(response.read(), parse_constant=_finite_float, parse_float=_finite_float)
+                    if not isinstance(page, dict) or not isinstance(page.get("features"), list):
+                        raise ValueError(f"{CLC2018_QUERY_URL}: invalid CORINE feature page")
                 break
-            except OSError:
+            except (OSError, HTTPException):
                 if attempt == 5:
                     raise
                 time.sleep(10 * (attempt + 1))
@@ -565,7 +571,9 @@ def fetch_clc2018(activation_id: str, output_path: Path) -> str:
 
     Returns the SHA-256 of the written file; raises if a registered digest differs.
     """
-    info = ACTIVATIONS[activation_id.upper()]
+    info = ACTIVATIONS.get(activation_id.upper())
+    if not info:
+        raise ValueError(f"Unknown activation: {activation_id}")
     west, south, east, north = info["aoi_bounds_wgs84"]
     m = CLC_WATER_SEARCH_MARGIN_DEG
     land = _clc2018_query((west, south, east, north), "1=1")
@@ -575,8 +583,7 @@ def fetch_clc2018(activation_id: str, output_path: Path) -> str:
     expected = info["products"]["del"].get("landcover_sha256")
     if expected and digest != expected:
         raise ValueError(f"{activation_id}: CORINE extract hash {digest} differs from registered {expected}")
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_bytes(content)
+    atomic_write(output_path, content)
     return digest
 
 
@@ -590,24 +597,63 @@ def fetch_cems_package(activation_id: str, stage: str, output_path: Path) -> Pat
         raise ValueError(f"Unknown stage '{stage}' for activation {activation_id}")
 
     expected_sha = prod["sha256"]
-    output_path.parent.mkdir(parents=True, exist_ok=True)
     if output_path.exists():
-        current_sha = sha256(output_path.read_bytes()).hexdigest()
+        current_sha = file_hash(output_path)
         if current_sha == expected_sha:
+            _check_zip(output_path, output_path)
             return output_path
 
     url = cems_product_url(activation_id, stage)
-    with urlopen(url, timeout=90) as response:
-        content = response.read()
+    try:
+        with urlopen(url, timeout=90) as response:
+            content = response.read()
+    except (OSError, HTTPException) as exc:
+        raise ValueError(f"{output_path}: download failed: {exc}") from exc
 
     actual_sha = sha256(content).hexdigest()
     if actual_sha != expected_sha:
         raise ValueError(
-            f"{activation_id} {stage}: download hash ({actual_sha}) differs from reviewed hash ({expected_sha})"
+            f"{output_path}: {activation_id} {stage} download hash ({actual_sha}) differs from reviewed hash ({expected_sha})"
         )
 
-    output_path.write_bytes(content)
+    _check_zip(content, output_path)
+    atomic_write(output_path, content)
     return output_path
+
+
+def _check_zip(source: Path | bytes, label: Path) -> None:
+    from io import BytesIO
+
+    try:
+        with ZipFile(BytesIO(source) if isinstance(source, bytes) else source) as archive:
+            members = archive.infolist()
+            if not members:
+                raise ValueError(f"{label}: empty ZIP")
+            if sum(member.file_size for member in members) > 256 * 1024**2:
+                raise ValueError(f"{label}: ZIP expands beyond 256 MiB")
+            names = set()
+            for member in members:
+                name = member.orig_filename
+                path = PurePosixPath(name.replace("\\", "/"))
+                if (path.is_absolute() or PureWindowsPath(name).drive or ".." in path.parts or "\x00" in name
+                        or S_ISLNK(member.external_attr >> 16) or path in names):
+                    raise ValueError(f"{label}: unsafe or duplicate ZIP member {name!r}")
+                names.add(path)
+            damaged = archive.testzip()
+            if damaged:
+                raise ValueError(f"{label}: corrupt ZIP member {damaged!r}")
+    except (BadZipFile, RuntimeError, NotImplementedError, ZlibError, EOFError) as exc:
+        raise ValueError(f"{label}: corrupt ZIP: {exc}") from exc
+
+
+def _read_layer(archive: ZipFile, name: str) -> dict:
+    try:
+        layer = json.loads(archive.read(name), parse_constant=_finite_float, parse_float=_finite_float)
+        if not isinstance(layer, dict) or not isinstance(layer.get("features"), list):
+            raise ValueError("expected a GeoJSON feature collection")
+        return layer
+    except (ValueError, BadZipFile, RuntimeError, NotImplementedError, ZlibError) as exc:
+        raise ValueError(f"{archive.filename}: {name}: {exc}") from exc
 
 
 def _validate_aoi_geographic_bounds(
@@ -892,10 +938,11 @@ def build_cems_scenario(
 
     if not zip_path.exists():
         raise FileNotFoundError(f"Vector package not found: {zip_path}")
-    actual_sha = sha256(zip_path.read_bytes()).hexdigest()
+    actual_sha = file_hash(zip_path)
     if actual_sha != prod_info["sha256"]:
-        raise ValueError(f"{activation_id} {stage}: source ZIP SHA-256 {actual_sha} differs from registered hash {prod_info['sha256']}")
+        raise ValueError(f"{zip_path}: {activation_id} {stage} source ZIP SHA-256 {actual_sha} differs from registered hash {prod_info['sha256']}")
 
+    _check_zip(zip_path, zip_path)
     with ZipFile(zip_path) as archive:
         names = archive.namelist()
         aoi_names = [n for n in names if "areaOfInterestA" in n and n.endswith(".json")]
@@ -907,13 +954,13 @@ def build_cems_scenario(
         if not aoi_names or not obs_names or not (landuse_names or clc):
             raise ValueError(f"{zip_path}: missing required GeoJSON layers (aoi, naturalLandUse, observedEvent)")
 
-        aoi_data = json.loads(archive.read(aoi_names[0]))
-        obs_data = json.loads(archive.read(obs_names[0]))
+        aoi_data = _read_layer(archive, aoi_names[0])
+        obs_data = _read_layer(archive, obs_names[0])
         if clc:
             landuse_data, hydro_data = _clc2018_layers(activation_id, prod_info, landcover_path)
         else:
-            landuse_data = json.loads(archive.read(landuse_names[0]))
-            hydro_data = (json.loads(archive.read(hydro_names[0])) if hydro_names
+            landuse_data = _read_layer(archive, landuse_names[0])
+            hydro_data = (_read_layer(archive, hydro_names[0]) if hydro_names
                           else {"type": "FeatureCollection", "features": []})
 
     _validate_aoi_geographic_bounds(
@@ -1074,7 +1121,12 @@ def _clc2018_layers(activation_id: str, prod_info: dict[str, Any],
     if digest != prod_info["landcover_sha256"]:
         raise ValueError(f"{activation_id}: CORINE extract SHA-256 {digest} differs from registered "
                          f"{prod_info['landcover_sha256']}")
-    extract = json.loads(content)
+    try:
+        extract = json.loads(content, parse_float=_finite_float, parse_constant=_finite_float)
+        if not isinstance(extract, dict) or any(not isinstance(extract.get(key), list) for key in ("features", "water_bodies")):
+            raise ValueError("expected CORINE features and water bodies")
+    except ValueError as exc:
+        raise ValueError(f"{landcover_path}: {exc}") from exc
     land = {"type": "FeatureCollection", "features": [
         {"type": "Feature", "properties": {"info": f["properties"]["Code_18"]}, "geometry": f["geometry"]}
         for f in extract["features"]]}
@@ -1142,35 +1194,40 @@ def main() -> None:
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
 
-    if args.action == "list":
-        print(f"{'Activation':<10} {'Name':<28} {'Region':<20} {'UTM Zone':<10} {'Split':<12}")
-        print("-" * 82)
-        for act_id, info in ACTIVATIONS.items():
-            print(f"{act_id:<10} {info['name']:<28} {info['region']:<20} {info['utm_zone']:<10} {info['default_split']:<12}")
+    try:
+        if args.action == "list":
+            print(f"{'Activation':<10} {'Name':<28} {'Region':<20} {'UTM Zone':<10} {'Split':<12}")
+            print("-" * 82)
+            for act_id, info in ACTIVATIONS.items():
+                print(f"{act_id:<10} {info['name']:<28} {info['region']:<20} {info['utm_zone']:<10} {info['default_split']:<12}")
 
-    elif args.action == "fetch":
-        target = args.directory / raw_package_name(args.activation, args.stage)
-        path = fetch_cems_package(args.activation, args.stage, target)
-        print(f"Downloaded and verified {args.activation} {args.stage} -> {path}")
+        elif args.action == "fetch":
+            target = args.directory / raw_package_name(args.activation, args.stage)
+            path = fetch_cems_package(args.activation, args.stage, target)
+            print(f"Downloaded and verified {args.activation} {args.stage} -> {path}")
 
-    elif args.action == "fetch-landcover":
-        target = args.directory / landcover_filename(args.activation)
-        digest = fetch_clc2018(args.activation, target)
-        print(f"Wrote CORINE 2018 extract for {args.activation} -> {target} (sha256 {digest})")
+        elif args.action == "fetch-landcover":
+            target = args.directory / landcover_filename(args.activation)
+            digest = fetch_clc2018(args.activation, target)
+            print(f"Wrote CORINE 2018 extract for {args.activation} -> {target} (sha256 {digest})")
 
-    elif args.action == "build":
-        activation = args.activation.upper()
-        zip_path = args.directory / raw_package_name(activation, args.stage)
-        product = ACTIVATIONS.get(activation, {}).get("products", {}).get(args.stage, {})
-        landcover = args.directory / landcover_filename(activation) if product.get("fuel_source") == "clc2018" else None
-        scenario = build_cems_scenario(activation, zip_path, stage=args.stage, landcover_path=landcover)
-        payload = json.dumps(scenario, indent=2)
-        if args.output:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            args.output.write_text(payload)
-            print(f"Built scenario for {args.activation} -> {args.output}")
-        else:
-            print(payload)
+        elif args.action == "build":
+            activation = args.activation.upper()
+            zip_path = args.directory / raw_package_name(activation, args.stage)
+            product = ACTIVATIONS.get(activation, {}).get("products", {}).get(args.stage, {})
+            landcover = args.directory / landcover_filename(activation) if product.get("fuel_source") == "clc2018" else None
+            inputs = {path.resolve() for path in (zip_path, landcover) if path is not None}
+            if args.output and args.output.resolve() in inputs:
+                raise ValueError(f"{args.output}: output would overwrite a CEMS input")
+            scenario = build_cems_scenario(activation, zip_path, stage=args.stage, landcover_path=landcover)
+            payload = json.dumps(scenario, indent=2, allow_nan=False)
+            if args.output:
+                atomic_write(args.output, payload)
+                print(f"Built scenario for {args.activation} -> {args.output}")
+            else:
+                print(payload)
+    except (OSError, HTTPException, ValueError, KeyError, TypeError) as exc:
+        parser.error(f"{args.directory}: {exc}")
 
 
 if __name__ == "__main__":

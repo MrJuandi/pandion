@@ -1,0 +1,245 @@
+"""Interruption and recovery tests on small CPU geographic runs."""
+from contextlib import redirect_stdout
+from importlib.util import find_spec
+import io
+import json
+import os
+from pathlib import Path
+import random
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from pandion import geographic_ppo as ppo
+from pandion.geographic_family import build_synthetic_cems_fixture, generate_geographic_scenario
+from pandion.identity import scenario_entry
+
+if ppo.HAS_TORCH:
+    import numpy as np
+    import torch
+
+    from pandion import training_state
+
+
+def _dead_worker(*_args):
+    os._exit(47)
+
+
+@unittest.skipUnless(ppo.HAS_TORCH and find_spec("pyretechnics"), "requires torch and pyretechnics")
+class TestTrainingState(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        family = self.root / "family"
+        split = "development"
+        manifest = {"source_kind": "synthetic_fixture", "scenarios": {split: []}}
+        (family / split).mkdir(parents=True)
+        for activation, count in (("EMSR578", 3), ("EMSR583", 1)):
+            fixture = build_synthetic_cems_fixture(activation, rows=25, cols=25)
+            for index in range(count):
+                scenario = generate_geographic_scenario(fixture, index=index, split=split, window_rows=15,
+                                                        window_cols=15, horizon_s=600.0)
+                entry = {**scenario_entry(scenario), "hash": scenario["scenario_hash"]}
+                manifest["scenarios"][split].append(entry)
+                (family / split / f"{activation}-{index}.json").write_text(json.dumps(scenario))
+        (family / "manifest.json").write_text(json.dumps(manifest))
+        self.state = self.root / "state.pt"
+        self.weights = self.root / "model.pt"
+        self.report = self.root / "report.json"
+        self.args = ["geographic_ppo", "--synthetic", "--scenarios-dir", str(family), "--state", str(self.state),
+                     "--checkpoint", str(self.weights), "--output", str(self.report), "--updates", "3",
+                     "--episodes-per-update", "2", "--ppo-epochs", "2", "--minibatches", "2", "--reward-scaling",
+                     "--gae-lambda", "0.95", "--augment", "--input-mode", "cells",
+                     "--entropy-coef", "0.03", "--entropy-coef-final", "0.001", "--checkpoint-every", "1"]
+
+    def run_cli(self, *args):
+        with patch("sys.argv", self.args + list(args)), redirect_stdout(io.StringIO()):
+            ppo.main()
+
+    def read_state(self):
+        return torch.load(self.state, weights_only=True, map_location="cpu")
+
+    def interrupt(self, *args, update=1, candidate=0):
+        save = training_state.TrainingState.save
+
+        def stop_after_save(state, active):
+            save(state, active)
+            if active["update"] == update and state.candidate_index == candidate:
+                raise KeyboardInterrupt
+
+        with patch.object(training_state.TrainingState, "save", stop_after_save), self.assertRaises(KeyboardInterrupt):
+            self.run_cli(*args)
+
+    def assert_state_equal(self, actual, expected):
+        if isinstance(expected, torch.Tensor):
+            self.assertEqual(actual.dtype, expected.dtype)
+            self.assertTrue(torch.equal(actual.reshape(-1).view(torch.uint8), expected.reshape(-1).view(torch.uint8)))
+        elif isinstance(expected, dict):
+            self.assertEqual(actual.keys(), expected.keys())
+            for key, value in expected.items():
+                with self.subTest(key=key):
+                    self.assert_state_equal(actual[key], value)
+        elif isinstance(expected, (list, tuple)):
+            self.assertEqual(len(actual), len(expected))
+            for item, value in zip(actual, expected):
+                self.assert_state_equal(item, value)
+        else:
+            self.assertEqual(actual, expected)
+
+    def check_resume(self, args, candidate=0, update=1):
+        self.run_cli(*args, "--continue-state")
+        expected = json.loads(self.report.read_text())
+        self.assertFalse(expected.pop("continued"))
+        self.assertEqual(expected.pop("continued_from"), [])
+        weights = torch.load(self.weights, weights_only=True, map_location="cpu")
+        active = self.read_state()["active"]
+        self.assertTrue(active["optimizer"]["state"])
+        self.assertEqual(len(active["losses"]), 3)
+        self.assertTrue(all(entry["kl_samples"] for entry in active["diagnostics"]))
+        self.assertGreater(active["reward_scaler"]["count"], 0)
+        self.state.unlink()
+        self.interrupt(*args, update=update, candidate=candidate)
+        self.assertEqual(self.read_state()["active"]["update"], update)
+        for path in self.root.glob("model.pt*"):
+            path.unlink()
+        self.report.unlink()
+        self.run_cli(*args, "--continue-state")
+        actual = json.loads(self.report.read_text())
+        self.assertTrue(actual.pop("continued"))
+        self.assertEqual(actual.pop("continued_from"), [{"candidate_index": candidate, "update": update}])
+        self.assertEqual(actual, expected)
+        self.assert_state_equal(torch.load(self.weights, weights_only=True, map_location="cpu"), weights)
+        self.assert_state_equal(self.read_state()["active"], active)
+
+    def test_serial_training_resumes_at_the_next_update(self):
+        self.check_resume(["--train"])
+
+    def test_batched_worker_training_resumes_at_the_next_update(self):
+        self.check_resume(["--train", "--rollout-envs", "2", "--rollout-workers", "1"])
+
+    def test_branch_workers_resume_later_candidate_and_selection(self):
+        samples = []
+        attach = ppo.attach_vine_samples
+
+        def count_samples(*args):
+            samples.append(attach(*args))
+            return samples[-1]
+
+        with patch.object(ppo, "attach_vine_samples", count_samples):
+            self.check_resume(["--select", "--candidates", "2", "--eval-every", "1", "--rollout-workers", "2",
+                               "--selection-activations", "EMSR583", "--vine-states", "2", "--vine-actions", "3",
+                               "--action-features", "--action-mode", "frontier", "--fleet-size", "2",
+                               "--water-on-burning", "--drop-cap", "none"], candidate=1)
+        self.assertGreater(sum(samples), 0)
+        final = self.read_state()
+        self.assertIsNotNone(final["active"]["best_weights"])
+        self.assertEqual(len(final["completed_selection"]["reports"]), 1)
+
+    def test_torn_write_keeps_previous_state(self):
+        self.interrupt("--train")
+        original = self.state.read_bytes()
+
+        def run_out_of_disk(_payload, stream):
+            stream.write(original[:len(original) // 2])
+            raise OSError(28, "No space left on device")
+
+        with patch.object(torch, "save", run_out_of_disk), self.assertRaisesRegex(RuntimeError, r"disk space.*--continue-state"):
+            self.run_cli("--train", "--continue-state")
+        self.assertEqual(self.state.read_bytes(), original)
+        self.assertEqual(list(self.root.glob(".state.pt.tmp-*")), [])
+        # A stray temp file from a killed process is ignored.
+        self.state.with_name(".state.pt.tmp-dead").write_bytes(original[:len(original) // 2])
+        self.run_cli("--train", "--continue-state")
+        self.assertEqual(self.read_state()["active"]["update"], 3)
+        self.state.write_bytes(original[:len(original) // 2])
+        with self.assertRaisesRegex(ValueError, "Cannot read complete training state"):
+            self.run_cli("--train", "--continue-state")
+
+    def test_mismatch_lists_options_dataset_order_and_code(self):
+        self.interrupt("--train")
+        original = self.state.read_bytes()
+        development = self.root / "family" / "development"
+        (development / "EMSR578-0.json").rename(development / "a.json")
+        code = training_state.execution_provenance()
+        code["source_files"]["vine.py"] = "changed"
+        with patch.object(training_state, "execution_provenance", return_value=code), self.assertRaises(ValueError) as error:
+            self.run_cli("--train", "--continue-state", "--lr", "0.01", "--updates", "4")
+        for difference in ("options.lr", "options.updates", "dataset.development", "code.vine.py"):
+            self.assertIn(difference, str(error.exception))
+        self.assertEqual(self.state.read_bytes(), original)
+
+    def test_nonfinite_loss_keeps_previous_state(self):
+        self.interrupt("--train")
+        original = self.read_state()["active"]
+        evaluate = ppo.build_policy_model
+
+        def build_bad_model(*args, **kwargs):
+            model = evaluate(*args, **kwargs)
+            evaluate_actions = model.evaluate_actions
+
+            def nonfinite(*inputs):
+                log_probs, entropy, value = evaluate_actions(*inputs)
+                return log_probs, entropy, value * float("nan")
+
+            model.evaluate_actions = nonfinite
+            return model
+
+        with patch.object(ppo, "build_policy_model", build_bad_model), self.assertRaisesRegex(RuntimeError, "Non-finite PPO loss"):
+            self.run_cli("--train", "--continue-state")
+        self.assert_state_equal(self.read_state()["active"], original)
+        self.run_cli("--train", "--continue-state")
+        self.assertEqual(self.read_state()["active"]["update"], 3)
+
+    def test_worker_exit_keeps_previous_state(self):
+        args = ["--train", "--rollout-workers", "2"]
+        self.interrupt(*args)
+        original = self.read_state()["active"]
+        with patch.object(ppo, "_rollout_task", _dead_worker), self.assertRaisesRegex(RuntimeError, "Rollout worker exited"):
+            self.run_cli(*args, "--continue-state")
+        self.assert_state_equal(self.read_state()["active"], original)
+        self.run_cli(*args, "--continue-state")
+        self.assertEqual(self.read_state()["active"]["update"], 3)
+
+    def test_batched_worker_exit_keeps_initial_state(self):
+        with (patch("pandion.geographic_rollouts._worker", _dead_worker),
+              self.assertRaisesRegex(RuntimeError, r"(?i)worker exited.*--continue-state")):
+            self.run_cli("--train", "--rollout-envs", "2", "--rollout-workers", "1")
+        self.assertEqual(self.read_state()["active"]["update"], 0)
+
+    def test_existing_state_is_not_overwritten_without_continue(self):
+        self.state.write_bytes(b"a night of training")
+        with self.assertRaisesRegex(ValueError, "already exists.*--continue-state"):
+            self.run_cli("--train")
+        self.assertEqual(self.state.read_bytes(), b"a night of training")
+
+    def test_out_of_memory_keeps_initial_state(self):
+        with (
+            patch.object(ppo, "rollout_geographic", side_effect=torch.OutOfMemoryError("test allocation")),
+            self.assertRaisesRegex(RuntimeError, r"ran out of memory.*--continue-state"),
+        ):
+            self.run_cli("--train")
+        self.assertEqual(self.read_state()["active"]["update"], 0)
+        self.run_cli("--train", "--continue-state")
+        self.assertEqual(self.read_state()["active"]["update"], 3)
+
+    def test_state_every_saves_final_update_and_tracks_multiple_continuations(self):
+        args = ["--train", "--state-every", "2"]
+        self.interrupt(*args, update=2)
+        self.interrupt(*args, "--continue-state", update=3)
+        self.run_cli(*args, "--continue-state")
+        continuations = [{"candidate_index": 0, "update": 2}, {"candidate_index": 0, "update": 3}]
+        self.assertEqual(json.loads(self.report.read_text())["continued_from"], continuations)
+        self.assertEqual(self.read_state()["continued_from"], continuations)
+
+    def test_rng_round_trip_includes_numpy_gaussian_cache(self):
+        device = torch.device("cpu")
+        np.random.normal()
+        state = training_state.capture_rng(device)
+        expected = (random.random(), np.random.normal(), torch.rand(3))
+        training_state.restore_rng(state, device)
+        self.assert_state_equal((random.random(), np.random.normal(), torch.rand(3)), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

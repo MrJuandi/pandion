@@ -59,19 +59,21 @@ def action_names(distances_cells: Any = (0,)) -> tuple[str, ...]:
 _FOUR = ((-1, 0), (1, 0), (0, -1), (0, 1))
 
 
-def fire_slots(observation: dict, max_slots: int = MAX_SLOTS) -> list[list[tuple[int, int]]]:
+def fire_slots(observation: dict, max_slots: int = MAX_SLOTS,
+               candidates: list[list[int]] | None = None) -> list[list[tuple[int, int]]]:
     """Fire-front clusters, largest first, at most ``max_slots`` (D-67).
 
     Cells reached by fire (burning or burned) are grouped 8-connectedly; each
     group's slot is its front: the member cells 4-adjacent to an attackable
     candidate cell, or attackable themselves when water may land on burning
     cells (D-105). Groups without an attackable border are dropped. Slots are
-    ordered by front length, ties by centroid row then column.
+    ordered by front length, ties by centroid row then column. ``candidates`` are the
+    observation's ``candidate_cells`` when the caller already has them.
     """
     cells = observation["fire"]["cells"]
     reached = {(r, c) for r, line in enumerate(cells) for c, cell in enumerate(line)
                if isinstance(cell, dict) and cell.get("fire_detected") is True}
-    attackable = {tuple(cand) for cand in candidate_cells(observation)}
+    attackable = {tuple(cand) for cand in (candidate_cells(observation) if candidates is None else candidates)}
     seen: set[tuple[int, int]] = set()
     fronts = []
     for start in sorted(reached):
@@ -131,7 +133,8 @@ class ParametricActionMapper:
         """Target cell of every currently valid drop action, keyed by action index."""
         return {i: (r, c) for i, (r, c, *_) in self.target_details(observation).items()}
 
-    def target_details(self, observation: dict) -> dict[int, tuple[int, int, int, int, int]]:
+    def target_details(self, observation: dict,
+                       candidates: list[list[int]] | None = None) -> dict[int, tuple[int, int, int, int, int]]:
         """For every currently valid drop action: (row, col, outward_row, outward_col, distance_cells).
 
         (row, col) is the target cell; outward is the unit step from the fire to the front cell
@@ -145,8 +148,8 @@ class ParametricActionMapper:
         to an unburned neighbour it protects, and with burning-only targets there are
         no positive distances.
         """
-        clusters = fire_slots(observation)
-        candidates = candidate_cells(observation)
+        candidates = candidate_cells(observation) if candidates is None else candidates
+        clusters = fire_slots(observation, candidates=candidates)
         cells = observation["fire"]["cells"]
         fuel = observation["fuel_model"]
         rows, cols = len(cells), len(cells[0]) if cells else 0
@@ -251,7 +254,8 @@ MAX_FRONTIER = 160
 MAX_BURNING_FRONTIER = 320
 
 
-def frontier_cells(observation: dict, ceiling: int | None = None) -> list[tuple[int, int, int, int]]:
+def frontier_cells(observation: dict, ceiling: int | None = None,
+                   candidates: list[list[int]] | None = None) -> list[tuple[int, int, int, int]]:
     """Candidate cells in row-major order with the outward step from the fire:
     (row, col, outward_row, outward_col). The outward step is from the 4-neighbour reached cell the
     observed wind pushes hardest towards the target (diagonal neighbours when none is 4-adjacent).
@@ -264,7 +268,8 @@ def frontier_cells(observation: dict, ceiling: int | None = None) -> list[tuple[
         ceiling = MAX_BURNING_FRONTIER if burning_enabled else MAX_FRONTIER
     east, north = observation.get("midflame_wind_to_m_s", [0.0, 0.0])
     out = []
-    for r, c in sorted(tuple(cand) for cand in candidate_cells(observation))[:ceiling]:
+    candidates = candidate_cells(observation) if candidates is None else candidates
+    for r, c in sorted(tuple(cand) for cand in candidates)[:ceiling]:
         if burning_enabled and _observed_burning(cells[r][c]):
             steps = [(dr, dc) for dr, dc in _FOUR
                      if _observed_unburned_fuel(cells, observation["fuel_model"], r + dr, c + dc)]
@@ -292,9 +297,9 @@ class FrontierActionMapper(ParametricActionMapper):
         self.num_actions = 2 + ceiling
         self.action_names = ("HOLD", "RETURN_TO_REFILL") + tuple(f"DROP_C{j}" for j in range(ceiling))
 
-    def target_details(self, observation: dict) -> dict:
+    def target_details(self, observation: dict, candidates: list[list[int]] | None = None) -> dict:
         return {2 + j: (r, c, orow, ocol, 0)
-                for j, (r, c, orow, ocol) in enumerate(frontier_cells(observation, self.ceiling))}
+                for j, (r, c, orow, ocol) in enumerate(frontier_cells(observation, self.ceiling, candidates))}
 
     def target_cell(self, action_index: int, observation: dict) -> tuple[int, int]:
         targets = self.targets(observation)

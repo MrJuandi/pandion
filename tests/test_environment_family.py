@@ -99,7 +99,7 @@ class TestEnvironmentFamily(unittest.TestCase):
             dem_dir.mkdir()
             manifest = {"schema_version": "nightjar-geographic-family-0.1", "source_kind": "copernicus_cems",
                         "counts": {"development": 2, "validation": 1, "reserved": 2, "total": 5},
-                        "cems_identity": "preserved", "scenarios": {}}
+                        "cems_identity": "preserved", "scenarios": splits}
             (input_dir / "manifest.json").write_text(json.dumps(manifest))
             for filename in ("emsr578.asc", "emsr590.asc", "emsr592.asc", "emsr600.asc"):
                 _write_ascii(dem_dir / filename, [[10, 11, 12], [0, 8, 9]])
@@ -140,7 +140,7 @@ class TestEnvironmentFamily(unittest.TestCase):
             (input_dir / "manifest.json").write_text(json.dumps({
                 "schema_version": "nightjar-geographic-family-0.1", "source_kind": "copernicus_cems",
                 "counts": {"development": 1, "validation": 1, "reserved": 2, "total": 4},
-                "scenarios": {},
+                "scenarios": splits,
             }))
             rows = [[1, 2, 3], [4, 5, 6]]
             sources = {}

@@ -18,7 +18,7 @@ from typing import Any
 
 from pyretechnics import fuel_models, surface_fire
 
-from .environment import MOISTURE_KEYS, delivered_weather, edge_arrival, validate_forcing
+from .environment import MOISTURE_KEYS, delivered_weather, edge_arrival, validate_forcing, without_end
 from .fire_standard import spread_distance_mode
 from .observation import build_reports, observe
 from .policies import MAX_STACKED_DROPS, candidate_cells, choose_order
@@ -92,7 +92,8 @@ def run_geographic_integrated(
     Parameters:
     - scenario: dict matching 'nightjar-geographic-scenario-0.1/0.2' or 'nightjar-cems-scenario-0.1'.
     - policy: one of POLICIES ('no_intervention', 'random_valid', 'heuristic',
-      'containment_heuristic', 'hold_aware_heuristic' or 'blind_hold_aware_heuristic').
+      'containment_heuristic', 'hold_aware_heuristic', 'blind_hold_aware_heuristic',
+      'finish_dimmest_heuristic' or 'finish_urgent_heuristic').
     - policy_seed: optional integer seed for randomized policies.
     - observation_mode: 'realtime' (default; full grid and current weather at
       every decision, no delivery delay) or 'scheduled' (legacy delayed
@@ -202,6 +203,13 @@ def geographic_episode(
         raise ValueError("elevation must match geographic grid dimensions")
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not isfinite(v) for row in elevation for v in row):
         raise ValueError("geographic elevation must contain finite metres; gaps are not substituted")
+
+    def copy_grid(grid: Any) -> Any:
+        return [row[:] for row in grid] if all(isinstance(row, list) for row in grid) else deepcopy(grid)
+
+    fuel_names = [[str(val) for val in row] for row in fuel_grid]
+    observed_elevation = elevation_input if elevation_input is not None else scenario.get(
+        "elevation_m", [[0.0] * cols for _ in range(rows)])
 
     gradients = []
     for r in range(rows):
@@ -797,16 +805,16 @@ def geographic_episode(
                 "target_m": None,
                 "refill_remaining_s": 0.0,
             },
-            "fuel_model": [[str(val) for val in row] for row in fuel_grid],
+            "fuel_model": copy_grid(fuel_names),
             "water_sources": [[refill_x, refill_y]],
             "water_source_m": [refill_x, refill_y],
             "midflame_wind_to_m_s": list(reported_wind),
-            "environment_weather": weather_report,
+            "environment_weather": without_end(weather_report, cur_sim_time),
             "weather_status": weather_status,
             "fuel_moisture": fuel_moisture,
             "observation_mode": observation_mode,
             "cell_size_m": cell_size,
-            "elevation_m": deepcopy(elevation_input) if elevation_input is not None else deepcopy(scenario.get("elevation_m", [[0.0] * cols for _ in range(rows)])),
+            "elevation_m": copy_grid(observed_elevation),
             "known_treated_cells": known_treated_cells,
             "max_stacked_drops": max_stacked_drops,
         }

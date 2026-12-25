@@ -55,6 +55,8 @@ Also reported, without changing the verdict: each fire, the cases that grow 10 t
 
 Added on 2026-12-24, after an audit and before any result was seen: the same table against direct attack that finishes a started cell first, up to three drops ([D-128](EVALUATION.md#audit-of-the-simulator-and-the-training-d-128-2026-12-24)). It has no weights, so what it gains on a fire cannot be memory. It does not change the verdict.
 
+Added on 2026-12-25, with two folds trained and no fold flown: the same table against `finish_urgent_heuristic`, the best written rule found ([D-131](EVALUATION.md#the-networks-against-the-best-written-rule-d-131-2026-12-25)). The published networks do not beat it on their own training fires, so the advantage that this experiment divides into memory and skill is over direct attack only.
+
 ## Chance of a clear answer
 
 Simulated with the three published networks on these ten fires, 1,500 draws per row. Memorising was modelled as losing the same share of the advantage in every case, which is a simplification.

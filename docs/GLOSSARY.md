@@ -29,6 +29,7 @@ Words the documents use without explaining them. Field names are in [SCENARIO_FO
 - **Downwind heuristic** (`heuristic`): drops where the wind pushes the fire most, then on the nearest cell.
 - **Fair rule** (`blind_hold_aware_heuristic`): gets the same observation as the network, without its learned maps. It takes cells without water first, and among them the one next to the weakest flames.
 - **Direct-attack rule:** the fair rule allowed to drop only on burning cells. The tables call it "burning cells only".
+- **Finishing rule** (`finish_urgent_heuristic`): drops only on burning cells, first on the one that has taken most drops and is still alight, and among equals on the one that is weak and has burned longest. The best written rule found so far (D-131).
 - **Hold-aware rule** (`hold_aware_heuristic`): the downwind heuristic that also knows the hold limits. It is a reference with privileged information, not a fair rival.
 
 ## Training
