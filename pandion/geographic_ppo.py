@@ -1329,9 +1329,9 @@ def main() -> None:
         candidates = [candidate_checkpoint(args.checkpoint, args.seed + i, args.candidates) for i in range(args.candidates)] if args.select else []
         weights = [Path(f"{path}{suffix}") for path in (args.checkpoint, *candidates) for suffix in ("", ".partial", ".best", ".artifact.json")]
     try:
-        if not args.eval:  # training writes the weights: they cannot land on what it reads
+        if not args.eval:  # training writes the weights; only those it resumes from may be replaced
             for path in weights:
-                protect_inputs(path, *inputs)
+                protect_inputs(path, *(source for source in inputs if source is not args.resume))
         protect_inputs(args.state, args.output, *inputs, *weights)
         if args.output is not None:
             from .imagery_acquire import imagery_inputs

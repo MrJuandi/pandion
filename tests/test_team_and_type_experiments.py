@@ -151,12 +151,13 @@ class Crews(unittest.TestCase):
 
     def test_finished_flights_are_not_overwritten(self):
         with TemporaryDirectory() as folder:
-            output = Path(folder, "rows.json")
+            output, wanted = Path(folder, "rows.json"), Path(folder, "wanted.json")
             output.write_text("[1]")
+            wanted.write_text("[]")
             for name, options in (("experiments.ceiling.search", ["--family", folder, "--activations", "EMSR578"]),
                                   ("experiments.joint-decision.fly", ["--runs", folder, "--activations", "EMSR578"]),
-                                  ("experiments.what-networks-do.describe", ["--runs", folder, "--scenarios", str(output)]),
-                                  ("experiments.what-networks-do.waits", ["--runs", folder, "--scenarios", str(output)])):
+                                  ("experiments.what-networks-do.describe", ["--runs", folder, "--scenarios", str(wanted)]),
+                                  ("experiments.what-networks-do.waits", ["--runs", folder, "--scenarios", str(wanted)])):
                 error = io.StringIO()
                 with self.subTest(name), patch("sys.argv", [name, "--output", str(output), *options]), redirect_stderr(error):
                     with self.assertRaises(SystemExit):

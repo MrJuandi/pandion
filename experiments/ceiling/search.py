@@ -113,8 +113,9 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    from pandion.policy_artifact import atomic_write
+    from pandion.policy_artifact import atomic_write, protect_cli_inputs
 
+    protect_cli_inputs(parser, args.output, args.growing)
     if args.output.exists():
         parser.error(f"{args.output} already exists")
     if any(name.startswith(RESERVED) for name in args.activations):

@@ -50,6 +50,9 @@ python -m pandion.geographic_ppo --eval --scenarios-dir runs/family \
   --split development --output runs/evaluation-new.json
 ```
 
+With `--training-report` the settings come from the report. An option for the
+water, the fleet or the team that contradicts it stops the evaluation.
+
 The workspace executes development episodes only. Validation and reserved
 entries remain static maps. Baselines use the same fleet override as the model;
 replay identity retains the actual executed scenario's hash. Each aircraft has

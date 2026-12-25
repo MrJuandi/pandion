@@ -233,13 +233,13 @@ class TestTrainingState(unittest.TestCase):
         self.assertEqual(self.read_state()["continued_from"], continuations)
 
     def test_the_weights_cannot_replace_what_the_training_reads(self):
-        self.weights.write_bytes(b"trained before")
+        self.weights.write_text("{}")
         errors = io.StringIO()
         with redirect_stderr(errors), self.assertRaises(SystemExit) as stop:
-            self.run_cli("--train", "--resume", str(self.weights))
+            self.run_cli("--train", "--scenario-weights", str(self.weights))
         self.assertEqual(stop.exception.code, 2)
         self.assertIn("would overwrite", errors.getvalue())
-        self.assertEqual(self.weights.read_bytes(), b"trained before")
+        self.assertEqual(self.weights.read_text(), "{}")
 
     def test_the_smoke_run_uses_the_learning_rate_it_reports(self):
         weights = []
