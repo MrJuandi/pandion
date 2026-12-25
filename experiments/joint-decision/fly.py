@@ -16,7 +16,7 @@ import torch
 from pandion.augmentation import NUM_TRANSFORMS, augment_scenario, transform_cell, turn_observation
 from pandion.geographic_ppo import build_policy_model, load_geographic_split, make_input_tensorizer, with_fleet, with_water_model
 from pandion.geographic_training_env import GeographicTrainingEnv
-from pandion.policy_artifact import inference_config
+from pandion.policy_artifact import atomic_write, inference_config
 
 ALL = tuple(range(NUM_TRANSFORMS))
 TEAMS = {  # name: (networks, orientations)
@@ -97,6 +97,8 @@ def main() -> None:
     args = parser.parse_args()
     if any(name.startswith(("EMSR592", "EMSR600")) for name in args.activations):
         parser.error("the reserved fires are not flown")
+    if args.output.exists():
+        parser.error(f"{args.output} already exists")
     source = args.runs / "geographic-free-water-20261126"
     report = json.loads((source / "v1.json").read_text(encoding="utf-8"))
     report.update({key: str(source / Path(report[key]).name) for key in ("learned_speed", "learned_hold", "learned_burn")})
@@ -111,7 +113,7 @@ def main() -> None:
     with get_context("spawn").Pool(args.workers) as pool:
         for row in pool.imap_unordered(task, items):
             rows.append(row)
-            args.output.write_text(json.dumps(sorted(rows, key=lambda r: r["scenario_id"]), indent=1), encoding="utf-8")
+            atomic_write(args.output, json.dumps(sorted(rows, key=lambda r: r["scenario_id"]), indent=1))
             print(len(rows), "/", len(items), row["scenario_id"], *(f"{name} {row[name]['ha']}" for name in args.teams), flush=True)
 
 

@@ -1,8 +1,11 @@
 """The scripts behind docs/FIRE_TYPES.md and the flights with a different network in each aircraft."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from importlib import import_module
 from importlib.util import find_spec
 import io
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -104,6 +107,62 @@ class Crews(unittest.TestCase):
         self.assertEqual(alone, 0)
         self.assertGreater(mixed, 0)
         self.assertGreater(both, mixed)
+
+    def test_a_blind_crew_gets_the_inputs_of_a_flight_without_others(self):
+        """The cells that the other aircraft has taken tell where it is going, so they cannot be missing from the inputs."""
+        from pandion.team_model import alone, claimed_cells
+        inputs, make = [], self.crossplay.make_input_tensorizer
+        sees = make(self.scenario, focus_slots=True, frontier=True, action_features=True, **self.shared)
+
+        def recording(*args, **options):
+            tensorizer = make(*args, **options)
+            to_torch = tensorizer.to_torch
+            tensorizer.to_torch = lambda observation: inputs.append((observation, to_torch(observation))) or inputs[-1][1]
+            return tensorizer
+        with patch.object(self.crossplay, "make_input_tensorizer", recording):
+            self.fly(("v1", "v1"), True)
+        self.assertGreater(sum(bool(claimed_cells(observation)) for observation, _ in inputs), 3)
+        for observation, given in inputs:
+            for mine, reference in zip(given, sees.to_torch(alone(observation)), strict=True):
+                self.assertTrue(mine.equal(reference))
+
+    def test_a_stopped_flight_goes_on_and_new_crews_are_added(self):
+        class Here:  # a pool in this process
+            def __init__(self, *_): pass
+            def __enter__(self): return self
+            def __exit__(self, *_): pass
+            imap_unordered = staticmethod(map)
+        flown = []
+
+        def task(item):
+            flown.append((item[0]["scenario_id"], tuple(item[-1])))
+            return {"scenario_id": item[0]["scenario_id"], "activation_id": "A", **{crew: {"ha": 1.0} for crew in item[-1]}}
+        with TemporaryDirectory() as folder:
+            wanted, output = Path(folder, "wanted.json"), Path(folder, "rows.json")
+            wanted.write_text(json.dumps(["b", "a"]))
+            for crews in (["v1+v1"], ["v1+v1"], ["v1+v1", "v1 blind"]):
+                with (patch.object(self.crossplay, "get_context", lambda _: type("", (), {"Pool": Here})), patch.object(self.crossplay, "task", task),
+                      patch.object(self.crossplay, "recorded", lambda runs, ids: ([{"scenario_id": i} for i in ids], {}, {}, Path())),
+                      patch("sys.argv", ["crossplay", "--scenarios", str(wanted), "--output", str(output), "--crews", *crews]), redirect_stdout(io.StringIO())):
+                    self.crossplay.main()
+            rows = json.loads(output.read_text())
+        self.assertEqual(flown, [("b", ("v1+v1",)), ("a", ("v1+v1",)), ("b", ("v1 blind",)), ("a", ("v1 blind",))])
+        self.assertEqual([(row["scenario_id"], "v1+v1" in row, "v1 blind" in row) for row in rows], [("a", True, True), ("b", True, True)])
+
+    def test_finished_flights_are_not_overwritten(self):
+        with TemporaryDirectory() as folder:
+            output = Path(folder, "rows.json")
+            output.write_text("[1]")
+            for name, options in (("experiments.ceiling.search", ["--family", folder, "--activations", "EMSR578"]),
+                                  ("experiments.joint-decision.fly", ["--runs", folder, "--activations", "EMSR578"]),
+                                  ("experiments.what-networks-do.describe", ["--runs", folder, "--scenarios", str(output)]),
+                                  ("experiments.what-networks-do.waits", ["--runs", folder, "--scenarios", str(output)])):
+                error = io.StringIO()
+                with self.subTest(name), patch("sys.argv", [name, "--output", str(output), *options]), redirect_stderr(error):
+                    with self.assertRaises(SystemExit):
+                        import_module(name).main()
+                    self.assertIn("already exists", error.getvalue())
+            self.assertEqual(output.read_text(), "[1]")
 
     def test_a_blind_crew_does_not_see_the_other_aircraft(self):
         from pandion.policy_inputs import GeographicInputTensorizer

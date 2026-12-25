@@ -113,9 +113,10 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    from pandion.policy_artifact import protect_cli_inputs
+    from pandion.policy_artifact import atomic_write
 
-    protect_cli_inputs(parser, args.output, args.growing)
+    if args.output.exists():
+        parser.error(f"{args.output} already exists")
     if any(name.startswith(RESERVED) for name in args.activations):
         parser.error("the reserved fires are not flown")
     wanted = set(json.loads(args.growing.read_text())) if args.growing else None
@@ -126,7 +127,7 @@ def main() -> None:
     with get_context("spawn").Pool(args.workers) as pool:
         for row in pool.imap_unordered(search, [(s, args.tries, args.seed) for s in scenarios]):
             rows.append(row)
-            args.output.write_text(json.dumps(sorted(rows, key=lambda r: r["scenario_id"]), indent=1), encoding="utf-8")
+            atomic_write(args.output, json.dumps(sorted(rows, key=lambda r: r["scenario_id"]), indent=1))
             print(len(rows), "/", len(scenarios), row["scenario_id"], f"direct {row['direct']} urgent {row['urgent']} best {row['best']} "
                   f"in {row['seconds']} s", flush=True)
 

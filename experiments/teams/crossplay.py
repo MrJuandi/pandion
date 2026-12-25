@@ -12,8 +12,8 @@ from pathlib import Path
 import torch
 
 from pandion.geographic_ppo import build_policy_model, load_geographic_split, make_input_tensorizer, with_fleet, with_water_model
-from pandion.geographic_training_env import GeographicTrainingEnv
-from pandion.policy_artifact import inference_config, protect_cli_inputs
+from pandion.policy_artifact import atomic_write, inference_config, protect_cli_inputs
+from pandion.team_model import team_env
 
 NAMES = ("v1", "v2", "v3")
 CREWS = {**{f"{a}+{b}": (a, b, False) for a in NAMES for b in NAMES}, **{f"{a} blind": (a, a, True) for a in NAMES}}
@@ -21,12 +21,11 @@ _MODELS: dict = {}
 
 
 def fly(scenario: dict, crew: tuple, blind: bool, shared: dict) -> dict:
-    env = GeographicTrainingEnv(scenario, drop_bonus_per_cell=0.0, action_mode="frontier")
+    env = team_env(blind)(scenario, drop_bonus_per_cell=0.0, action_mode="frontier")
     observation, done, turns = env.reset(seed=scenario.get("seed")), False, [0, 0]
     mapper, memory = env.action_mapper(), {}
-    tensorizer = make_input_tensorizer(scenario, focus_slots=True, frontier=True, action_features=True, **shared)
-    if blind:  # the inputs of a flight without others; the simulator still keeps the aircraft off the same cell
-        tensorizer._others = lambda observation: []
+    tensorizer = make_input_tensorizer(scenario, focus_slots=True, frontier=True, action_features=True, **shared,
+                                       **({"blind_team": True} if blind else {}))
     while not done:
         valid = mapper.compute_mask(observation)
         if sum(valid) == 1:  # as in training: no decision, no query
@@ -93,14 +92,16 @@ def main() -> None:
     args = parser.parse_args()
     protect_cli_inputs(parser, args.output, args.scenarios)
     wanted = json.loads(args.scenarios.read_text(encoding="utf-8"))
-    rows = json.loads(args.output.read_text(encoding="utf-8")) if args.output.exists() else []  # continue after a stop
-    flown, *options = recorded(args.runs, [i for i in wanted if i not in {row["scenario_id"] for row in rows}])
-    items = [(scenario, *options, args.crews) for scenario in flown]
+    rows = {row["scenario_id"]: row for row in json.loads(args.output.read_text(encoding="utf-8"))} if args.output.exists() else {}
+    missing = {i: [crew for crew in args.crews if crew not in rows.get(i, {})] for i in wanted}  # continue after a stop
+    flown, *options = recorded(args.runs, [i for i in wanted if missing[i]])
+    items = [(scenario, *options, missing[scenario["scenario_id"]]) for scenario in flown]
     with get_context("spawn").Pool(args.workers) as pool:
-        for row in pool.imap_unordered(task, items):
-            rows.append(row)
-            args.output.write_text(json.dumps(sorted(rows, key=lambda r: r["scenario_id"]), indent=1), encoding="utf-8")
-            print(len(rows), "/", len(wanted), row["scenario_id"], *(f"{name} {row[name]['ha']}" for name in args.crews), flush=True)
+        for count, row in enumerate(pool.imap_unordered(task, items), 1):
+            name = row["scenario_id"]
+            rows[name] = {**rows.get(name, {}), **row}
+            atomic_write(args.output, json.dumps([rows[key] for key in sorted(rows)], indent=1))
+            print(count, "/", len(items), name, *(f"{crew} {row[crew]['ha']}" for crew in missing[name]), flush=True)
 
 
 if __name__ == "__main__":

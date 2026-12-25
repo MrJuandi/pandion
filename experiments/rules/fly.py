@@ -10,6 +10,8 @@ from multiprocessing import get_context
 from pathlib import Path
 import pickle
 
+from pandion.policy_artifact import atomic_write
+
 from .common import REFERENCES, STAGES, activation, load_stage
 
 
@@ -68,7 +70,7 @@ def main() -> None:
     folder.mkdir(parents=True, exist_ok=True)
     cache = folder / "scenarios.pkl"  # written by this script: loading and checking the family takes longer than flying one rule
     if not cache.exists():
-        cache.write_bytes(pickle.dumps(load_stage(args.stage, args.runs)))
+        atomic_write(cache, pickle.dumps(load_stage(args.stage, args.runs)))
     count = len(pickle.loads(cache.read_bytes()))
     with get_context("spawn").Pool(args.workers, _open, (cache,)) as pool:
         for name in args.rules:
@@ -78,7 +80,7 @@ def main() -> None:
             if path.exists():
                 raise SystemExit(f"{path.name} already flown on {args.stage}")
             rows = pool.map(fly, [(i, policy, candidates) for i in range(count)], chunksize=4)
-            path.write_text(json.dumps(rows))
+            atomic_write(path, json.dumps(rows))
             print(args.stage, name, len(rows), round(sum(r["ha"] for r in rows) / len(rows), 3), flush=True)
 
 
