@@ -1,6 +1,6 @@
 # New fires: which ones could Pandion use?
 
-Criteria written on 2026-12-24, before looking at any candidate. **Status: three passes done. With the sea as water, 68 areas are candidates and 14 of them are likely difficult ([result](#the-sea-counts-as-water-2026-12-25)). None has been simulated yet, and the [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel.**
+Criteria written on 2026-12-24, before looking at any candidate. **Status: 12 new difficult areas are ready: [10 for the final test and 2 for training](#simulation-without-aircraft-and-draw-2026-12-25). No rule or network has flown over them. The [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel.**
 
 ## Why
 
@@ -123,6 +123,43 @@ The owner decided it after seeing the second pass and before any flight or simul
 - **Checked:** the 51 sea points were compared with every CORINE class around them. All lie on class 523 with at least 645 m to any land polygon. The first run of this pass failed that check in 4 of 52 points, which fell on land; the cause was corrected and the pass repeated.
 
 Records: `runs/new-fires-20261224/second-pass` and `third-pass`.
+
+## Simulation without aircraft and draw (2026-12-25)
+
+The 14 likely difficult areas, with 16 cases each: eight draws of wind and moisture by two of foci, with the recipe of the current family. Hectares that each fire grows in one hour:
+
+| Area | Place | Country | Cases over 10 ha, of 16 | Median | Largest | Use |
+|---|---|---|---:|---:|---:|---|
+| EMSR889 AOI01 | Trevillach | France | 15 | 100 | 471 | **Test** |
+| EMSR679 AOI01 | Agios Georgios Feron | Greece | 14 | 54 | 305 | **Test** |
+| EMSR743 AOI01 | Petries | Greece | 14 | 111 | 354 | **Test** |
+| EMSR812 AOI01 | Pauls | Spain | 14 | 54 | 262 | Training |
+| EMSR832 AOI01 | Zakynthos Island | Greece | 12 | 34 | 330 | **Test** |
+| EMSR688 AOI01 | Pissonas | Greece | 11 | 18 | 166 | **Test** |
+| EMSR817 AOI01 | Navaluenga | Spain | 11 | 34 | 147 | **Test** |
+| EMSR730 AOI01 | Latas | Greece | 10 | 20 | 282 | **Test** |
+| EMSR908 AOI01 | Fermoselle | Spain and Portugal | 10 | 72 | 314 | **Test** |
+| EMSR678 AOI01 | Karistos | Greece | 9 | 22 | 353 | Training |
+| EMSR823 AOI01 | Strati | Greece | 9 | 20 | 370 | **Test** |
+| EMSR673 AOI01 | Panakto | Greece | 8 | 12 | 172 | **Test** |
+| EMSR689 AOI02 | Gratini | Greece | 7 | 9 | 78 | Not difficult |
+| EMSR735 AOI01 | Kos | Greece | 6 | 7 | 326 | Not difficult |
+
+- **12 areas are difficult** by rule 2 (at least 8 of 16 cases). The draw of rule 3 gives **10 to the test and 2 to training**. 114 of the 160 test cases grow more than 10 ha.
+- **Do not fly anything over the test areas** until the recipe and the weights are fixed (rule 5).
+- **Two areas add little to training.** More variety has to come from easier areas of the inventory or from [other sources](#if-the-catalogue-is-not-enough-2026-12-25).
+- EMSR673 passes with exactly 8 cases and EMSR689 AOI02 stays out with 7: with 16 cases, areas near the limit could change side with other draws. The rule is applied as written.
+- With the spread distance along the slope (D-129), which the next family will use, the same 12 areas are difficult.
+- The final test will need cases of the corrected family, with satellite images. These 224 are for choosing areas.
+- **Heights:** IGN for EMSR812 and EMSR817; Copernicus GLO-30 for the rest, also EMSR908, on the border with Portugal. GLO-30 is a surface model and includes trees and buildings, so slopes in woodland are less certain.
+
+**Checked:** the recipe gives the same foci, wind and maps as 24 recorded cases of the current family when it is given their old seeds. One case of each area was flown again on another computer, with the same area burned in the 14. Records: `runs/new-fires-20261224/cases-20261225`.
+
+```sh
+PYTHONPATH=. python experiments/new-fires/scenarios.py terrain --inventory runs/new-fires --out runs/new-fires-cases   # network and rasterio
+PYTHONPATH=. python experiments/new-fires/scenarios.py fly --inventory runs/new-fires --out runs/new-fires-cases
+PYTHONPATH=. python experiments/new-fires/scenarios.py report --out runs/new-fires-cases
+```
 
 ## Command
 

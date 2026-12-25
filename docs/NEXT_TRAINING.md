@@ -42,7 +42,7 @@ An earlier attempt to go on from finished weights, with older inputs, gained not
 - **Where:** first on the selection fires, then once on fires that no training and no rule has used. EMSR837 and EMSR590 have been flown many times and can no longer confirm anything.
 - **How much:** at least 1 ha less on the cases that grow over 10 ha, with the t interval over mapped areas below 0.
 - **With how many areas:** taking the spread between today's areas and 16 cases in each, the mean of three networks needs about 6 new areas to show a difference of 3 ha
-  four times out of five, 10 for 2 ha and 31 for 1 ha. A single network needs 7 or 8, 12 to 14 and 42 to 50. The [inventory](NEW_FIRES.md#the-sea-counts-as-water-2026-12-25) has 14 likely difficult areas, not simulated yet.
+  four times out of five, 10 for 2 ha and 31 for 1 ha. A single network needs 7 or 8, 12 to 14 and 42 to 50. There are [10 new difficult areas for the final test](NEW_FIRES.md#simulation-without-aircraft-and-draw-2026-12-25), and 2 for training.
 
 ## Proposed order
 
@@ -53,7 +53,7 @@ One change at a time, with its criterion written before training.
 | 1 | **Twice as long** ([detail](#step-1-in-detail)): the same recipe for 500 updates, against the same one for 250, seed 42 | About 4 hours the two, estimated from the measured update | The two conditions of the detail. Then seeds 43 and 44, about 6.5 hours more. **Seed 42 meets both**; seeds 43 and 44 wait for the owner |
 | 2 | **One network or two:** the four trainings left of [experiments/teams](../experiments/teams/README.md), with the length that step 1 chooses; its networks are the arm `one` | About 4.5 hours with 250 updates or 8.6 with 500, estimated from step 1; not started | Its own criterion |
 | 3 | **The corrected family** (D-129): slopes, enough starting cells in every area. New scenarios, maps fitted again, rules flown again | About a day, and it ends the comparison with D-107 | Done once, with the recipe that comes out of 1 and 2 |
-| 4 | **New difficult fires** for the final test, with the [criterion already written](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) | Days: fuel, terrain, images, water | Needed for any claim, whatever the recipe |
+| 4 | **New difficult fires** for the final test, with the [criterion already written](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) | Areas, fuel, water and heights are [ready](NEW_FIRES.md#simulation-without-aircraft-and-draw-2026-12-25). Missing: satellite images and the cases of the corrected family | Needed for any claim, whatever the recipe |
 
 ### Step 1 in detail
 
