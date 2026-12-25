@@ -10,7 +10,7 @@ This is only an inventory. No aircraft, network or rule flies over a candidate, 
 
 ## Criteria
 
-Source: wildfires in the public Copernicus Rapid Mapping catalogue (2023 on, EMSR656 and later) in Europe, between 10° W and 30° E, where CORINE 2018 gives the fuel. Each mapped area is judged with the scenario builder and the 4 km window that the current fires use. It is a candidate if:
+Source: wildfires in the public Copernicus Rapid Mapping catalogue (2023 on, EMSR656 and later) in a European country, as the catalogue labels it, and between 10° W and 30° E, where CORINE 2018 gives the fuel. Each mapped area is judged with the scenario builder and the 4 km window that the current fires use. It is a candidate if:
 
 1. It has a finished burnt-area product: the first delineation or, without one, the grading.
 2. The burnt area is at least 300 ha.
@@ -24,17 +24,17 @@ Source: wildfires in the public Copernicus Rapid Mapping catalogue (2023 on, EMS
 
 ## First pass (2026-12-24)
 
-Of 131 wildfires in the catalogue, 15 are outside the search box and 16 were used or reviewed before. The other 100 have 134 mapped areas:
+Of 131 wildfires in the catalogue, 16 are outside the search and 16 were used or reviewed before. The other 99 have 133 mapped areas. The recorded pass had one more fire, EMSR903 in Tunisia (AOI01), because it searched a box and not countries; these counts leave it out:
 
 | Result | Areas |
 |---|---|
-| Pass every criterion that does not need the fuel | 84, in 73 fires |
+| Pass every criterion that does not need the fuel | 83, in 72 fires |
 | Burnt area under 300 ha | 42 |
 | Under 100 burnt cells in the window | 4 |
 | No finished burnt-area product | 3 |
 | Within 10 km of a fire already used | 1 |
 
-Of the 84, 43 are in Greece, 9 in Spain and 8 in Portugal; 15 have only a grading product. They are not candidates yet: burnable ground, room for two ignitions, water, distance between them and dry shrub need CORINE. Its public service (EEA) answers 403 to every request since at least 20:25, so the command tries again every half hour.
+Of the 83, 43 are in Greece, 8 in Spain, 8 in Portugal and 1 in both Spain and Portugal; 15 have only a grading product. They are not candidates yet: burnable ground, room for two ignitions, water, distance between them and dry shrub need CORINE. Its public service (EEA) answered 403 to every request of that pass since at least 20:25. An area whose fuel could not be asked for stays pending, and the command tries again every half hour.
 
 Not checked by this inventory: terrain, satellite images, weather and the real growth without aircraft.
 
