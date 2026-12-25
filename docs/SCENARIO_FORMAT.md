@@ -194,7 +194,7 @@ In `realtime` mode, the one used for every result in the README. "Seen" means th
 | Whether water already holds a front | **Hidden** from networks and the fair rule | `fire_state` gives it away, because a held cell turns `burned`. Read `visible_state` instead (D-95). A burning cell put out by direct drops does look out afterwards, to everybody (D-116) |
 | How strong a front water can stop | **Hidden** | It is not in the observation. The hold-aware rule has it by design and is reported as a privileged reference (D-95) |
 | Speed and direction of spread | **Hidden** | Not in the observation. The hold-aware rule computes intensity from it. The main networks receive maps learned from watching simulated fires (D-107) |
-| Weather to come, and when the current one ends | **Hidden** | The simulator holds the full series. Until D-136 `environment_weather.end_s` gave away the moment of the next change; no rule or network read it |
+| Weather to come, and when the current one ends | **Hidden** | The simulator holds the full series. Until D-136 `environment_weather.end_s` gave away the moment of the next change; no rule or network read it. With `station_intervals` the start of the interval is still given and a station reports every half hour, so the moment of the next report can be worked out, as in reality; what it will say cannot |
 | Cells that will burn | **Hidden** | `arrival_time_s` is null until the fire arrives |
 | That an aircraft will be lost | **Hidden** | `fleet_available_until_s` never reaches the observation (D-132) |
 | That a drop has failed | **Hidden** | It is missing from `known_treated_cells` and `known_burning_drops`, but nothing says why |

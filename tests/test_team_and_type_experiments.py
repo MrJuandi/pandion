@@ -1,0 +1,121 @@
+"""The scripts behind docs/FIRE_TYPES.md and the flights with a different network in each aircraft."""
+from contextlib import redirect_stdout
+from importlib import import_module
+from importlib.util import find_spec
+import io
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+types = import_module("experiments.fire-types.analyse")
+
+
+def row(**values):
+    return {"none": 100.0, "start": 0.0, "fair": 50.0, **values}
+
+
+class FireTypes(unittest.TestCase):
+    def test_the_class_is_the_share_of_growth_that_the_fair_rule_avoids(self):
+        self.assertEqual(types.difficulty(row(none=2.0, fair=0.0)), "no growth")
+        self.assertEqual([types.difficulty(row(fair=ha)) for ha in (0.0, 25.0, 26.0, 75.0, 76.0, 120.0)],
+                         ["easy", "easy", "medium", "medium", "difficult", "difficult"])
+        self.assertEqual(types.difficulty(row(start=60.0, fair=71.0)), "medium")  # 29 of the 40 ha it would grow
+
+    def test_groups_are_found_whatever_the_seed_and_compared_without_their_names(self):
+        rng = np.random.default_rng(1)
+        points = np.vstack([rng.normal(centre, 0.1, (20, 2)) for centre in ((0, 0), (5, 0), (0, 5))])
+        first, second = (types.kmeans(points, 3, seed) for seed in (0, 9))
+        self.assertEqual(sorted(np.bincount(first)), [20, 20, 20])
+        self.assertEqual(types.rand_index(first, second), 1.0)
+        self.assertAlmostEqual(types.rand_index(first, (first + 1) % 3), 1.0)
+        self.assertLess(abs(types.rand_index(first, rng.integers(0, 3, 60))), 0.15)
+
+    def test_only_dry_shrub_is_split_and_its_parts_are_ordered_by_growth(self):
+        rng = np.random.default_rng(2)
+        rows = [{**{name: float(rng.normal()) for name in types.CLUSTERED}, "cluster": "C1", "growth": 1.0, "incident": "A"}]
+        for part, growth in enumerate((300.0, 20.0)):
+            rows += [{**{name: float(10 * part + rng.normal()) + 20 for name in types.CLUSTERED}, "cluster": "C5", "growth": growth, "incident": f"F{i % 10}"}
+                     for i in range(30)]
+        with redirect_stdout(io.StringIO()):
+            types.subdivide(rows)
+        self.assertEqual(rows[0]["cluster"], "C1")
+        self.assertTrue(all(r["cluster"].startswith("C5") for r in rows[1:]))
+        smallest = min(r["cluster"] for r in rows[1:])
+        self.assertEqual({r["growth"] for r in rows if r["cluster"] == smallest}, {20.0})
+
+    def test_order_statistics(self):
+        self.assertEqual(types.auc(np.array([1.0, 2.0, 3.0, 4.0]), np.array([False, False, True, True])), 1.0)
+        self.assertEqual(types.auc(np.array([1.0, 1.0]), np.array([False, True])), 0.5)
+        x = np.array([1.0, 2.0, 2.0, 9.0])
+        self.assertAlmostEqual(types.spearman(x, x ** 3), 1.0)
+        self.assertAlmostEqual(types.spearman(x, -x), -1.0)
+        self.assertEqual(types.spearman(x, np.zeros(4)), 0.0)
+
+    def test_no_interval_with_few_areas(self):
+        self.assertEqual(types.interval(np.ones(4), list("abcd")), "(few fires)")
+        self.assertEqual(types.interval(np.ones(5), list("abcde")), "[+1.00, +1.00]")
+
+
+@unittest.skipUnless(find_spec("torch") and find_spec("pyretechnics"), "requires torch and pyretechnics")
+class Crews(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from pandion.geographic_family import build_synthetic_cems_fixture, generate_geographic_scenario
+        from pandion.geographic_ppo import with_fleet, with_water_model
+        cls.crossplay = import_module("experiments.teams.crossplay")
+        fixture = build_synthetic_cems_fixture("EMSR578", utm_zone=31, rows=25, cols=25)
+        made = generate_geographic_scenario(fixture, index=0, split="development", window_rows=15, window_cols=15, horizon_s=1500.0)
+        cls.scenario = with_water_model(with_fleet([made], 2), {"burning_cells": True, "max_stacked_drops": None})[0]
+        cls.models = {name: cls.build(seed) for seed, name in enumerate(("v1", "v2"))}
+        cls.shared = {"input_mode": "cells", "imagery_dir": None, "include_ros": False, "include_thermal": False, "measured_intensity": True}
+
+    @classmethod
+    def build(cls, seed, wait=-1e3):
+        """A network with random weights that always waits, or never does if it can do something else."""
+        import torch
+        from pandion.geographic_ppo import build_policy_model
+        torch.manual_seed(seed)
+        model = build_policy_model(cls.scenario, input_mode="cells", measured_intensity=True, action_mode="frontier", action_features=True, action_skip=True)
+        with torch.no_grad():
+            for name, value in model.named_parameters():
+                if "actor_head" in name or "target_skip" in name:
+                    value.add_(0.3 * torch.randn_like(value))
+            model.global_actor_head.bias[0] = wait
+        return model.eval()
+
+    def fly(self, crew, blind=False):
+        import torch
+        with patch.dict(self.crossplay._MODELS, self.models), torch.no_grad():
+            return self.crossplay.fly(self.scenario, crew, blind, self.shared)
+
+    def test_a_pure_crew_repeats_the_usual_flight(self):
+        import torch
+        from pandion.geographic_ppo import rollout_geographic
+        with torch.no_grad():
+            for name, model in self.models.items():
+                _, metrics = rollout_geographic(model, self.scenario, deterministic=True, input_mode="cells", measured_intensity=True,
+                                                skip_forced=True, drop_bonus_per_cell=0.0)
+                self.assertEqual(self.fly((name, name))["ha"], metrics["final_burned_ha"])
+
+    def test_each_network_orders_only_its_own_aircraft(self):
+        with patch.dict(self.models, {"v2": self.build(5, wait=1e3)}):
+            both, mixed, alone = (self.fly(crew)["drops"] for crew in (("v1", "v1"), ("v1", "v2"), ("v2", "v2")))
+        self.assertEqual(alone, 0)
+        self.assertGreater(mixed, 0)
+        self.assertGreater(both, mixed)
+
+    def test_a_blind_crew_does_not_see_the_other_aircraft(self):
+        from pandion.policy_inputs import GeographicInputTensorizer
+        fleet, seen = slice(-GeographicInputTensorizer.FLEET_VECTOR, None), {}
+        for blind in (False, True):
+            inputs, forward = [], type(self.models["v1"]).forward
+            with patch.object(type(self.models["v1"]), "forward", lambda model, *x, **k: inputs.append(x) or forward(model, *x, **k)):  # noqa: B023
+                self.fly(("v1", "v1"), blind)
+            seen[blind] = inputs
+        self.assertTrue(any(x[1][0, fleet].any() for x in seen[False]))
+        self.assertFalse(any(x[1][0, fleet].any() for x in seen[True]))
+
+
+if __name__ == "__main__":
+    unittest.main()

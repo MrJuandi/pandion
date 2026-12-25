@@ -16,7 +16,7 @@ Written on 2026-12-24. Differences are hectares burned by the policy (mean of th
 | Does the policy beat the rule with the same observation? | **Yes**, on unseen fires and on the reserved ones | −3.66 [−5.39, −2.20] on 312 scenarios, −1.69 on 24 |
 | Is that because it chooses better? | **Mostly not.** The rule wastes drops on unburned cells. With its order corrected, the margin is small | −0.42 [−0.72, −0.15] |
 | Does it beat dropping only on burning cells (direct attack)? | **Not established** | −0.33 [−0.71, +0.03] unseen; +0.06 reserved |
-| Does it beat the best written rule found, which finishes a started cell first? | **Not established anywhere**, not even on its training fires | −0.29 [−0.82, +0.10] unseen; −0.19 [−0.77, +0.36] training |
+| Does it beat the best written rule found, which finishes a started cell first? | **Not established on average on any set**, not even on its training fires | −0.29 [−0.82, +0.10] unseen; −0.19 [−0.77, +0.36] training |
 | Does it beat direct attack on difficult fires? | Yes where it trained; **not established** elsewhere. The finishing rule does the same | −5.55 [−7.24, −3.83] against −0.93 [−2.33, +0.71] |
 | Has it memorised its fires? | **Being measured** with five folds | [GENERALISATION_PLAN.md](GENERALISATION_PLAN.md) |
 | Would any of this hold on a real fire? | **Unknown.** The fire and water models were never validated for it | [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md) |
@@ -130,6 +130,12 @@ Reading: either the network has memorised part of its fires or the unseen areas 
 
 Limits: `gap.py` was written after seeing the first table and is exploratory. The training and selection flights were made before the fixes of D-116. A split by map edge, chosen after seeing the data: 24 of the 56 difficult unseen fires reach the edge of the map without aircraft, and there the difference is +0.57 ha [−1.99, +3.35], against −2.06 [−3.60, −0.46] in the other 32; training does not support that the edge is the cause (−6.01 with edge, −5.47 without).
 
+### Which fires are difficult, and who does better in each kind (2026-12-25)
+
+Full tables: [FIRE_TYPES.md](FIRE_TYPES.md). Stored flights only (`runs/fire-types-20261225`). The difficult cases are intense fires in dry shrub: the intensity at the foci alone separates them from the easy ones with AUC 0.93, and the wind and the slope say little. Against direct attack the networks gain only there: −1.19 ha [−1.99, −0.71] in the 76 difficult unseen cases, −6.27 [−8.25, −4.50] in the 331 of training, and nothing in the easy ones. Against the finishing rule that advantage goes to −0.98 [−1.98, +0.26] and −1.11 [−2.02, −0.33]. No characteristic tells beforehand where the networks win.
+
+These bands come from the share of the growth that the fair rule avoids, not from the growth as in the section above, so their figures are not the same.
+
 ### Audit of the simulator and the training (D-128, 2026-12-24)
 
 Two independent audits read the code and measured what they suspected, one on the simulator and one on the training and the rules. Every figure below was flown again with separate code, unless it says otherwise. Neither found a leak of hidden or future state, nor an error in the learning. The reserved fires were not used. Scripts and flights: `runs/audit-20261224` (`check/` holds the second measurement).
@@ -187,17 +193,33 @@ Mean of the three networks minus the rule, in hectares:
 |---|---|---|---|---|---|---|
 | **Unseen (312)** | 35.02 | 35.31 | **−0.29** | [−0.77, +0.06] | [−0.82, +0.10] | 58 / 190 / 64 |
 | Selection (128) | 70.90 | 71.54 | −0.64 | [−1.48, +0.20] | [−1.52, +0.47] | 34 / 61 / 33 |
-| Training, confirmation half (448) | 46.49 | 46.66 | −0.17 | [−0.81, +0.53] | [−0.91, +0.62] | 99 / 248 / 101 |
-| Training (928) | 43.19 | 43.38 | −0.19 | [−0.59, +0.21] | [−0.77, +0.36] | 217 / 509 / 202 |
+| Training, confirmation half (448) | 46.49 | 46.66 | −0.17 | [−0.79, +0.51] | [−0.91, +0.62] | 99 / 248 / 101 |
+| Training (928) | 43.19 | 43.38 | −0.19 | [−0.58, +0.20] | [−0.77, +0.36] | 217 / 509 / 202 |
 
-On the fires that grow over 50 ha without aircraft: −1.22 [−2.25, +0.67] unseen (56), −1.07 [−2.72, +0.20] selection (69) and +0.30 [−0.92, +1.62] training (277). On selection and training the intervals resample activations.
+On the fires that grow over 50 ha without aircraft: −1.22 [−2.25, +0.82] unseen (56), −1.07 [−2.72, +0.20] selection (69) and +0.30 [−0.90, +1.63] training (277). On selection and training the intervals resample activations.
 
-- **No set shows an advantage of the networks**, including the 928 scenarios they trained on, where they would have it if they had learned something the rule does not do. By the criterion, there is no established difference.
-- **The rule does not beat direct attack on the unseen fires** either: −0.03 [−0.49, +0.38], against −2.36 on selection and −2.12 [−3.88, −1.01] on the confirmation half. On the unseen fires every good controller ends within half a hectare.
+- **No set shows an advantage of the networks on average**, including the 928 scenarios they trained on, where they would have it if they had learned something the rule does not do. By the criterion, there is no established difference.
+- **One subgroup does, in the training fires.** Where the fire grows 10 to 50 ha without aircraft, the networks burn 1.24 ha less than the rule [−1.97, −0.66] in the 213 training cases and 1.76 less [−2.64, −0.84] in the 78 of the confirmation half. In the 78 unseen cases of that size it is −0.29 [−0.99, +0.22], and above 50 ha of growth the training fires show nothing (+0.30 [−0.90, +1.63]). It is exploratory: one of several bands, without a correction for looking at many, in fires the networks trained on. An interval that includes zero does not prove that two controllers are equal either.
+- **The rule does not beat direct attack on the unseen fires** either: −0.03 [−0.50, +0.38], against −2.36 on selection and −2.12 [−3.84, −0.99] on the confirmation half. On the unseen fires every good controller ends within half a hectare.
 - **What it changes:** the advantage of the networks over direct attack on training and selection (−2.25 and −3.00) comes from something that a two-line rule also does. A later claim that a network decides better has to be made against this rule.
 - **Limits:** the test on the unseen fires is not fully blind, because a similar rule of the audit had flown there; the selection fires chose the weights of the networks; the rule was designed on half of the training fires. The recorded network flights were used, before the fixes of D-116, which change one flight of 936 by 3 ha.
 
 `python -m experiments.rules.against_networks` repeats the flights and the table. The records are in `runs/rules-20261225` and the criterion in `runs/rules-unseen-20261225`.
+
+### One network for both aircraft or one for each: what can be said without training (2026-12-25)
+
+Today one network gives the orders of both aircraft. Before training separate ones, two questions were put to the three D-107 networks, which were trained apart, with a criterion written before flying (`runs/teams-20261225`; `python -m experiments.teams.crossplay`). The flights are the 219 unseen and selection scenarios that grow over 10 ha without aircraft. Each network keeps watching every turn, as in training, and gives only its own orders.
+
+| Minus the same network in both aircraft, in hectares | Unseen (134) | Selection (85) | Together |
+|---|---|---|---|
+| A different network in each aircraft (mean of the 6 pairs) | −0.07 [−0.29, +0.12] | −0.16 [−0.80, +0.23] | **−0.10 [−0.37, +0.09]** |
+| The same network, without the inputs that describe the other aircraft | +0.63 [0.00, +1.37] | +1.07 [+0.50, +2.11] | **+0.80 [+0.29, +1.35]** |
+
+- **Sharing the network gives no coordination that two strangers lack.** By the criterion it does not matter (interval inside ±0.5 ha) on the unseen fires and on both sets together; selection alone, with four activations, is not clear.
+- **Knowing what the other aircraft is doing does matter**, by the criterion on selection and on both sets together, and at the limit on the unseen ones. It mixes two things, because the networks never flew without that information: what it is worth and the surprise of missing it. Their memory still received the turns of the other aircraft, so it is not an upper limit either.
+- **What it does not answer:** whether separate agents would learn better. Three arms with one recipe (`one`, `separate`, `blind`) are waiting for the processor, with their criterion already written ([experiments/teams](../experiments/teams/README.md)).
+
+Check: of the 657 flights with the same network in both aircraft, 656 repeat the recorded area. The other is the one that the fixes of D-116 change by 3 ha.
 
 ### Displaced elevations (D-113, 2026-12-22)
 

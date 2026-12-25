@@ -1,6 +1,6 @@
 # Related work, and what Pandion should learn from it
 
-Written on 2026-12-24. Forty sources, all opened for this document. It is a targeted search, not a systematic review.
+Written on 2026-12-24; section 6 on 2026-12-25. Forty-six sources, all opened for this document. It is a targeted search, not a systematic review.
 
 **How to read it.** Numbers in brackets point to the [source list](#sources), which says for each one whether the text or only the abstract was
 available and whether it is a preprint. "Text" means that the full text was open and that the parts used here were read, not every page.
@@ -214,6 +214,31 @@ EMSR837 and EMSR590. Filter by place and date from the index, before opening any
 **Searched and not found:** open sub-daily perimeters from Spanish services (INFOCA, Bombers, Castilla y León); a European archive of FEDS. The
 licence of EFFIS perimeters was not checked.
 
+## 6. One agent for the fleet, or one for each aircraft
+
+Pandion's network gives the orders of both aircraft, one at a time, and sees where the other one is. It is a central agent, not two. The question
+came from the owner; only the abstracts of these papers were read.
+
+### What was found
+
+- **Sharing one network among equal agents is the usual starting point.** It needs fewer parameters and has been linked to more efficient learning
+  [42]. An input that says which agent is deciding lets a shared network behave differently for each one [41].
+- **Sharing everything can also hurt.** How well it works depends a lot on the environment; sharing only among agents with similar abilities and
+  goals is one answer [42]. Other methods train one network per agent, one after another, and keep the guarantee of not getting worse [45].
+- **Plain PPO is a strong baseline for teams that cooperate,** with little tuning [43].
+- **Deciding one after another is a recognised way of handling a team.** A method that orders the agents and lets each one see what the previous ones
+  chose turns the joint problem into a sequence [46]. Pandion does something close to it because of its clock: each aircraft decides when it becomes free.
+- **Orders of different length need care.** Most methods assume that all agents decide at the same time; there are versions, central and separate,
+  for agents that finish at different moments [44], which is the case here.
+
+### What this means for Pandion
+
+- The two aircraft are identical and share the aim, which is where sharing a network is expected to work best. Nothing read here suggests that separate
+  networks should do better; they could need more samples, because each one learns from half of the decisions.
+- The [flights without training](EVALUATION.md#one-network-for-both-aircraft-or-one-for-each-what-can-be-said-without-training-2026-12-25) agree: what
+  matters is seeing the other aircraft, not sharing the network. The [three trainings](../experiments/teams/README.md) will say it properly.
+- Separate networks would make sense with aircraft that do different work, such as a coordinator or a retardant aircraft beside the two skimmers.
+
 ## Ranked actions
 
 Costs are estimates from times recorded in this repository: about 2.4 hours to train one network, minutes to fly the rules. None has been done.
@@ -342,3 +367,15 @@ record of the DOI, or with the Internet Archive copy, instead of the page itself
     Graph Neural Network*. Fire 7(6), 207. <https://doi.org/10.3390/fire7060207>. Text.
 40. Lawenda, M., Krasicka, A., Caballero, D., Torres, L. and Szustak, Ł. (2026). *Interpretable Patch-Based Deep Learning for Wildfire Spread
     Prediction from Ensemble Simulations*. **Preprint.** <https://arxiv.org/abs/2609.18555>. Text.
+
+**Several agents**
+
+41. Terry, J. K., Grammel, N., Son, S., Black, B. and Agrawal, A. (2020). *Revisiting Parameter Sharing in Multi-Agent Deep Reinforcement Learning*.
+    **Preprint.** <https://arxiv.org/abs/2005.13625>. **Abstract.**
+42. Christianos, F., Papoudakis, G., Rahman, A. and Albrecht, S. V. (2021). *Scaling Multi-Agent Reinforcement Learning with Selective Parameter
+    Sharing*. <https://arxiv.org/abs/2102.07475>. **Abstract.**
+43. Yu, C. et al. (2021). *The Surprising Effectiveness of PPO in Cooperative, Multi-Agent Games*. <https://arxiv.org/abs/2103.01955>. **Abstract.**
+44. Xiao, Y., Tan, W. and Amato, C. (2022). *Asynchronous Actor-Critic for Multi-Agent Reinforcement Learning*. NeurIPS 2022.
+    <https://arxiv.org/abs/2209.10113>. **Abstract.**
+45. Kuba, J. G. et al. (2021). *Trust Region Policy Optimisation in Multi-Agent Reinforcement Learning*. <https://arxiv.org/abs/2109.11251>. **Abstract.**
+46. Wen, M. et al. (2022). *Multi-Agent Reinforcement Learning is a Sequence Modeling Problem*. <https://arxiv.org/abs/2205.14953>. **Abstract.**
