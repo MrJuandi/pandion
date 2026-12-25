@@ -1,6 +1,6 @@
 # New fires: which ones could Pandion use?
 
-Criteria written on 2026-12-24, before looking at any candidate. **Status: both passes done. 53 areas are candidates and 8 of them are likely difficult ([result](#second-pass-2026-12-25)). None has been simulated yet, and the [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before the second pass.**
+Criteria written on 2026-12-24, before looking at any candidate. **Status: three passes done. With the sea as water, 68 areas are candidates and 14 of them are likely difficult ([result](#the-sea-counts-as-water-2026-12-25)). None has been simulated yet, and the [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel.**
 
 ## Why
 
@@ -93,7 +93,7 @@ Fuel and water of the 83 pending areas, read from the [CORINE file](#corine-from
 - **They are not enough.** By the rules all of them would be for the test and none for training, and simulation may still discard some.
 - **Fresh water is what discards most dry shrub.** Another 8 Greek areas have at least 30 % and fail only that criterion: EMSR673, 678, 735, 743, 819, 823, 828 and 832 (AOI01 in all). A CL-415 can also scoop from the sea, which this inventory does not count.
   Counting it could give up to 16 areas. Their distance to usable sea and to each other has not been checked, and waves are not modelled.
-- Counting the sea would change a criterion after seeing this table, though before any flight. The owner decides; if it is done, it must be said beside every result.
+- Counting the sea changes a criterion after seeing this table, though before any flight. The owner [decided to do it](#the-sea-counts-as-water-2026-12-25).
 
 ## The sea counts as water (2026-12-25)
 
@@ -102,6 +102,27 @@ The owner decided it after seeing the second pass and before any flight or simul
 - **Which point.** The closest point of class 523 (sea and ocean) to the centre of the window, on a grid of 100 m, with at least 650 m of open water around it: a run of 1,300 m, the length asked of a lake, fits in any direction. The outer limit of a sea polygon counts as shore. Lagoons (521) and estuaries (522) do not count.
 - **Which water.** The closest of that point and the fresh water. Both distances are kept, so the areas that need the sea can be told apart.
 - **What is not known:** waves, wind over the sea, ship traffic and depth. A real CL-415 cannot scoop with high waves, so these areas are a little optimistic for every controller alike.
+
+**Third pass.** 68 candidates in 58 fires, 15 more than before, and none is lost. The fuel and the fresh water of every area are the same as in the second pass.
+
+**14 areas are likely difficult, in 14 fires:** the 8 of the table above and 6 that need the sea.
+
+| Area that needs the sea | Place | Dry shrub | Sea |
+|---|---|---:|---:|
+| EMSR673 AOI01 | Panakto | 61 % | 10.2 km |
+| EMSR735 AOI01 | Kos | 53 % | 3.9 km |
+| EMSR832 AOI01 | Zakynthos | 52 % | 3.3 km |
+| EMSR678 AOI01 | Karistos | 50 % | 3.3 km |
+| EMSR743 AOI01 | Petries | 50 % | 3.4 km |
+| EMSR823 AOI01 | Strati | 47 % | 4.1 km |
+
+- EMSR819 and EMSR828 also have enough dry shrub, but are within 10 km of a candidate accepted before them. EMSR909 has no room for two ignitions.
+- **Greece weighs a lot:** 10 of the 14. Three are in Spain, one of them shared with Portugal, and one in France.
+- The sea is also the closest water in three of the first eight (EMSR679, EMSR688 and EMSR812).
+- If all 14 were difficult, about 10 would be for the test and 4 for training. Simulation without aircraft decides.
+- **Checked:** the 51 sea points were compared with every CORINE class around them. All lie on class 523 with at least 645 m to any land polygon. The first run of this pass failed that check in 4 of 52 points, which fell on land; the cause was corrected and the pass repeated.
+
+Records: `runs/new-fires-20261224/second-pass` and `third-pass`.
 
 ## Command
 

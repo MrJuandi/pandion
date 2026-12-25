@@ -42,7 +42,7 @@ An earlier attempt to go on from finished weights, with older inputs, gained not
 - **Where:** first on the selection fires, then once on fires that no training and no rule has used. EMSR837 and EMSR590 have been flown many times and can no longer confirm anything.
 - **How much:** at least 1 ha less on the cases that grow over 10 ha, with the t interval over mapped areas below 0.
 - **With how many areas:** taking the spread between today's areas and 16 cases in each, the mean of three networks needs about 6 new areas to show a difference of 3 ha
-  four times out of five, 10 for 2 ha and 31 for 1 ha. A single network needs 7 or 8, 12 to 14 and 42 to 50. The [inventory](NEW_FIRES.md#second-pass-2026-12-25) has 8 likely difficult areas, and up to 16 if the sea counts as water.
+  four times out of five, 10 for 2 ha and 31 for 1 ha. A single network needs 7 or 8, 12 to 14 and 42 to 50. The [inventory](NEW_FIRES.md#the-sea-counts-as-water-2026-12-25) has 14 likely difficult areas, not simulated yet.
 
 ## Proposed order
 
