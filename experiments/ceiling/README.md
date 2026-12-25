@@ -75,23 +75,23 @@ one of every two of the unseen ones (66). Mean hectares; intervals resample mapp
 |---|---|---|---|
 | No aircraft | 113.0 | 144.3 | 106.2 |
 | Fair rule | 90.6 | 118.4 | 92.3 |
-| Direct attack | 86.1 | 109.9 | 85.1 |
+| Direct attack | 86.1 | 109.8 | 85.1 |
 | Finishing rule | 82.5 | 106.3 | 86.1 |
 | Three D-107 networks (mean) | 82.2 | 105.3 | 85.0 |
-| Best plan found | 71.9 | 93.3 | 77.9 |
-| **Best plan − finishing rule** | **−10.7 [−13.9, −7.7]** | **−13.1 [−18.3, −9.0]** | **−8.2 [−14.5, −2.6]** |
+| Best plan found | 71.9 | 93.2 | 77.9 |
+| **Best plan − finishing rule** | **−10.7 [−13.9, −7.7]** | **−13.0 [−18.3, −9.0]** | **−8.2 [−14.5, −2.6]** |
 
 - **All the good controllers are close together and far from the best plans.** The networks and the two strong rules differ by a few
   hectares at most, on the fires that trained the networks too. With the same aircraft and the same water, the best plans burn 10 to 13 % less.
-- **The search has not converged.** With 400 tries it had reached 75.1, 96.9 and 79.7 ha, and the last 500 still lowered the mean by 0.4. In 3 of the 83 training cases, 4 of the 85 selection ones
+- **The search has not converged.** With 400 tries it had reached 75.1, 96.8 and 79.7 ha, and the last 500 still lowered the mean by 0.4. In 3 of the 83 training cases, 4 of the 85 selection ones
   and 1 of the 66 unseen ones, one of the networks burned less than the best plan.
-- **Better orders are worth about two aircraft.** On 29 of the selection cases, flown with one to four aircraft:
+- **Better orders are worth about two aircraft, on average.** On 29 of the selection cases, flown with one to four aircraft. Two aircraft with the best plan burn 0.8 ha less than four with the rule, but these are only four areas: [−8.0, +3.2].
 
 | Aircraft | Finishing rule | Best plan found |
 |---|---|---|
 | 1 | 119.3 | 107.6 |
 | 2 | 109.2 | 97.8 |
-| 3 | 102.9 | 92.5 |
+| 3 | 102.9 | 92.4 |
 | 4 | 98.7 | 87.5 |
 
 ### In which fires is there room?
@@ -120,7 +120,7 @@ Partly. The criterion was written before these flights: the main measure is the 
 | Wind turned 10° to the right | 6.0 | 4.2 | 3.9 |
 | Dead fuel 10 % drier | 8.4 | 8.0 | 5.0 |
 | Dead fuel 10 % moister | 9.3 | 10.4 | 6.2 |
-| **Share kept (mean of the six)** | **52 % [44, 61]** | **49 % [42, 61]** | **41 % [36, 52]** |
+| **Share kept (mean of the six)** | **53 % [44, 61]** | **49 % [42, 61]** | **41 % [36, 52]** |
 
 The training fires are the main set. The criterion called the gain mostly independent of the exact future if the lower limit was over 50 %, and mostly fitted to it if the upper one was under 25 %.
 It is neither: about half.
@@ -140,7 +140,7 @@ hours did not get worse: the recorded one and four with other winds and fuel moi
 | **Plan for several hours** | −5.78 [−8.79, −3.21] | **−4.24 [−6.18, −2.58]** |
 | Second minus first | +0.25 [−0.85, +1.15] | −0.93 [−2.35, +0.27] |
 
-- The rule burns 67.6 ha in the hours that the search did not see, so the plan saves 6 %. It is better in 28 cases, equal in 10 and worse in 2 (by 0.7 ha at most). The criterion asked for a lower limit of more than 2 ha.
+- The rule burns 67.6 ha in the hours that the search did not see, so the plan saves 6 %. It is better in 28 cases, equal in 10 and worse in 2 (by 0.7 ha at most). The criterion asked for a lower limit of more than 2 ha, with this bootstrap. A t interval over the 18 incidents, which gives each the same weight, starts at 1.87 ha.
 - It changes five orders of the rule on average, and never looks at the fire again.
 - **What it means:** there are better orders than those of the rule that hold when the weather is a little different. They still depend on the terrain and on where the fires are, which the aircraft
   sees too, and they come from flying each hour thousands of times with the simulator, which no controller here may do. With 500 tries the search is far from finished, so the margin may be larger.
@@ -168,7 +168,7 @@ The second reading adds the plans of the table at the top, searched with four ti
 | Better / equal / worse | 71 / 242 / 95 | 56 / 205 / 81 |
 | Learned from the rule (control) | +0.32 [+0.12, +0.53] | +0.11 [−0.12, +0.35] |
 
-By the criterion neither reading is resolved: the network did not improve on the rule, and the interval does not say that the description of the cells is useless either. The control flies like the rule, so the learner can learn a rule.
+By the criterion neither reading is resolved: the network did not improve on the rule, and the interval does not say that the description of the cells is useless either. The control flies almost like the rule, so the learner can learn a rule. In the second reading a t interval over incidents just includes zero for the network that learned from the plans [−0.01, +1.01].
 With almost twice the examples the result is the same. In the second reading the plans choose the same cell as the rule in 79 % of the examples, and the network that learned from them agrees with the plans
 in 67 % of those of the fires that only decided when to stop its fit: it copies them worse than the rule that they correct. The description of each cell may lack what matters, or the good orders may depend on what nobody can see.
 

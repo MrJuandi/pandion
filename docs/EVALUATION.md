@@ -196,11 +196,11 @@ Mean of the three networks minus the rule, in hectares:
 | Training, confirmation half (448) | 46.49 | 46.66 | −0.17 | [−0.79, +0.51] | [−0.91, +0.62] | 99 / 248 / 101 |
 | Training (928) | 43.19 | 43.38 | −0.19 | [−0.58, +0.20] | [−0.77, +0.36] | 217 / 509 / 202 |
 
-On the fires that grow over 50 ha without aircraft: −1.22 [−2.25, +0.82] unseen (56), −1.07 [−2.72, +0.20] selection (69) and +0.30 [−0.90, +1.63] training (277). On selection and training the intervals resample activations.
+On the fires that grow over 50 ha without aircraft: −1.22 [−2.25, +0.82] unseen (56), −1.07 [−2.72, +0.20] selection (69) and +0.30 [−0.90, +1.63] training (277). The intervals resample mapped areas on the unseen and selection fires and whole activations on the training ones, in the table too.
 
-- **No set shows an advantage of the networks on average**, including the 928 scenarios they trained on, where they would have it if they had learned something the rule does not do. By the criterion, there is no established difference. That is not a proof that they are equal: the 90 % intervals leave room for the networks to be up to 0.8 ha better.
+- **No set shows an advantage of the networks on average**, including the 928 scenarios they trained on, where they would have it if they had learned something the rule does not do. By the criterion, there is no established difference. That is not a proof that they are equal: the 90 % intervals leave room for the networks to be up to 0.7 ha better on the unseen fires and 1.4 on the selection ones.
 - **Single cases decide the means.** The −0.29 ha on the unseen fires comes from one scenario (`emsr837_aoi07-06-mf01`, −83 ha); without it the mean is −0.03 [−0.21, +0.17]. On the selection fires, which chose the weights, the last checkpoint of each network instead of the chosen one leaves −0.10 of the −0.64 ha.
-- **Easy cases hide the size of the differences.** In 178 of the 312 unseen cases the fire grows 10 ha or less and nothing separates the good controllers. In the other 134 the networks burn 7.01 ha less than the fair rule [−9.67, −4.78], 0.76 less than direct attack [−1.39, −0.05] and 0.68 less than the finishing rule [−1.56, +0.19].
+- **Easy cases hide the size of the differences.** In 178 of the 312 unseen cases the fire grows 10 ha or less and nothing separates the good controllers. In the other 134 the networks burn 7.01 ha less than the fair rule [−9.67, −4.78], 0.76 less than direct attack [−1.39, −0.05] (a t interval over areas includes zero) and 0.68 less than the finishing rule [−1.56, +0.19].
 - **One subgroup does, in the training fires.** Where the fire grows 10 to 50 ha without aircraft, the networks burn 1.24 ha less than the rule [−1.97, −0.66] in the 213 training cases and 1.76 less [−2.64, −0.84] in the 78 of the confirmation half. In the 78 unseen cases of that size it is −0.29 [−0.99, +0.22], and above 50 ha of growth the training fires show nothing (+0.30 [−0.90, +1.63]). It is exploratory: one of several bands, without a correction for looking at many, in fires the networks trained on. An interval that includes zero does not prove that two controllers are equal either.
 - **The rule does not beat direct attack on the unseen fires** either: −0.03 [−0.50, +0.38], against −2.36 on selection and −2.12 [−3.84, −0.99] on the confirmation half. On the unseen fires every good controller ends within 0.6 ha.
 - **What it changes:** the advantage of the networks over direct attack on training and selection (−2.25 and −3.00) comes from something that a two-line rule also does. A later claim that a network decides better has to be made against this rule.
@@ -217,8 +217,8 @@ Today one network gives the orders of both aircraft. Before training separate on
 | A different network in each aircraft (mean of the 6 pairs) | −0.07 [−0.29, +0.12] | −0.16 [−0.80, +0.23] | **−0.10 [−0.37, +0.09]** |
 | The same network, without anything in its inputs that tells about the other aircraft | +0.15 [−0.23, +0.47] | +1.02 [+0.29, +2.17] | **+0.49 [+0.06, +0.98]** |
 
-- **Sharing the network gives no coordination that two strangers lack.** By the criterion it does not matter (interval inside ±0.5 ha) on the unseen fires and on both sets together; selection alone, with four activations, is not clear.
-- **Knowing what the other aircraft is doing is worth little, if anything.** By the criterion it does not matter on the unseen fires, it matters on the selection ones, and on both together
+- **Sharing the network gives no coordination that two strangers lack.** By the criterion it does not matter (interval inside ±0.5 ha) on the unseen fires and on both sets together; selection alone, with four activations, is not clear. A t interval over areas is a little wider and goes just past −0.5 ha.
+- **Knowing what the other aircraft is doing is worth little, if anything.** By the criterion it does not matter on the unseen fires, it matters on the selection ones (four areas; a t interval includes zero), and on both together
   it is not clear: the interval is above zero but the mean stays just under the 0.5 ha that the criterion asks for. Network v2 loses most (+0.83 ha together, against +0.43 and +0.20). The figure mixes what the information is worth and the
   surprise of missing it, because the networks never flew without it. Their memory still received the turns of the other aircraft, so it is not an upper limit either.
 - **Corrected on 2026-12-25.** The first version of this table said +0.63, +1.07 and +0.80 ha and concluded that it did matter. The script hid the other aircraft but still left out of the inputs the cells it was flying to. An
@@ -286,7 +286,7 @@ The simulator assumes that a drop never fails and gives one wind, one fuel moist
 | Second aircraft lost after 10 min | 49.50 | 50.81 | −1.31 [−2.17, −0.56] | −0.96 [−2.09, +0.11] |
 | Second aircraft lost after 30 min | 48.27 | 50.07 | −1.80 [−2.82, −0.96] | −1.42 [−2.71, −0.40] |
 
-- **The finishing rule stays ahead in every condition** on the 264 scenarios. Without the design fires it is ahead in all of them too, but losing an aircraft after 10 minutes leaves the difference unproven.
+- **The finishing rule stays ahead in every condition** on the 264 scenarios. Without the design fires it is ahead in all of them too, but losing an aircraft after 10 minutes leaves the difference unproven. A t interval over activations also leaves unproven, without the design fires, losing it after 30 minutes and wind × 1.5.
 - **The weather matters far more than the rule.** Half the moisture adds about 20 ha and wind × 1.5 about 17; losing an aircraft from the start adds between 4 and 5; 30 % of failed drops, about 3.
 - These are 16 comparisons of the same scenarios, not 16 independent confirmations.
 - The three networks have not flown these conditions yet. Their flights wait for the training to leave the computer free, and will be read as fixed beforehand.
