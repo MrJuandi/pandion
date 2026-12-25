@@ -18,7 +18,8 @@ def _origin_utm(grid: dict) -> list[float]:
     return [float(grid.get("origin_utm_easting_m", 0.0)), float(grid.get("origin_utm_northing_m", 0.0))]
 
 
-def _base_utm(scenario: dict, aircraft: dict) -> list[float]:
+def base_utm(scenario: dict, aircraft: dict) -> list[float]:
+    """Where the first aircraft starts, as the simulator reads it."""
     if "initial_position_utm" in aircraft:
         return deepcopy(aircraft["initial_position_utm"])
     grid = scenario["grid"]
@@ -27,7 +28,8 @@ def _base_utm(scenario: dict, aircraft: dict) -> list[float]:
     return [x + int(grid["cols"]) * cell_size * 0.8, y + int(grid["rows"]) * cell_size * 0.8]
 
 
-def _water_utm(scenario: dict, aircraft: dict) -> list[float]:
+def water_utm(scenario: dict, aircraft: dict) -> list[float]:
+    """Where the aircraft refill, as the simulator reads it."""
     if "water_scooping_utm" in aircraft:
         return deepcopy(aircraft["water_scooping_utm"])
     x, y = _origin_utm(scenario["grid"])
@@ -49,9 +51,9 @@ def with_variant(scenarios: list[dict], name: str) -> list[dict]:
         aircraft = copy["aircraft"]
         if name == "both_from_base":
             extra_starts = aircraft.get("fleet_initial_positions_utm") or []
-            aircraft["fleet_initial_positions_utm"] = [_base_utm(copy, aircraft), *extra_starts[1:]]
+            aircraft["fleet_initial_positions_utm"] = [base_utm(copy, aircraft), *extra_starts[1:]]
         elif name == "both_from_water":
-            water = _water_utm(copy, aircraft)
+            water = water_utm(copy, aircraft)
             aircraft["initial_position_utm"] = water
             extra_starts = aircraft.get("fleet_initial_positions_utm") or []
             if extra_starts and extra_starts[0] != water:

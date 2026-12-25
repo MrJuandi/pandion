@@ -76,6 +76,24 @@ class AugmentationTests(unittest.TestCase):
             np.testing.assert_array_equal(np.isnan(got), np.isnan(expected))
             self.assertLess(np.nanmax(np.abs(got - expected)), 0.05)
 
+    def test_what_the_scenario_leaves_out_turns_too(self):
+        """The simulator fills in the wind, the start and the refill place; ``initial_burn_mask`` is another name of ``burn_mask``."""
+        base = scenario()
+        base["fire"]["initial_burn_mask"] = base["fire"].pop("burn_mask")
+        del base["fire"]["wind_to_m_s"]
+        base["fire"].update(horizon_s=3600.0, fuel_grid=[[102 + 43 * (col > row) for col in range(20)] for row in range(20)])
+        for left_out in (("initial_position_utm",), ("water_scooping_utm",), ("water_waypoints",)):  # one more each time
+            for key in left_out:
+                base["aircraft"].pop(key, None)
+            seen = next(geographic_episode(base, "heuristic"))[0]
+            burned = arrivals(run_geographic_integrated(base, "no_intervention"))
+            self.assertGreater(np.isfinite(burned).sum(), (burned == 0).sum())
+            for t in range(1, NUM_TRANSFORMS):
+                with self.subTest(left_out=left_out, turn=t):
+                    copy = augment_scenario(base, t)
+                    self.assertEqual(difference(next(geographic_episode(copy, "heuristic"))[0], turn_observation(seen, t)), "")
+                    np.testing.assert_allclose(arrivals(run_geographic_integrated(copy, "no_intervention")), transform_grid(burned, t), atol=0.05)
+
     def test_turned_observation_is_the_one_of_the_turned_scenario(self):
         """Along a whole flight of two aircraft that also drop on burning cells."""
         base = scenario()

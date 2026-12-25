@@ -21,6 +21,8 @@ from typing import Any
 
 import numpy as np
 
+from .environment import DEFAULT_WIND_TO_M_S
+from .fleet_variants import base_utm, water_utm
 from .geographic_family import canonical_hash
 
 NUM_TRANSFORMS = 8
@@ -93,11 +95,11 @@ def augment_scenario(scenario: dict[str, Any], t: int) -> dict[str, Any]:
     width, height = (cols - 1) * size, (rows - 1) * size
     x0 = float(grid.get("origin_utm_easting_m", 0.0))
     y0 = float(grid.get("origin_utm_northing_m", 0.0))
-    fire = out["fire"]
-    for key in ("fuel_grid", "water_mask", "burn_mask", "elevation_m"):
+    fire = out.get("fire", out)
+    for key in ("fuel_grid", "water_mask", "burn_mask", "initial_burn_mask", "elevation_m"):
         if key in fire:
             fire[key] = transform_grid(fire[key], t).tolist()
-    fire["wind_to_m_s"] = list(transform_vector(fire["wind_to_m_s"], t))
+    fire["wind_to_m_s"] = list(transform_vector(fire.get("wind_to_m_s", DEFAULT_WIND_TO_M_S), t))
     for report in out.get("observation_schedule") or []:
         if report.get("coverage_cells") is not None:
             report["coverage_cells"] = [list(transform_cell(int(r), int(c), t, rows, cols)) for r, c in report["coverage_cells"]]
@@ -112,10 +114,11 @@ def augment_scenario(scenario: dict[str, Any], t: int) -> dict[str, Any]:
         x, y = transform_point(float(point[0]) - x0, float(point[1]) - y0, t, width, height)
         return [round(x + x0, 3), round(y + y0, 3)]
 
-    aircraft = out.get("aircraft", {})
-    for key in ("initial_position_utm", "water_scooping_utm"):
-        if key in aircraft:
-            aircraft[key] = utm(aircraft[key])
+    # What the scenario leaves out has a place on the map too: write it down before turning it.
+    aircraft = out.setdefault("aircraft", {})
+    aircraft["initial_position_utm"] = utm(base_utm(scenario, aircraft))
+    if "water_scooping_utm" in aircraft or not aircraft.get("water_waypoints"):
+        aircraft["water_scooping_utm"] = utm(water_utm(scenario, aircraft))
     if aircraft.get("fleet_initial_positions_utm"):
         aircraft["fleet_initial_positions_utm"] = [utm(p) for p in aircraft["fleet_initial_positions_utm"]]
     for waypoint in aircraft.get("water_waypoints", []) or []:
