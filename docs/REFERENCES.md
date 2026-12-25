@@ -2,7 +2,7 @@
 
 This is a starting reading list, not a systematic review. Claims and implementation details should be checked against full papers, software versions, and dataset documentation before publication.
 
-The review of related studies, with forty opened sources and what they mean for this project, is in [RELATED_WORK.md](RELATED_WORK.md).
+The review of related studies, with forty-six opened sources and what they mean for this project, is in [RELATED_WORK.md](RELATED_WORK.md).
 
 ## Environments and decision methods
 

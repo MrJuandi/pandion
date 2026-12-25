@@ -1,6 +1,6 @@
 # Scenario and replay files
 
-Every field that the geographic simulator reads or writes. The source is the code: `pandion.geographic_integrated` (simulator), `pandion.geographic_family` (makes scenarios), `pandion.environment` (weather), `pandion.observation` (delayed reports) `pandion.fleet_variants` and `pandion.stress_variants`. Written on 2026-12-24.
+Every field that the geographic simulator reads or writes. The source is the code: `pandion.geographic_integrated` (simulator), `pandion.geographic_family` (makes scenarios), `pandion.environment` (weather), `pandion.observation` (delayed reports), `pandion.fleet_variants` and `pandion.stress_variants`. Written on 2026-12-24.
 
 The files under `examples/` belong to earlier, simpler simulators; [ARCHITECTURE.md](ARCHITECTURE.md) describes them.
 

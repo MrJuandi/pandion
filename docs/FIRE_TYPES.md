@@ -12,8 +12,9 @@ which they lose. Nothing was trained or flown for this: `experiments/fire-types/
 
 ## What makes a fire difficult
 
-The class comes from the share of the growth that the fair rule avoids. That rule is not one of the controllers compared here: a class made
-with one of them would favour the other.
+The class comes from the share of the growth that the fair rule avoids. That rule is not one of the controllers compared here, but it is a
+relative of the other two rules, and its luck in a case resembles theirs more than that of the networks. The class can therefore favour the
+networks a little, and the main comparisons are repeated below with classes known before flying.
 
 | | No growth | Easy | Medium | Difficult |
 |---|---|---|---|---|
@@ -35,8 +36,8 @@ does not matter in general.
 
 ## The kinds of fire
 
-The five groups of 2026-11-24 were made from vegetation, weather, terrain and foci, without any result. The fifth, dry shrub, holds 84 % of the
-growth, so it is split again here with the same characteristics and the same way of choosing how many parts: the number whose groups
+The five groups of 2026-11-24 were made from vegetation, weather, terrain and foci, without any result. The fifth, dry shrub, holds 85 % of the
+growth, so it is split again here with 14 of the 16 characteristics and the same way of choosing how many parts: the number whose groups
 change least when a fifth of the fires is left out. Five parts won, but they are less stable (agreement of 0.66 on average and 0.46 at worst,
 where 1 is the same groups) than the first five groups (0.92 and 0.73). Read C5a–C5e as regions of a continuum, not as separate species.
 
@@ -75,32 +76,45 @@ Negative numbers mean that the networks burn less.
 | Medium | 97 | −0.16 [−0.99, +0.59] | 25 / 47 / 25 | 204 | −0.13 [−1.12, +0.99] |
 | Difficult | 76 | −1.19 [−1.99, −0.71] | 46 / 11 / 19 | 331 | −6.27 [−8.25, −4.50] |
 
-- **Best for the networks:** dry shrub, on steep slopes (C5d) and dense (C5b), and in general the difficult cases. That is also where both controllers
-  avoid least: 10–11 % of the growth of the difficult unseen cases.
-- **No better than direct attack:** litter, moist shrub, grass, and everything easy or that does not grow. Direct attack already avoids nearly all
-  there is to avoid.
-- **The advantage shrinks outside training:** in the difficult cases it goes from −6.27 ha in the training areas to −1.19 ha in the unseen
-  ones. The two sets are not the same fires, so this is a sign of memorising, not a measure of it; the
-  [generalisation experiment](GENERALISATION_PLAN.md) is the measure.
+- **Where the networks gain:** the difficult cases, almost all in dry shrub. Between the five parts of dry shrub the cases are too few to
+  choose one: on the unseen areas C5b and C5d are 12 cases each, from one mapped area.
+- **No better than direct attack:** everything easy or that does not grow. In moist shrub, woodland and grass direct attack already avoids most of
+  the growth of the unseen cases (87 to 100 %). In litter it avoids 59 % and the networks the same.
+- **The advantage shrinks outside training, and that alone is no sign of memorising.** In the difficult cases it goes from −6.27 ha in the training
+  areas to −1.19 ha in the unseen ones. The finishing rule has no weights to memorise with, and its advantage over direct attack shrinks as much,
+  from −5.16 to −0.21. What changes is mostly the fires. The [generalisation experiment](GENERALISATION_PLAN.md) measures memorising directly.
 - **The mean hides large errors in both directions.** The networks burn 45 ha less in `emsr583-03-mf02` (training) and 52 ha less in
   `emsr457-00-mf01` (selection), but 91 ha more in `emsr597-06-mf00` and 56 ha more in `emsr458-02-mf00` (both training). The worst unseen case is
   `emsr837_aoi07-06-mf01` (+39 ha: two of the three networks end at direct attack's area and one burns 118 ha more). The largest losses are
   extreme fires (C5e) that direct attack does stop in part.
-- **No characteristic tells beforehand where the networks win.** The strongest one is the intensity (rank correlation of −0.25 to −0.33 in the
-  three sets); the others are weaker or change sign.
+- **Only the intensity tells something beforehand:** the more intense the fire, the more the networks gain. It is the only characteristic with the
+  same sign and at least 0.25 of rank correlation in the three sets (−0.25 to −0.33).
 
 ## Networks against the finishing rule
 
-Against the better rule the advantage by kind of fire disappears. In the difficult cases it is −0.98 ha [−1.98, +0.26] in the unseen areas and −1.11
-[−2.02, −0.33] in the training ones. By group, the networks lose in steep shrub (+2.03 [+0.66, +5.27] in training, +1.39 unseen) and win in
-moist shrub in training (−0.72 [−1.34, −0.30]). The −5.75 ha of C5e in the unseen areas come from a single fire. The steep slopes are therefore not
-something that the networks understood: a rule of two lines gets more out of them.
+Against the better rule there is no established difference, and its sign depends on how "difficult" is defined. The same number of cases, the
+most difficult by three definitions, networks minus finishing rule in hectares:
+
+| Difficult cases chosen by | Known before flying | Unseen areas (76) | Training areas (331) |
+|---|---|---|---|
+| Share of the growth that the fair rule avoids | no | −0.98 [−1.98, +0.26] | −1.11 [−2.02, −0.33] |
+| Intensity at the foci | yes | −0.88 [−2.03, +0.65] | +0.33 [−0.43, +1.22] |
+| Growth without aircraft | yes, by simulation | −1.05 [−2.30, +0.31] | −0.11 [−1.15, +0.92] |
+
+By group the differences are small or rest on single cases. In steep shrub the networks burn 2.03 ha more in training [+0.66, +5.27], but 0.93
+without one case (`emsr704-07-mf00`, +39 ha), and 0.70 less in selection. The −5.75 ha of C5e in the unseen areas come almost entirely from
+`emsr837_aoi07-06-mf01` (−83 ha). Without that case, the mean over all the unseen cases goes from −0.29 to −0.03 ha.
 
 ## Limits
 
 - The unseen cases come from two activations, and most groups there from one: they show where to look, they do not prove a difference by group.
-  Only the difficulty classes cover enough mapped areas for an interval.
-- There are 9 groups and 4 classes in three sets: among so many comparisons, some interval leaves zero out by chance.
+  Only moist shrub and the difficulty classes cover enough mapped areas there for an interval.
+- The 32 cases of a mapped area share one window of 4 × 4 km. There are 10 different terrains in the unseen set, 4 in selection and 29 in training.
+- There are 9 groups and 4 classes in three sets: among so many comparisons, some interval leaves zero out by chance. Corrected for the 32 of this
+  page with an interval (Holm), only two remain, both networks against direct attack in training: the difficult cases and moist shrub. The −1.19 ha of the
+  difficult unseen cases is a lead, not a result.
+- An independent recomputation of this page from the recorded flights (2026-12-25) gave the same means and counts, and found the overstatements that
+  this version corrects.
 - The class uses a rule's result, so it can only be known after flying. The groups can be known before.
 
 ## Repeating it

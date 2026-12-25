@@ -30,6 +30,8 @@ Written on 2026-12-24, before any flight of a new rule.
 
 Protocol recorded on 2026-12-25 before flying the second round. The ceiling search uses the future to measure room for improvement. On most selection fires its plans burn 8 to 10 % less. Compared with random alternatives, the useful changed drops tended to go to older cells (mean rank 0.69), towards the rear or flanks (rank along the wind 0.33), and to cells with fewer burning neighbours within two cells (rank 0.37). The first three or four drops mattered most. The search needed to change 1 to 15 drops over the hour. These clues come from selection fires, so selection is no longer a blind test for the second round. The rules themselves will use observed information only.
 
+*Correction of 2026-12-25, after the flights:* those ranks come from decisions 5 to 12 of 21 plans on two fires. In the first four decisions they were weaker (0.59, 0.45 and 0.49). The complete search on the selection fires, finished later, burns 12 % less on average ([ceiling](../ceiling/README.md#results)).
+
 1. Repeat `finish_urgent_heuristic` with the current simulator on the same 480 design scenarios and check every final area against the first-round record. Use two aircraft and the same water settings as in the first round. All new variants attack burning cells only.
 2. Try variants only on the design half and record every flight. Sort the 480 scenarios by growth without aircraft, breaking ties by scenario ID. Screen the third scenario of each successive block of four (120 scenarios). Fly the six variants with the lowest paired means among those that beat the reference on the screen. If fewer than three beat the reference, fly the three with the lowest means anyway. Break ties by variant name.
 3. Compare mean area in hectares with `finish_urgent_heuristic` on the same scenarios. Report the paired mean difference and the 95 % interval from resampling whole activations (10,000 draws, seed 0). To show how the design winner varies within the design half, sort each activation by growth and scenario ID and alternate its scenarios between two groups of 240. This split is fixed before the flights; both groups still contribute to choosing that winner.
@@ -64,7 +66,7 @@ All 480 scenarios, against `finish_urgent_heuristic` (40.33 ha). The first two g
 | `most+elsewhere+rear20` | 40.31 | −0.02 | [−0.38, 0.34] | 71 / 337 / 72 | −0.03 | −0.01 | +0.16 | −0.17 |
 | `most+rear20` | 40.34 | +0.01 | [−0.33, 0.38] | 70 / 339 / 71 | +0.01 | +0.01 | +0.19 | −0.14 |
 
-**How much of this is chance.** The best of the 480 gains 0.18 and 0.22 ha on the two alternating groups, and 0.25 and 0.16 on the two sets of whole activations. The screen shows the danger: the best variant on activations B, `learnquit2+most+rear20`, gains 1.14 ha there and loses 0.51 on activations A. Its gain of 0.36 ha on the 120 screened scenarios fell to 0.11 on the 480. The intervals do not correct for having tried 44 variants, so the one below zero is weaker evidence than it looks.
+**How much of this is chance.** The best of the 480 gains 0.18 and 0.22 ha on the two alternating groups, and 0.25 and 0.16 on the two sets of whole activations. The screen shows the danger: the best variant on activations B, `learnquit2+most+rear20`, gains 1.14 ha there and loses 0.51 on activations A. Its gain of 0.36 ha on the 120 screened scenarios fell to 0.11 on the 480, and to 0.03 on the 360 that were not in the screen. The intervals do not correct for having tried 44 variants, so the one below zero is weaker evidence than it looks.
 
 **If three had to fly the confirmation half** they would be the first three of the table: they have the lowest means, and they separate giving up on resistant cells from preferring the rear. The advice is to fly none. The rule must gain 0.5 ha on both halves and all of them already fail on this one, and a close relative of the first, `learnquit2+leftover+most+score5_1_0`, gained only 0.09 ha over `most+score0_1_0` on the confirmation half in the first round.
 
@@ -337,13 +339,13 @@ By growth without aircraft:
 - **Unburned cells are worse than waiting.** Using them only when nothing burning is available costs about 0.4 ha, and closing pockets of the front does not help.
 - **Choosing by focus, or sharing foci between the aircraft, adds almost nothing** once started cells are finished.
 - **Skipping cells that the aircraft cannot reach in time** makes the rule worse, with the time estimated from what has been observed.
-- **Giving up on a cell that does not go out** gives 0.1 ha, too little to justify another condition.
+- **Giving up on a cell that does not go out** gives 0.1 to 0.2 ha, too little to justify another condition.
 
 ### Limits
 
 - The water model favours direct attack: a cell that is put out never lights again (D-108).
-- EMSR837 and EMSR590 have not been flown with these rules. "Finish a started cell" with up to three drops gained nothing there in the audit (+0.23 ha), so the gain measured here may not hold on them.
-- The means recorded for D-107 are 43.19 ha on training and 70.90 on selection (three seeds, D-107 in [DECISIONS](../../docs/DECISIONS.md)). They are next to 43.38 and 71.54 for `finish_urgent_heuristic`, without a paired comparison here.
+- On EMSR837 and EMSR590, flown once afterwards, `finish_urgent_heuristic` gains nothing over direct attack: −0.03 ha [−0.50, +0.38] ([EVALUATION](../../docs/EVALUATION.md#the-networks-against-the-best-written-rule-d-131-2026-12-25)).
+- The means recorded for D-107 are 43.19 ha on training and 70.90 on selection (three seeds, D-107 in [DECISIONS](../../docs/DECISIONS.md)). They are next to 43.38 and 71.54 for `finish_urgent_heuristic`; the paired comparison is in EVALUATION.
 - Where water does not act on burning cells, both rules follow the blind hold-aware rule. That case has a test but was not flown.
 
 ## Commands

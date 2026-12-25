@@ -53,7 +53,7 @@ Words the documents use without explaining them. Field names are in [SCENARIO_FO
 - **Paired difference:** the area burned by one controller minus the area burned by another in the same scenario, averaged. Negative means the first burned less.
 - **95 % interval:** the range of averages found when the scenarios are drawn again many times at random. If it includes zero, the difference is not established.
 - **Block interval** or **interval by mapped area:** the same, but drawing whole mapped areas instead of single scenarios. Scenarios on one map resemble each other, so this is usually the more cautious choice.
-- **Difficult fire:** in the later analyses, a scenario that grows by more than 50 ha without aircraft.
+- **Difficult fire:** in most analyses, a scenario that grows by more than 50 ha without aircraft. [FIRE_TYPES.md](FIRE_TYPES.md) uses another definition, by the share of the growth that a rule avoids, and says so.
 
 ## Labels
 

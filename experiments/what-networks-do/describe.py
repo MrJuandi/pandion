@@ -102,7 +102,7 @@ def summarize(rows: list[dict]) -> None:
         if not part:
             return
         others = np.mean([d[key] for d in part for key in d if key in {f"as {name}" for name in NAMES}])
-        print(f"  {label:26s} {len(part):6d} drops, {np.mean([d['options'] for d in part]):5.1f} burning cells to choose from | same cell as: another network "
+        print(f"  {label:27s} {len(part):6d} drops, {np.mean([d['options'] for d in part]):5.1f} burning cells to choose from | same cell as: another network "
               f"{100 * others:3.0f} %, finishing rule {100 * np.mean([d['as finishing rule'] for d in part]):3.0f} %, direct attack "
               f"{100 * np.mean([d['as direct attack'] for d in part]):3.0f} %, at random {100 * np.mean([1 / d['options'] for d in part]):3.0f} %")
     line("all", drops)
@@ -110,6 +110,9 @@ def summarize(rows: list[dict]) -> None:
         line(label, [d for d in drops if lo <= d["n"] < hi])
     for label, lo, hi in (("2 to 4 cells", 2, 4), ("5 to 15 cells", 5, 15), ("over 15 cells", 16, 9999)):
         line(label, [d for d in drops if lo <= d["options"] <= hi])
+    tried = TRAITS.index("drops already there")  # the rule takes the cell with most drops, so it stands above the middle if any has one
+    line("some cell already has drops", [d for d in drops if d["options"] > 1 and d["rule_rank"][tried] > 0.5])
+    line("no cell has drops yet", [d for d in drops if d["options"] > 1 and d["rule_rank"][tried] == 0.5])
     line("where the two rules differ", [d for d in drops if d.get("rules_agree") is False])
     print("\n  Place of the chosen cell among the burning ones (0 lowest, 1 highest, 0.5 at random), when there are more than four")
     part = [d for d in drops if d["options"] > 4]

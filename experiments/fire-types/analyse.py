@@ -129,6 +129,13 @@ def table(rows: list[dict], key: str) -> None:
               f"{saved[0]:3.0f} % {saved[1]:3.0f} % | {compare(x, 'network', 'direct')} | {compare(x, 'network', 'finishing')}")
 
 
+def hardest(rows: list[dict]) -> dict[str, list[dict]]:
+    """The difficult cases, and as many of the most intense and of those that grow most, which are known without flying a rule."""
+    difficult = [r for r in rows if r["difficulty"] == CLASSES[3]]
+    return {"share avoided": difficult, **{label: sorted(rows, key=lambda r: -r[key])[:len(difficult)]
+                                           for label, key in (("intensity", "focus_intensity_kw_m"), ("growth", "growth"))}}
+
+
 def auc(x: np.ndarray, y: np.ndarray) -> float:
     """Chance that a random member of the second group has a higher value than one of the first."""
     a, b = x[~y], x[y]
@@ -179,6 +186,9 @@ def main() -> None:
         for key in ("cluster", "difficulty"):
             print(f"\n== {name} fires by {key}")
             table(part, key)
+        print(f"\n== {name}: the difficult cases by three definitions\n  {'':14s} {'net - direct':>30s} {'finishing - direct':>38s} {'net - finishing':>38s}")
+        for label, chosen in hardest(part).items():
+            print(f"  {label:14s}" + "".join(f"   {compare(chosen, a, b)}" for a, b in (("network", "direct"), ("finishing", "direct"), ("network", "finishing"))))
     print("\n== Does any characteristic tell where the network beats direct attack? (Spearman with net - direct, growth over 10 ha)")
     big = {name: [r for r in rows if r["set"] == name and r["growth"] > 10] for name in ("training", "selection", "unseen")}
     for c in (*SHOWN, "growth"):

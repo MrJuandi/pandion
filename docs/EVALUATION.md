@@ -9,7 +9,7 @@ How policies are compared, and the results of the main configuration (D-107). Ev
 
 ## Where the evidence stands
 
-Written on 2026-12-24. Differences are hectares burned by the policy (mean of three networks) minus the rule; negative means the policy burns less. All of it is inside this simulator.
+Written on 2026-12-24, last changed on 2026-12-25. Differences are hectares burned by the policy (mean of three networks) minus the rule; negative means the policy burns less. All of it is inside this simulator.
 
 | Question | Answer | Evidence |
 |---|---|---|
@@ -126,13 +126,13 @@ Policy (mean of three seeds) minus direct attack, in hectares; intervals are 95 
 - **The seeds disagree:** in 39 % of the difficult unseen cases they differ by more than 5 ha. One case (`emsr837_aoi07-06-mf01`: 227, 345 and 225 ha against 227) moves the mean from −1.65 to −0.93.
 - **Against the fair rule** the policy is better in every band of growth: −8.63 ha over 50 ha on the unseen scenarios.
 
-Reading: either the network has memorised part of its fires or the unseen areas differ in some other way. EMSR837 has 51 of the 56 difficult unseen cases, in four separate burnt areas, where the mean difference goes from −2.3 to +0.3 ha. Among the training activations with five or more difficult cases it goes from −14 to +1 ha, so a single one says little. The selection fires, which were not trained on, point to the second explanation, but they chose the weights and are optimistic. [GENERALISATION_PLAN.md](GENERALISATION_PLAN.md) proposes the experiment that separates both (D-126).
+Reading: either the network has memorised part of its fires or the unseen areas differ in some other way. A later comparison supports the second: a rule without weights loses its advantage there too ([FIRE_TYPES](FIRE_TYPES.md#networks-against-direct-attack)). EMSR837 has 51 of the 56 difficult unseen cases, in four separate burnt areas, where the mean difference goes from −2.3 to +0.3 ha. Among the training activations with five or more difficult cases it goes from −14 to +1 ha, so a single one says little. The selection fires, which were not trained on, point to the second explanation, but they chose the weights and are optimistic. [GENERALISATION_PLAN.md](GENERALISATION_PLAN.md) proposes the experiment that separates both (D-126).
 
-Limits: `gap.py` was written after seeing the first table and is exploratory. The training and selection flights were made before the fixes of D-116. A split by map edge, chosen after seeing the data: 24 of the 56 difficult unseen fires reach the edge of the map without aircraft, and there the difference is +0.57 ha [−1.99, +3.35], against −2.06 [−3.60, −0.46] in the other 32; training does not support that the edge is the cause (−6.01 with edge, −5.47 without).
+Limits: `gap.py` was written after seeing the first table and is exploratory. The training and selection flights were made before the fixes of D-116. A split by map edge, chosen after seeing the data: 24 of the 56 difficult unseen fires reach the edge of the map without aircraft, and there the difference is +0.57 ha [−1.99, +3.35] (resampling starting configurations), against −2.06 [−3.60, −0.46] in the other 32; training does not support that the edge is the cause (−6.01 with edge, −5.47 without).
 
 ### Which fires are difficult, and who does better in each kind (2026-12-25)
 
-Full tables: [FIRE_TYPES.md](FIRE_TYPES.md). Stored flights only (`runs/fire-types-20261225`). The difficult cases are intense fires in dry shrub: the intensity at the foci alone separates them from the easy ones with AUC 0.93, and the wind and the slope say little. Against direct attack the networks gain only there: −1.19 ha [−1.99, −0.71] in the 76 difficult unseen cases, −6.27 [−8.25, −4.50] in the 331 of training, and nothing in the easy ones. Against the finishing rule that advantage goes to −0.98 [−1.98, +0.26] and −1.11 [−2.02, −0.33]. No characteristic tells beforehand where the networks win.
+Full tables: [FIRE_TYPES.md](FIRE_TYPES.md). Stored flights only (`runs/fire-types-20261225`). The difficult cases are intense fires in dry shrub: the intensity at the foci alone separates them from the easy ones with AUC 0.93, and the wind and the slope say little. Against direct attack the networks gain only there: −1.19 ha [−1.99, −0.71] in the 76 difficult unseen cases, −6.27 [−8.25, −4.50] in the 331 of training, and nothing in the easy ones. Against the finishing rule there is no established difference: −0.98 [−1.98, +0.26] and −1.11 [−2.02, −0.33] with this definition of difficult, and +0.33 [−0.43, +1.22] in training when the difficult cases are chosen by their intensity. Outside training the advantage over direct attack shrinks, but that of the finishing rule, which has no weights, shrinks as much (−5.16 to −0.21), so the shrinking alone is no sign of memorising.
 
 These bands come from the share of the growth that the fair rule avoids, not from the growth as in the section above, so their figures are not the same.
 
@@ -198,9 +198,11 @@ Mean of the three networks minus the rule, in hectares:
 
 On the fires that grow over 50 ha without aircraft: −1.22 [−2.25, +0.82] unseen (56), −1.07 [−2.72, +0.20] selection (69) and +0.30 [−0.90, +1.63] training (277). On selection and training the intervals resample activations.
 
-- **No set shows an advantage of the networks on average**, including the 928 scenarios they trained on, where they would have it if they had learned something the rule does not do. By the criterion, there is no established difference.
+- **No set shows an advantage of the networks on average**, including the 928 scenarios they trained on, where they would have it if they had learned something the rule does not do. By the criterion, there is no established difference. That is not a proof that they are equal: the 90 % intervals leave room for the networks to be up to 0.8 ha better.
+- **Single cases decide the means.** The −0.29 ha on the unseen fires comes from one scenario (`emsr837_aoi07-06-mf01`, −83 ha); without it the mean is −0.03 [−0.21, +0.17]. On the selection fires, which chose the weights, the last checkpoint of each network instead of the chosen one leaves −0.10 of the −0.64 ha.
+- **Easy cases hide the size of the differences.** In 178 of the 312 unseen cases the fire grows 10 ha or less and nothing separates the good controllers. In the other 134 the networks burn 7.01 ha less than the fair rule [−9.67, −4.78], 0.76 less than direct attack [−1.39, −0.05] and 0.68 less than the finishing rule [−1.56, +0.19].
 - **One subgroup does, in the training fires.** Where the fire grows 10 to 50 ha without aircraft, the networks burn 1.24 ha less than the rule [−1.97, −0.66] in the 213 training cases and 1.76 less [−2.64, −0.84] in the 78 of the confirmation half. In the 78 unseen cases of that size it is −0.29 [−0.99, +0.22], and above 50 ha of growth the training fires show nothing (+0.30 [−0.90, +1.63]). It is exploratory: one of several bands, without a correction for looking at many, in fires the networks trained on. An interval that includes zero does not prove that two controllers are equal either.
-- **The rule does not beat direct attack on the unseen fires** either: −0.03 [−0.50, +0.38], against −2.36 on selection and −2.12 [−3.84, −0.99] on the confirmation half. On the unseen fires every good controller ends within half a hectare.
+- **The rule does not beat direct attack on the unseen fires** either: −0.03 [−0.50, +0.38], against −2.36 on selection and −2.12 [−3.84, −0.99] on the confirmation half. On the unseen fires every good controller ends within 0.6 ha.
 - **What it changes:** the advantage of the networks over direct attack on training and selection (−2.25 and −3.00) comes from something that a two-line rule also does. A later claim that a network decides better has to be made against this rule.
 - **Limits:** the test on the unseen fires is not fully blind, because a similar rule of the audit had flown there; the selection fires chose the weights of the networks; the rule was designed on half of the training fires. The recorded network flights were used, before the fixes of D-116, which change one flight of 936 by 3 ha.
 
@@ -216,14 +218,14 @@ Today one network gives the orders of both aircraft. Before training separate on
 | The same network, without the inputs that describe the other aircraft | +0.63 [0.00, +1.37] | +1.07 [+0.50, +2.11] | **+0.80 [+0.29, +1.35]** |
 
 - **Sharing the network gives no coordination that two strangers lack.** By the criterion it does not matter (interval inside ±0.5 ha) on the unseen fires and on both sets together; selection alone, with four activations, is not clear.
-- **Knowing what the other aircraft is doing does matter**, by the criterion on selection and on both sets together, and at the limit on the unseen ones. It mixes two things, because the networks never flew without that information: what it is worth and the surprise of missing it. Their memory still received the turns of the other aircraft, so it is not an upper limit either.
+- **Knowing what the other aircraft is doing does matter** to these three networks (+0.68, +1.47 and +0.25 ha), by the criterion on selection and on both sets together, and at the limit on the unseen ones, where one scenario gives most of it (+49 ha; without it, +0.26). It mixes two things, because the networks never flew without that information: what it is worth and the surprise of missing it. Their memory still received the turns of the other aircraft, so it is not an upper limit either.
 - **What it does not answer:** whether separate agents would learn better. Three arms with one recipe (`one`, `separate`, `blind`) are waiting for the processor, with their criterion already written ([experiments/teams](../experiments/teams/README.md)).
 
 Check: of the 657 flights with the same network in both aircraft, 656 repeat the recorded area. The other is the one that the fixes of D-116 change by 3 ha.
 
 ### What the networks have learned to do (2026-12-25)
 
-The networks and the finishing rule burn the same on average, which leaves open whether they do the same thing. Each D-107 network was flown again as published, and at every drop the script wrote down which cell the other two networks and the two rules would have chosen in that situation (`python -m experiments.what-networks-do.describe`, records in `runs/what-networks-do-20261225`). The scenarios are those that grow over 10 ha without aircraft on the unseen and selection fires, and 160 of the training ones. All the flights repeat the recorded areas. It describes these flights, without a criterion written before.
+No difference on average is established between the networks and the finishing rule, which leaves open whether they do the same thing. Each D-107 network was flown again as published, and at every drop the script wrote down which cell the other two networks and the two rules would have chosen in that situation (`python -m experiments.what-networks-do.describe`, records in `runs/what-networks-do-20261225`). The scenarios are those that grow over 10 ha without aircraft on the unseen and selection fires, and 160 of the training ones. 1,134 of the 1,137 flights repeat the recorded area; the other three differ by 1, 1 and 3 ha because they were recorded before the fixes of D-116. It describes these flights, without a criterion written before.
 
 | When there are several burning cells to choose from | Unseen and selection (219) | Training (160) |
 |---|---|---|
@@ -232,14 +234,16 @@ The networks and the finishing rule burn the same on average, which leaves open 
 | Same cell as direct attack | 17 % [12, 26] | 9 % [7, 10] |
 | Same cell as choosing at random | 17 % | 18 % |
 
-- **They found the finishing rule on their own.** 92 to 94 % of their drops fall on burning cells, and a network agrees with the rule almost as often as with another network. Nobody showed them that rule, which was written a month later. With direct attack they agree no more than by chance.
-- **Where they differ, they choose isolated cells.** Among more than four burning cells, 0 being the one with fewest burning neighbours within two cells and 1 the one with most, the networks choose at 0.23 and the rule at 0.39 (0.25 and 0.37 in training). They also insist less on the cell that has burned longest (0.56 against 0.81). Written as a rule, preferring isolated cells gains nothing ([second round of rules](../experiments/rules/README.md#second-round)).
-- **They agree less as the fire grows:** with 2 to 4 burning cells two networks choose the same one 71 % of the times, and with more than 15, 35 %. The areas are almost the same, so many of those choices are worth the same.
+- **They learned on their own to finish what they started.** 92 to 94 % of their drops fall on burning cells. When some of those cells already have drops, a network chooses the same one as the finishing rule 59 % of the times, against 13 % by chance. Nobody showed them that rule, which was written a month later. With direct attack they agree no more than by chance.
+- **They do not start new cells as the rule does.** When no burning cell has drops yet, they agree 29 % of the times, against 22 % by chance, and in training 18 % against 24 %.
+- The table leaves out waits. Counting them as a choice, a network does the same as another 41 % of the times and as the rule 29 %.
+- **Where they differ, they choose isolated cells.** Among more than four burning cells, 0 being the one with fewest burning neighbours within two cells and 1 the one with most, the networks then choose at 0.22 and the rule at 0.48 (0.25 and 0.45 in training). They also insist less on the cell that has burned longest (0.41 against 0.83). Written as a rule, preferring isolated cells gains nothing ([second round of rules](../experiments/rules/README.md#second-round)).
+- **They agree less as the fire grows:** with 2 to 4 burning cells two networks choose the same one 71 % of the times, and with more than 15, 35 %. The mean areas are almost the same, so many of those choices are worth the same.
 - **Two of the three often wait** with water on board and a burning cell to attack, which the rule never does: 2,951 and 1,909 times in the 219 scenarios, against 73 for the third. The next section measures what it costs.
 
 ### Do the networks lose area by waiting? (2026-12-25)
 
-A network can wait with water on board while cells burn. In one unseen scenario v1 waits the whole hour and 18 ha burn, against 3 with the other two. One cause is the way of choosing: waiting is one action and dropping is split among many cells, so the most likely single action can be waiting although dropping, all cells together, is more likely. Two other ways of choosing were flown with the same weights and a criterion written before (`runs/waits-20261225`; `python -m experiments.what-networks-do.waits`).
+A network can wait with water on board while cells burn. In one unseen scenario v1 drops once, waits the rest of the hour and 18 ha burn, against 3 with the other two. One cause is the way of choosing: waiting is one action and dropping is split among many cells, so the most likely single action can be waiting although dropping, all cells together, is more likely. Two other ways of choosing were flown with the same weights and a criterion written before (`runs/waits-20261225`; `python -m experiments.what-networks-do.waits`).
 
 | Mean of the three networks, ha | Training, design (160) | Unseen (312) | Selection (128) |
 |---|---|---|---|
@@ -248,8 +252,8 @@ A network can wait with water on board while cells burn. In one unseen scenario 
 | Never wait with a burning cell to attack | 78.57 | not flown | not flown |
 | **Second row minus the first** | −0.08 [−0.17, +0.01] | **−0.06 [−0.13, +0.004]** | −0.08 [−0.16, −0.01] |
 
-- **Not confirmed.** The criterion asked for an upper limit below zero on the unseen fires, and it is just above. If there is a gain, it is under 0.15 ha, so the published way of choosing stays.
-- **Waiting is mostly harmless.** The second way takes away half of the waits of v1 and four fifths of those of v2, and their means move by about 0.1 ha. Forbidding them makes v2 1.0 ha worse on the training fires [+0.3, +1.7]: some waits are good. The rare bad ones cost a lot (15 and 19 ha in one unseen scenario each).
+- **Not confirmed.** The criterion asked for an upper limit below zero on the unseen fires, and it is just above. If there is a gain, it is under 0.2 ha, so the published way of choosing stays.
+- **Waiting is mostly harmless.** The second way takes away half of the waits of v1 and four fifths of those of v2, and their means move by about 0.1 ha. Forbidding them makes v2 1.0 ha worse on the training fires [+0.3, +1.7], v3 0.1 worse and v1 0.6 better [−1.7, +0.5], so no network clearly gains from it. The rare bad ones cost a lot (15 and 19 ha in one unseen scenario each).
 - **It does not explain the tie with the finishing rule:** −0.36 [−0.88, +0.02] on the unseen fires, instead of −0.30 as published with the same code.
 - **For a next network:** decide first whether to drop and then where, so that the number of cells does not count against dropping.
 

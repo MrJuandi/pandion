@@ -6,7 +6,7 @@ Written on 2026-12-24, before any training. Decision D-126. **Status: steps 1 to
 
 ## Question
 
-On difficult fires D-107 beats direct attack by 5.6 ha where it trained and by 0.9 ha on the unseen activations ([analysis](EVALUATION.md#d-107-against-direct-attack-by-difficulty-2026-12-24)). Fire size does not explain it. Two explanations remain:
+On difficult fires D-107 beats direct attack by 5.6 ha where it trained, and by 0.9 ha on the unseen activations, a difference that is not established ([analysis](EVALUATION.md#d-107-against-direct-attack-by-difficulty-2026-12-24)). Fire size does not explain it. Two explanations remain:
 
 - **Memorising:** the network learned part of its own fires and carries less to new ones.
 - **Unusual test areas:** 51 of the 56 difficult unseen cases come from one activation, EMSR837, in four separate areas.

@@ -235,13 +235,14 @@ came from the owner; only the abstracts of these papers were read.
 
 - The two aircraft are identical and share the aim, which is where sharing a network is expected to work best. Nothing read here suggests that separate
   networks should do better; they could need more samples, because each one learns from half of the decisions.
-- The [flights without training](EVALUATION.md#one-network-for-both-aircraft-or-one-for-each-what-can-be-said-without-training-2026-12-25) agree: what
-  matters is seeing the other aircraft, not sharing the network. The [three trainings](../experiments/teams/README.md) will say it properly.
+- The [flights without training](EVALUATION.md#one-network-for-both-aircraft-or-one-for-each-what-can-be-said-without-training-2026-12-25) point the same
+  way: hiding the other aircraft costs area, and mixing networks shows no cost. Whether separate networks learn better needs the
+  [six trainings](../experiments/teams/README.md) that are waiting.
 - Separate networks would make sense with aircraft that do different work, such as a coordinator or a retardant aircraft beside the two skimmers.
 
 ## Ranked actions
 
-Costs are estimates from times recorded in this repository: about 2.4 hours to train one network, minutes to fly the rules. None has been done.
+Costs are estimates from times recorded in this repository: about 2.4 hours to train one network, minutes to fly the rules. Action 3 is done. The options for 2 and 4 are ready and the written rules have flown them ([results](EVALUATION.md#does-the-finishing-rule-survive-other-conditions-d-130-and-d-132-2026-12-25)); the networks have not.
 
 | # | Action | Cost | Benefit |
 |---|---|---|---|
@@ -259,7 +260,7 @@ help training, although new test fires are still needed.
 
 ## Sources
 
-"Text": full text open, relevant parts read. "Abstract": only the abstract was available to us. All consulted on 2026-12-24.
+"Text": full text open, relevant parts read. "Abstract": only the abstract was available to us. Consulted on 2026-12-24; sources 41 to 46 on 2026-12-25.
 
 Every link was checked that day. Some sites block automated requests: CSIRO, Wiley, MIT Press, Nature, IEEE, Elsevier, Zenodo, the US Forest
 Service, Natural Hazards Research Australia and the Canadian government. For those, title and authors were matched with the Crossref or DataCite
