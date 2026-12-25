@@ -1,6 +1,6 @@
 # New fires: which ones could Pandion use?
 
-Criteria written on 2026-12-24, before looking at any candidate. **Status: first pass done; the fuel is pending because the CORINE service is not answering.**
+Criteria written on 2026-12-24, before looking at any candidate. **Status: first pass done. The service with the fuel does not answer, but the same map can now be read [from a file](#corine-from-a-local-file); the second pass has not been run.**
 
 ## Why
 
@@ -75,5 +75,17 @@ python -m pandion.cems_catalog fetch-landcover --activation EMSR921 --clc2018 /p
 - An extract made from a file records its name, MD5 and record, and so does the provenance of a scenario built from it. Extracts from the service are unchanged.
 - The pinned extracts of the catalog cannot be reproduced byte for byte from a file: keep them. An existing extract is not replaced.
 - A polygon belongs to a box when its WGS84 vertices, joined by straight segments in longitude and latitude, meet the box (`pandion/clc_gpkg.py`).
+
+**Checked against the service (2026-12-25).** The 22 areas of the catalog whose fuel had been downloaded from the service were read again from the file and their scenarios built both ways:
+
+| | Result |
+|---|---|
+| Polygons | the same 23,167 and 367 water bodies, with the same class and in the same order |
+| Fuel and water grids | equal in all 1,423,576 cells of 100 m |
+| Refill points | the same; in 6 areas one coordinate changes by 1 cm or one surface by 0.01 ha, by rounding |
+| Outlines | within 0.2 mm in 17 areas; a few polygons drawn again in EMSR921 and in AOI06, AOI07, AOI16 and AOI17 of EMSR837 |
+| Time | 2 to 11 s per area |
+
+The largest redrawn outline moves 20 ha between two kinds of farmland in EMSR921; the others change the area of a polygon by about 0.1 ha or less. In four areas a ring that touches itself comes as two. So the copy is not the same edition to the last vertex, although it gives the same fuel and water here. Records: `runs/new-fires-20261224/corine-file`.
 
 The inventory rejects an area if its AOI layer contains non-finite JSON numbers. It records the error for that area and continues.
