@@ -12,6 +12,7 @@ from experiments.ceiling.changed import CHANGES, change, compare
 from experiments.ceiling.changed import summarize as share_kept
 from experiments.ceiling.explain import decision, decode_plan, explain, features, match_scenarios, read_rows, simplify
 from experiments.ceiling.search import RULES, fly, load_scenarios, search
+from experiments.ceiling import several
 from experiments.ceiling.tell import ranks, summarize
 from pandion.geographic_family import build_synthetic_cems_fixture, generate_geographic_scenario
 from pandion.geographic_integrated import run_geographic_integrated
@@ -96,6 +97,24 @@ class FlightTests(unittest.TestCase):
         self.assertGreater(len({tuple(pair) for pair in got["areas"].values()}), 2)
         with self.assertRaisesRegex(ValueError, "does not repeat"):
             compare((self.scenario, {**self.found, "urgent": self.found["urgent"] + 1}))
+
+    def test_a_plan_for_several_hours_lowers_their_mean_and_flies_hours_it_did_not_see(self):
+        drawn = several.drawn_hours(self.scenario)
+        self.assertEqual(drawn, several.drawn_hours(self.scenario))
+        self.assertEqual(len({str(hour["fire"]["wind_to_m_s"]) for hour in [self.scenario, *drawn]}), 5)
+        hours = [self.scenario, *drawn]
+        mean = lambda plan: sum(fly(hour, plan, RULE)[0] for hour in hours) / len(hours)
+        plan = several.search_hours(hours, 30, "seed")
+        self.assertLess(mean(plan), mean({}))
+        for index in plan:  # every change that is left helps
+            self.assertGreater(mean({key: cell for key, cell in plan.items() if key != index}), mean(plan))
+        row = several.compare((self.scenario, 5))
+        self.assertEqual(set(row["areas"]), {"recorded", *CHANGES})
+        self.assertEqual(row["areas"]["wind_x1.1"]["rule"], fly(change(self.scenario, "wind_x1.1"), {}, RULE)[0])
+        result = several.summarize([row, {**row, "activation_id": "EMSR999_AOI01"}])
+        expected = sum(row["areas"][name]["several hours"] - row["areas"][name]["rule"] for name in CHANGES) / len(CHANGES)
+        self.assertEqual(result["unseen hours"]["several hours - rule"]["mean"], round(expected, 2))
+        self.assertEqual(result["incidents"], 2)
 
 
 class AnalysisTests(unittest.TestCase):

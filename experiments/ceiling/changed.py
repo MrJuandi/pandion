@@ -25,8 +25,12 @@ CHANGES = {"wind_x0.9": (0.9, 0, 1), "wind_x1.1": (1.1, 0, 1), "wind_10_left": (
 
 
 def change(scenario: dict, name: str) -> dict:
-    """A copy of the scenario with one change during the whole hour."""
-    speed, left, dead = CHANGES[name]
+    """A copy of the scenario with one change of CHANGES during the whole hour."""
+    return changed_hour(scenario, *CHANGES[name])
+
+
+def changed_hour(scenario: dict, speed: float, left: float, dead: float) -> dict:
+    """A copy with the wind ``speed`` times as strong and turned ``left`` degrees, and the dead fuel ``dead`` times as moist."""
     result = deepcopy(scenario)
     fire, forcing = result["fire"], (result.get("environment") or {}).get("forcing") or []
     for record, key in [(fire, "wind_to_m_s"), *((interval, "midflame_wind_to_m_s") for interval in forcing)]:

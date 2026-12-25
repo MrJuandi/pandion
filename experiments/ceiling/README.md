@@ -115,6 +115,29 @@ recognised from what the aircraft sees; that is a separate question.
 
 Being measured: the training fires, which are the main set of the criterion.
 
+### Can fixed orders gain without the exact weather?
+
+Yes, by the criterion written before the flights. The search was repeated on 40 training cases of 18 incidents, but a change was kept only if the mean of five possible
+hours did not get worse: the recorded one and four with other winds and fuel moisture (up to 10 % and 10 degrees). The plans then flew the six changed hours of the table above, which the search did not see.
+
+| Minus the finishing rule, in hectares | Recorded hour | Six hours it did not see |
+|---|---|---|
+| Plan for the recorded hour | −6.03 [−8.45, −3.59] | −3.30 [−4.55, −1.96] |
+| **Plan for several hours** | −5.78 [−8.79, −3.21] | **−4.24 [−6.18, −2.58]** |
+| Second minus first | +0.25 [−0.85, +1.15] | −0.93 [−2.35, +0.27] |
+
+- The rule burns 67.6 ha in the hours that the search did not see, so the plan saves 6 %. It is better in 28 cases, equal in 10 and worse in 2 (by 0.7 ha at most). The criterion asked for a lower limit of more than 2 ha.
+- It changes five orders of the rule on average, and never looks at the fire again.
+- **What it means:** there are better orders than those of the rule that hold when the weather is a little different. They still depend on the terrain and on where the fires are, which the aircraft
+  sees too, and they come from flying each hour thousands of times with the simulator, which no controller here may do. With 500 tries the search is far from finished, so the margin may be larger.
+- It does not show that a network can find them, nor that they hold with much larger changes of weather. Planning for several hours is not shown to be better than planning for one.
+
+```sh
+python -m experiments.ceiling.several --family "$FAMILY" --scenarios "$SCENARIOS" --tries 500 --output runs/ceiling/several.json
+```
+
+The scenarios and the rows are in `runs/ceiling-20261225` (`several-ids.json`, `several.json`).
+
 ### Can a network learn from the plans?
 
 Not with the first attempt. It is a measurement about what can be learned, on training fires only, with the criterion written before
