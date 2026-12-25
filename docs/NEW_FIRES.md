@@ -1,6 +1,6 @@
 # New fires: which ones could Pandion use?
 
-Criteria written on 2026-12-24, before looking at any candidate. **Status: first pass done. The service with the fuel does not answer, but the same map can now be read [from a file](#corine-from-a-local-file); the second pass has not been read yet. The [rules for using the areas](#rules-for-choosing-and-using-them-2026-12-25) were written before it.**
+Criteria written on 2026-12-24, before looking at any candidate. **Status: both passes done. 53 areas are candidates and 8 of them are likely difficult ([result](#second-pass-2026-12-25)). None has been simulated yet, and the [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before the second pass.**
 
 ## Why
 
@@ -64,6 +64,36 @@ Written before reading the fuel of any of the 83 areas. The owner approved the f
 5. **The test is flown once,** after the recipe and the weights are fixed. Until then no rule or network flies over its areas.
 
 Ten areas show a difference of 2 ha about four times out of five; 1 ha needs about 31 ([NEXT_TRAINING](NEXT_TRAINING.md#what-a-next-training-has-to-show)). So a real advantage of 1 ha would probably end without a conclusion.
+
+## Second pass (2026-12-25)
+
+Fuel and water of the 83 pending areas, read from the [CORINE file](#corine-from-a-local-file) after the rules above were committed. No area failed or is left pending.
+
+| Result | Areas |
+|---|---|
+| Candidate | 53, in 44 fires |
+| No fresh water to scoop within 30 km | 21 |
+| Under half of the window is burnable | 7 |
+| No room for two separate ignitions | 1 |
+| Within 10 km of another candidate | 1 |
+
+**Only 8 candidates have at least 30 % of dry shrub,** in 8 fires; the guess was about 20.
+
+| Area | Country | Dry shrub | Fresh water |
+|---|---|---:|---:|
+| EMSR889 AOI01 | France | 61 % | 3.8 km |
+| EMSR679 AOI01 | Greece | 54 % | 16.3 km |
+| EMSR812 AOI01 | Spain | 44 % | 28.2 km |
+| EMSR689 AOI02 | Greece | 36 % | 2.0 km |
+| EMSR688 AOI01 | Greece | 36 % | 29.0 km |
+| EMSR730 AOI01 | Greece | 34 % | 14.1 km |
+| EMSR817 AOI01 | Spain | 33 % | 10.4 km |
+| EMSR908 AOI01 | Spain and Portugal | 32 % | 8.6 km |
+
+- **They are not enough.** By the rules all of them would be for the test and none for training, and simulation may still discard some.
+- **Fresh water is what discards most dry shrub.** Another 8 Greek areas have at least 30 % and fail only that criterion: EMSR673, 678, 735, 743, 819, 823, 828 and 832 (AOI01 in all). A CL-415 can also scoop from the sea, which this inventory does not count.
+  Counting it could give up to 16 areas. Their distance to usable sea and to each other has not been checked, and waves are not modelled.
+- Counting the sea would change a criterion after seeing this table, though before any flight. The owner decides; if it is done, it must be said beside every result.
 
 ## Command
 
