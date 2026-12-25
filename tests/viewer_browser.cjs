@@ -230,7 +230,7 @@ write_viewer_html([base,long,third,static,high,fleet,short,constant,*finishing],
     // Weather without intervals is what the decisions observed; without either, the viewer says that it does not know.
     await page.selectOption('#scenario-select', 'constant');
     const jump = page.getByRole('combobox', {name:'Jump to a recorded water drop'});
-    await jump.selectOption('0');
+    await jump.press('d');
     assert.equal(await slider.inputValue(), '90.25');
     assert.match(await page.locator('#inspector-status').textContent(), /Last drop at 01:30/);
     for (const [time, wind, cell] of [['0', 'Wind 2.8 m/s toward N', '2.8 m/s · N'], ['119', 'Wind 2.8 m/s toward N', '2.8 m/s · N'], ['120', 'Wind 4 m/s toward E', '4 m/s · E']]) {
