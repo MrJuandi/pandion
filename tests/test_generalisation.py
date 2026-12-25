@@ -281,7 +281,8 @@ class RunMapsTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.out = Path(tmp.name)
+        self.out = Path(tmp.name) / "map outputs"
+        self.out.mkdir()
         self.comparison = self.out / "maps-compared.json"
         (self.out / "data").mkdir()
         (self.out / "data/collected.json").touch()
@@ -291,16 +292,21 @@ set -eu
 case "$2" in
   fit) mkdir "$6"; touch "$6/maps.json"; printf '%s\n' "$@" > "$6/args";;
   compare) echo '{"compared": true}'; exit "$COMPARE_STATUS";;
-  fires) echo EMSR538 EMSR898;;
+  fires)
+    echo EMSR538
+    if [ "$FIRES_STATUS" != 0 ]; then exit "$FIRES_STATUS"; fi
+    echo EMSR898
+    ;;
   *) exit 99;;
 esac
 """)
         self.fake.chmod(0o755)
 
-    def run_maps(self, *folds, compare_status="0", out=None):
+    def run_maps(self, *folds, compare_status="0", fires_status="0", out=None):
         return subprocess.run([str(FOLDER / "run_maps.sh"), *folds], capture_output=True, text=True,
                               env={**os.environ, "PYTHON": str(self.fake), "RUNS": str(self.out),
-                                   "OUT": str(out or self.out), "COMPARE_STATUS": compare_status})
+                                   "OUT": str(out or self.out), "COMPARE_STATUS": compare_status,
+                                   "FIRES_STATUS": fires_status})
 
     def test_run_maps_skips_finished_fold(self):
         (self.out / "maps-fold1").mkdir()
@@ -323,6 +329,11 @@ esac
         result = self.run_maps("1", compare_status="7")
         self.assertEqual(result.returncode, 7, result.stderr)
         self.assertFalse(self.comparison.exists())
+        self.assertFalse((self.out / "maps-fold1").exists())
+
+    def test_run_maps_stops_on_failed_fold_lookup(self):
+        result = self.run_maps("1", fires_status="7")
+        self.assertEqual(result.returncode, 7, result.stderr)
         self.assertFalse((self.out / "maps-fold1").exists())
 
     def test_run_maps_turns_are_opt_in(self):

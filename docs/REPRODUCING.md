@@ -17,7 +17,7 @@ RUNS=runs WORKERS=9 experiments/headline-d107/evaluate.sh   # 7 minutes with 9 w
 experiments/headline-d107/train.sh 42                       # one seed of the recipe
 ```
 
-`experiments/headline-d107/package.py --runs RUNS --output FILE.zip` checks the same files and the scenarios, and puts them in one reproducible ZIP with the [model card](../experiments/headline-d107/MODEL_CARD.md). It never includes the reserved scenarios. Three of the recorded files (`v1.json`, the scenario manifest and the imagery `sources.json`) contain paths of the computer where they were made, so the ZIP carries copies with only the file names; the originals are checked first and do not change. Inside the ZIP, `SHA256SUMS` describes the published files, `SHA256SUMS.original` is the list in this repository, and `CLEANED.txt` names the three copies. To score an unpacked ZIP:
+`experiments/headline-d107/package.py --runs RUNS --output FILE.zip` checks the same files and the scenarios, and puts them in one reproducible ZIP with the [model card](../experiments/headline-d107/MODEL_CARD.md). It rejects JSON with non-finite numbers, including exponents that overflow. It never includes the reserved scenarios. Three of the recorded files (`v1.json`, the scenario manifest and the imagery `sources.json`) contain paths of the computer where they were made, so the ZIP carries copies with only the file names; the originals are checked first and do not change. Inside the ZIP, `SHA256SUMS` describes the published files, `SHA256SUMS.original` is the list in this repository, and `CLEANED.txt` names the three copies. To score an unpacked ZIP:
 
 ```sh
 RUNS=folder SUMS=folder/SHA256SUMS WORKERS=9 experiments/headline-d107/evaluate.sh

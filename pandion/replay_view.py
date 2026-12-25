@@ -2,8 +2,13 @@
 from __future__ import annotations
 
 from copy import deepcopy
-import math
+from sys import float_info
 from typing import Any
+
+
+def _finite_number(value: Any) -> bool:
+    # Compare directly so an integer outside the float range is rejected without coercion.
+    return isinstance(value, (int, float)) and -float_info.max <= value <= float_info.max
 
 
 def _raster(value: Any, rows: int, cols: int, name: str, default: Any) -> list:
@@ -30,21 +35,21 @@ def normalize_replay(replay: dict) -> dict:
         raise ValueError("replay dimensions disagree with arrival_time_s")
     size = grid.get("cell_size_m", out.get("cell_size_m", obs.get("cell_size_m")))
     # Old replay files without a recorded resolution are ambiguous, not 50 m maps.
-    if not isinstance(size, (int, float)) or not math.isfinite(size) or size <= 0:
+    if not _finite_number(size) or size <= 0:
         raise ValueError("replay must record a finite positive cell_size_m")
     out["grid"] = {"rows": rows, "cols": cols, "cell_size_m": size}
     out["arrival_time_s"] = _raster(arrival, rows, cols, "arrival_time_s", None)
     for row in arrival:
-        if any(v is not None and (not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0) for v in row):
+        if any(v is not None and (not _finite_number(v) or v < 0) for v in row):
             raise ValueError("arrival_time_s must contain nonnegative finite seconds or null")
     horizon = out.get("horizon_s", 0)
-    if not isinstance(horizon, (int, float)) or not math.isfinite(horizon) or horizon < 0:
+    if not _finite_number(horizon) or horizon < 0:
         raise ValueError("horizon_s must be nonnegative finite seconds")
     out["horizon_s"] = horizon
     out["fuel_grid"] = _raster(out.get("fuel_grid", obs.get("fuel_model")), rows, cols, "fuel_grid", None)
     out["elevation_m"] = _raster(out.get("display_elevation_m", out.get("elevation_m", obs.get("elevation_m"))), rows, cols, "elevation_m", None)
     for row in out["elevation_m"]:
-        if any(v is not None and (not isinstance(v, (int, float)) or not math.isfinite(v)) for v in row):
+        if any(v is not None and (not _finite_number(v)) for v in row):
             raise ValueError("elevation_m must contain finite metres or null")
     out["water_mask"] = _raster(out.get("water_mask"), rows, cols, "water_mask", False)
     if any(not isinstance(v, bool) for row in out["water_mask"] for v in row):
@@ -52,7 +57,7 @@ def normalize_replay(replay: dict) -> dict:
     crs = out.get("crs", "UNKNOWN")
     out["crs"] = crs.get("code", "UNKNOWN") if isinstance(crs, dict) else crs
     out["origin_m"] = list(out.get("origin_m", out.get("origin_utm", [0, 0])))
-    if len(out["origin_m"]) != 2 or any(not isinstance(v, (int, float)) or not math.isfinite(v) for v in out["origin_m"]):
+    if len(out["origin_m"]) != 2 or any(not _finite_number(v) for v in out["origin_m"]):
         raise ValueError("origin_m must contain two finite metre coordinates")
     # An explicit malformed identity must never silently merge two trajectories.
     for field in ("aircraft_track", "decisions", "drops", "aircraft_initial_state"):

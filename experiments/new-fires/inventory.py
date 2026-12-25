@@ -137,7 +137,7 @@ def bounds_of(archive: Path) -> tuple[float, float, float, float]:
         names = [n for n in z.namelist() if n.endswith(".json")]
         if not any("observedEventA" in n for n in names) or not any("areaOfInterestA" in n for n in names):
             raise ValueError("package without burnt area")
-        data = json.loads(z.read(next(n for n in names if "areaOfInterestA" in n)))
+        data = catalog._read_layer(z, next(n for n in names if "areaOfInterestA" in n))
     points: list = []
 
     def collect(value) -> None:

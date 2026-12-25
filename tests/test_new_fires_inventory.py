@@ -52,6 +52,19 @@ class InventoryTests(unittest.TestCase):
         stack.enter_context(patch.object(inv, "distance_km", return_value=distance))
         return stack
 
+    def test_aoi_zip_rejects_nonfinite_coordinates(self):
+        archive = self.raw / "EMSR999_AOI01.zip"
+        for number in ("2", "NaN"):
+            with ZipFile(archive, "w") as package:
+                package.writestr("observedEventA.json", '{"features": []}')
+                layer = '{"features":[{"geometry":{"coordinates":[[%s, 41], [3, 42]]}}]}' % number
+                package.writestr("areaOfInterestA.json", layer)
+            if number == "2":
+                self.assertEqual(self.inventory.bounds_of(archive), (2, 41, 3, 42))
+            else:
+                with self.assertRaisesRegex(ValueError, "areaOfInterestA.json: non-finite"):
+                    self.inventory.bounds_of(archive)
+
     def test_polygon_outage_requests_retry_after_successful_probe(self):
         inv = self.inventory
         for failure in (HTTPError("fixture", 503, "unavailable", {}, None), ValueError("invalid CORINE feature page")):

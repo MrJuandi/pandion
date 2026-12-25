@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -86,6 +88,19 @@ class Viewer3DTests(unittest.TestCase):
             build_viewer_html([])
         with tempfile.TemporaryDirectory() as tmpdir, self.assertRaises(ValueError):
             write_viewer_html([], Path(tmpdir) / "empty.html")
+
+    def test_cli_rejects_an_out_of_range_cell_size(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            replay = Path(tmpdir) / "oversize-cell.json"
+            output = Path(tmpdir) / "viewer.html"
+            replay.write_text(json.dumps({**self.sample_replay_1, "cell_size_m": 10**309}))
+            result = subprocess.run(
+                [sys.executable, "-m", "pandion.viewer", str(replay), "--output", str(output)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(f"{replay}: replay must record a finite positive cell_size_m", result.stderr)
+            self.assertFalse(output.exists())
 
     def test_build_viewer_html_single_replay(self):
         html = build_viewer_html([self.sample_replay_1])

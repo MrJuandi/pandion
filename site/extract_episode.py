@@ -28,6 +28,8 @@ OUT = Path(__file__).with_name("data")
 def main(viewer: Path, landscape: Path | None = None) -> None:
     text = viewer.read_text(encoding="utf-8")
     match = re.search(r"const REPLAYS = (.*?); const IMAGERY = (.*?);(?: const LANDSCAPE = .*?;)?</script>", text, re.S)
+    if match is None:
+        raise SystemExit(f"{viewer}: no embedded replay bundle")
     replays, imagery = json.loads(match.group(1)), json.loads(match.group(2))
     replays = [r for r in replays if r.get("outcomes")]  # static maps carry no episode
     if not any(r["scenario_id"] == SCENARIO for r in replays):

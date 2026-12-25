@@ -327,6 +327,8 @@ node site/render_media.cjs
 node site/render_readme.cjs
 ```
 
+The extractor requires an HTML file with an embedded replay bundle.
+
 The run is inference only. It must give 141 ha for the policy, 152 ha for the fair rule (`blind_hold_aware_heuristic`, same observation without the learned maps) and 336 ha without aircraft. On this fire seed 44 also gives 141 ha and seed 43 gives 152 ha, a tie with the rule; the page says so.
 
 The rules fly with the fleet and the water model of the policy they are compared with.
