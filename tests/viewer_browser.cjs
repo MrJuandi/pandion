@@ -304,7 +304,7 @@ write_viewer_html([base,long,third,static,high,fleet,short,constant,*finishing],
     await page.keyboard.press('Home');
     await settle(page);
     assert.deepEqual(await camera(page), home);
-    assert.ok((await page.locator('#map-scale i').boundingBox()).width > 0);
+    await page.locator('#map-scale i').waitFor();  // drawn with the next frame, which a busy computer delays
 
     // Pointing at a cell reads its slope, and an image decoded late repaints the ground.
     const map = await page.locator('#map-canvas').boundingBox();
