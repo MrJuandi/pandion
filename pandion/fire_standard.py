@@ -11,6 +11,7 @@ from math import atan2, degrees, hypot, isfinite
 from pathlib import Path
 
 from .fire import NEIGHBORS
+from .policy_artifact import protect_cli_inputs
 
 
 def spread_distance_mode(fire: dict) -> str:
@@ -159,6 +160,7 @@ def main() -> None:
     parser.add_argument("scenario", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenario)
     result = run_fire_standard(json.loads(args.scenario.read_text()))
     rendered = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.output:

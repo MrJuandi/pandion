@@ -13,6 +13,7 @@ from statistics import mean
 from typing import Any, Sequence
 
 from .geographic_integrated import run_geographic_integrated
+from .policy_artifact import protect_cli_inputs
 
 BENCHMARK_SCHEMA_VERSION = "nightjar-geographic-benchmark-0.1"
 
@@ -103,6 +104,7 @@ def main() -> None:
     parser.add_argument("scenario", type=Path, help="Path to geographic scenario JSON")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenario)
 
     scenario_data = json.loads(args.scenario.read_text())
     result = run_geographic_benchmark(scenario_data)

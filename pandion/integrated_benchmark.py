@@ -8,6 +8,7 @@ from pathlib import Path
 from statistics import mean
 
 from .integrated import run_integrated
+from .policy_artifact import protect_cli_inputs
 
 
 def compare_policies(scenario: dict, random_seeds: tuple[int, ...] = tuple(range(10))) -> dict:
@@ -39,6 +40,7 @@ def main() -> None:
     parser.add_argument("--random-runs", type=int, default=10)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenario)
     if args.random_runs < 1:
         parser.error("--random-runs must be positive")
     result = compare_policies(json.loads(args.scenario.read_text()), tuple(range(args.random_runs)))

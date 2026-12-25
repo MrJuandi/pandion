@@ -28,7 +28,7 @@ from zlib import error as ZlibError
 
 import numpy as np
 
-from .policy_artifact import _finite_float, atomic_write, file_hash, local_filename
+from .policy_artifact import _finite_float, atomic_write, file_hash, local_filename, protect_inputs
 from .geodesy import utm_to_wgs84, wgs84_to_utm
 from .pilot_emsr578 import (
     CORINE_TO_SCOTT_BURGAN as EMSR578_CORINE_CROSSWALK,
@@ -1216,9 +1216,7 @@ def main() -> None:
             zip_path = args.directory / raw_package_name(activation, args.stage)
             product = ACTIVATIONS.get(activation, {}).get("products", {}).get(args.stage, {})
             landcover = args.directory / landcover_filename(activation) if product.get("fuel_source") == "clc2018" else None
-            inputs = {path.resolve() for path in (zip_path, landcover) if path is not None}
-            if args.output and args.output.resolve() in inputs:
-                raise ValueError(f"{args.output}: output would overwrite a CEMS input")
+            protect_inputs(args.output, zip_path, landcover)
             scenario = build_cems_scenario(activation, zip_path, stage=args.stage, landcover_path=landcover)
             payload = json.dumps(scenario, indent=2, allow_nan=False)
             if args.output:

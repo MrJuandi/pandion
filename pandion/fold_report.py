@@ -25,7 +25,7 @@ from typing import Any, Iterable
 import numpy as np
 
 from .identity import audit_independence, content_hash, incident_group
-from .policy_artifact import atomic_write, inference_config, read_json_object
+from .policy_artifact import atomic_write, inference_config, protect_inputs, read_json_object
 
 SCHEMA_VERSION = "nightjar-fold-report-0.2"
 SELECTION_SCHEMA = "nightjar-geographic-ppo-selection-0.1"
@@ -36,14 +36,15 @@ HOLD_AWARE = "hold_aware_heuristic"
 CONFIG_FIELDS = ("ppo", "candidates_count", "updates", "episodes_per_update", "training_settings", "device")
 
 
+def _report_files(paths: Iterable[Path]) -> list[Path]:
+    return [file for path in paths for file in (sorted(path.glob("*.json")) if path.is_dir() else [path])]
+
+
 def load_reports(paths: Iterable[Path | str]) -> list[dict[str, Any]]:
     """Selection reports with a holdout block, from files or directories of ``*.json``."""
     paths = list(map(Path, paths))
-    files: list[Path] = []
-    for path in paths:
-        files.extend(sorted(path.glob("*.json")) if path.is_dir() else [path])
     reports = []
-    for file in files:
+    for file in _report_files(paths):
         report = read_json_object(file)
         if report.get("schema_version") != SELECTION_SCHEMA or not report.get("holdout"):
             continue
@@ -330,9 +331,17 @@ def main() -> None:
     parser.add_argument("--strict", action="store_true", help="Require content, incident and code/checkpoint provenance")
     args = parser.parse_args()
     try:
+        try:
+            protect_inputs(args.output, *_report_files(args.paths))
+        except ValueError as alias:
+            # A prior summary can be regenerated in the directory being scanned.
+            try:
+                previous = read_json_object(args.output)
+            except (OSError, ValueError):
+                raise alias from None
+            if not str(previous.get("schema_version")).startswith("nightjar-fold-report-"):
+                raise
         reports = load_reports(args.paths)
-        if args.output and any(Path(report["_path"]).resolve() == args.output.resolve() for report in reports):
-            raise ValueError(f"{args.output}: output would overwrite a selection report")
         summary = summarise(reports, resamples=args.resamples, seed=args.seed, strict=args.strict)
         if args.output:
             atomic_write(args.output, json.dumps(summary, indent=2, allow_nan=False) + "\n")

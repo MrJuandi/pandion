@@ -26,6 +26,7 @@ from .fire_standard import spread_distance_mode
 from .pilot_emsr578 import evaluate_spatial_overlap, extract_observed_mask
 from .pilot_terrain import load_terrain, scenario_sha256
 from .emsr578 import PRODUCTS
+from .policy_artifact import protect_cli_inputs
 
 # 8-neighbor grid connectivity: (drow, dcol) where row increases northward, col eastward
 NEIGHBORS = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1))
@@ -329,6 +330,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "run":
+        protect_cli_inputs(parser_run, args.output, args.scenario, args.terrain)
         scen = json.loads(args.scenario.read_text())
         terrain = load_terrain(args.terrain, scen) if args.terrain else None
         if terrain and not all(all(row) for row in terrain["valid_mask"]):
@@ -353,6 +355,7 @@ def main() -> None:
             print(f"Simulated {sim_res['simulated_fire_ha']} ha ({sim_res['simulated_fire_cells']} cells) in {sim_res['computation_time_s']}s")
 
     elif args.command == "evaluate":
+        protect_cli_inputs(parser_eval, args.output, args.simulation, args.scenario, args.comparison_zip)
         sim_data = json.loads(args.simulation.read_text())
         scen_data = json.loads(args.scenario.read_text()) if args.scenario else None
         eval_res = evaluate_simulation_vs_satellite(sim_data, args.comparison_zip, scen_data)

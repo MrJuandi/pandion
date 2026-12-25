@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 from .identity import audit_independence, content_hash
-from .policy_artifact import atomic_write, file_hash, verify_binding, write_with_companion
+from .policy_artifact import atomic_write, file_hash, protect_inputs, verify_binding, write_with_companion
 
 SCHEMA_VERSION = "nightjar-experiment-catalog-0.1"
 
@@ -135,9 +135,10 @@ def main() -> None:
             print(f"{error['path']}: {error['error']}", file=sys.stderr)
         if not catalog["entries"]:
             parser.error(f"no catalog artifacts in {', '.join(map(str, args.roots))}")
-        if any(Path(entry["path"]).resolve() in {args.output.resolve(), args.html.resolve() if args.html else None}
-               for entry in catalog["entries"]):
-            parser.error("output would overwrite an indexed artifact")
+        inputs = [record["path"] for record in (*catalog["entries"], *catalog["errors"])]
+        inputs.extend(f"{entry['path']}.artifact.json" for entry in catalog["entries"] if entry["kind"] == "checkpoint")
+        protect_inputs(args.output, *inputs)
+        protect_inputs(args.html, *inputs)
         write_catalog(catalog, args.output, args.html)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))

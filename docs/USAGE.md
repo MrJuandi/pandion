@@ -2,6 +2,8 @@
 
 Commands, workflows and interface notes for running Pandion. Project summary and results: [README](../README.md).
 
+A command refuses an `--output` that is one of the files it reads, also through a link.
+
 The synthetic aircraft episode uses Python 3 and the standard library; no installation step is needed from the repository root:
 
 ```sh

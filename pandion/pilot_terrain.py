@@ -10,6 +10,8 @@ import math
 from pathlib import Path
 from typing import Any
 
+from .policy_artifact import protect_cli_inputs
+
 SCHEMA_VERSION = "nightjar-pilot-terrain-0.1"
 SUPPORTED_CRS = "EPSG:25831"
 ALIGNMENT_TOLERANCE_M = 1e-5
@@ -281,6 +283,7 @@ def main() -> None:
     parser.add_argument("--resampling")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenario, args.ascii_grid)
     scenario = json.loads(args.scenario.read_text(encoding="utf-8"))
     artifact = build_terrain(
         scenario, args.ascii_grid, crs=args.crs, source_url=args.source_url,

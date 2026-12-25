@@ -17,6 +17,7 @@ from .fire_rothermel import validate_scenario as validate_fire
 from .observation import build_reports, observe
 from .policies import candidate_cells, choose_order
 from .rothermel import FM1_MOISTURE_EXTINCTION, fm1_directional_rate
+from .policy_artifact import protect_cli_inputs
 
 
 def run_integrated(
@@ -228,6 +229,7 @@ def main() -> None:
     parser.add_argument("--policy-seed", type=int)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenario)
     result = run_integrated(json.loads(args.scenario.read_text()), args.policy, policy_seed=args.policy_seed)
     rendered = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.output:

@@ -13,7 +13,7 @@ from typing import Sequence
 import zlib
 
 from .replay_view import normalize_replay
-from .policy_artifact import atomic_write, read_json_object
+from .policy_artifact import atomic_write, protect_inputs, read_json_object
 
 VIEWER_VERSION = "pandion-viewer-0.8"
 _ASSETS = Path(__file__).with_name("viewer_assets")
@@ -205,9 +205,18 @@ def main() -> None:
         except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
             parser.error(f"{replay_path}: {exc}")
         replays.append(replay)
-    if any(args.output.resolve() == path.resolve() for path in args.replays):
-        parser.error(f"{args.output}: output would overwrite a replay")
     try:
+        protect_inputs(args.output, *args.replays)
+        if args.imagery:
+            from .imagery_acquire import imagery_inputs
+
+            for directory in args.imagery:
+                protect_inputs(args.output, *imagery_inputs(directory))
+        if args.landscape:
+            from .landscape import landscape_inputs
+
+            for directory in args.landscape:
+                protect_inputs(args.output, *landscape_inputs(directory))
         write_viewer_html(replays, args.output, title=args.title, imagery_dirs=args.imagery, landscape_dirs=args.landscape)
     except (OSError, ValueError) as exc:
         parser.error(f"{args.output}: {exc}")

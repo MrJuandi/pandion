@@ -85,6 +85,31 @@ def atomic_write(path: Path, payload: str | bytes) -> None:
             stage.write_text(payload, encoding="utf-8")
 
 
+class OutputAliasError(ValueError):
+    """The destination names an input file."""
+
+
+def protect_inputs(output: Path | None, *inputs: Path | str | None) -> None:
+    """Reject an output that names the same file as an input."""
+    if output is None:
+        return
+    target = output.resolve()
+    existing = target.exists()
+    for source in inputs:
+        if source is not None:
+            path = Path(source).resolve()
+            if target == path or (existing and path.exists() and target.samefile(path)):
+                raise OutputAliasError(f"{output}: output would overwrite input {source}")
+
+
+def protect_cli_inputs(parser, output: Path | None, *inputs: Path | str | None) -> None:
+    """``protect_inputs`` as a command-line error."""
+    try:
+        protect_inputs(output, *inputs)
+    except OutputAliasError as exc:
+        parser.error(str(exc))
+
+
 def write_with_companion(primary: Path, payload: str | bytes, companion: Path, content: str) -> None:
     """Publish the primary last and restore the companion if publication raises."""
     companion = companion.resolve()
@@ -215,8 +240,7 @@ def write_report(report: dict, report_path: Path, checkpoint: Path | None = None
         atomic_write(report_path, payload)
         return
     sidecar_path = Path(str(checkpoint) + ".artifact.json")
-    if report_path.resolve() in (checkpoint.resolve(), sidecar_path.resolve()):
-        raise ValueError(f"{report_path}: report would overwrite its checkpoint or sidecar")
+    protect_inputs(report_path, checkpoint, sidecar_path, *_auxiliary_paths(report).values())
     if not attach_sidecar:
         atomic_write(report_path, payload)
         return
