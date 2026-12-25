@@ -11,20 +11,19 @@ import argparse
 from copy import deepcopy
 from heapq import heappop, heappush
 import json
-from math import atan2, degrees, hypot, isfinite, log1p
+from math import atan2, degrees, hypot, log1p
 from pathlib import Path
 from random import Random
 from typing import Any
 
 from pyretechnics import fuel_models, surface_fire
 
-from .environment import MOISTURE_KEYS, delivered_weather, edge_arrival, validate_forcing, without_end
-from .fire_standard import spread_distance_mode
+from .environment import MOISTURE_KEYS, delivered_weather, edge_arrival, without_end
 from .observation import build_reports, observe
 from .policies import MAX_STACKED_DROPS, candidate_cells, choose_order
+from .scenario_check import OBSERVATION_MODES, check_scenario
 
 REPLAY_SCHEMA_VERSION = "nightjar-geographic-replay-0.4"
-OBSERVATION_MODES = ("realtime", "scheduled")
 
 # 8-neighbor grid connectivity: (drow, dcol)
 NEIGHBORS = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1))
@@ -109,7 +108,6 @@ def run_geographic_integrated(
     episode = geographic_episode(scenario, policy, policy_seed=policy_seed, observation_mode=observation_mode,
                                  truncated=_stop_after_steps is not None,
                                  record_observations=_record_observations)
-    rng = Random(scenario.get("seed", 42) if policy_seed is None else policy_seed)
     behavior = None
     if policy == "hold_aware_heuristic":
         from .action_features import ObservedFireBehavior  # lazy: action_features imports this module
@@ -117,6 +115,7 @@ def run_geographic_integrated(
     step = 0
     try:
         observation, _, _ = next(episode)
+        rng = Random(scenario.get("seed", 42) if policy_seed is None else policy_seed)
         while True:
             if _stop_after_steps is not None and step >= _stop_after_steps:
                 order = None
@@ -151,27 +150,14 @@ def geographic_episode(
     chooses orders. ``run_geographic_integrated`` is the batch driver and
     ``GeographicTrainingEnv`` the step driver.
     """
+    forcing = check_scenario(scenario, observation_mode)
     observation_mode = observation_mode or scenario.get("observation_mode", "realtime")
-    if observation_mode not in OBSERVATION_MODES:
-        raise ValueError(f"Unknown observation_mode: {observation_mode}")
     water_model = scenario.get("water_model", {})
     max_stacked_drops = water_model.get("max_stacked_drops", MAX_STACKED_DROPS)
-    if max_stacked_drops is not None and (
-        isinstance(max_stacked_drops, bool)
-        or not isinstance(max_stacked_drops, int)
-        or max_stacked_drops < 1
-    ):
-        raise ValueError("water_model.max_stacked_drops must be a positive integer or None")
     water_on_burning = water_model.get("burning_cells", False)
     burning_only = water_on_burning and water_model.get("candidates") == "burning_only"
     record_held_burning_drops = water_model.get("record_held_burning_drops", False)
-    if not isinstance(record_held_burning_drops, bool):
-        raise ValueError("water_model.record_held_burning_drops must be a boolean")
     drop_failure = water_model.get("drop_failure")
-    if drop_failure is not None:
-        rate = drop_failure.get("rate") if isinstance(drop_failure, dict) else None
-        if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 1 or type(drop_failure.get("seed")) is not int:
-            raise ValueError("water_model.drop_failure needs a rate between 0 and 1 and an integer seed")
 
     # Extract grid and fire parameters
     grid_meta = scenario["grid"]
@@ -182,7 +168,7 @@ def geographic_episode(
 
     # Fuel grid: integer codes (Scott & Burgan)
     fire_dict = scenario.get("fire", scenario)
-    along_slope = spread_distance_mode(fire_dict) == "along_slope"
+    along_slope = fire_dict.get("spread_distance") == "along_slope"
     fuel_grid = fire_dict["fuel_grid"]
     init_mask = fire_dict.get("burn_mask", fire_dict.get("initial_burn_mask"))
     horizon_s = float(fire_dict.get("horizon_s", scenario.get("horizon_s", 3600.0)))
@@ -198,11 +184,6 @@ def geographic_episode(
         elevation = [[350.0 for _ in range(cols)] for _ in range(rows)]
     else:
         elevation = elevation_input
-
-    if len(elevation) != rows or any(len(row) != cols for row in elevation):
-        raise ValueError("elevation must match geographic grid dimensions")
-    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not isfinite(v) for row in elevation for v in row):
-        raise ValueError("geographic elevation must contain finite metres; gaps are not substituted")
 
     def copy_grid(grid: Any) -> Any:
         return [row[:] for row in grid] if all(isinstance(row, list) for row in grid) else deepcopy(grid)
@@ -223,7 +204,6 @@ def geographic_episode(
         gradients.append(line)
 
     wind = (float(wind_to[0]), float(wind_to[1]))
-    forcing = validate_forcing(scenario.get("environment"), horizon_s)
     physical_segments = forcing or [{"start_s": 0.0, "end_s": horizon_s,
                                      "midflame_wind_to_m_s": list(wind), "moisture": moisture}]
     unique_codes = {int(code) for row in fuel_grid for code in row if code != 0}
@@ -346,15 +326,7 @@ def geographic_episode(
     ac_config = scenario.get("aircraft", {})
     capacity_l = int(ac_config.get("tank_capacity_l", DEFAULT_CAPACITY_L))
     cruise_speed = float(ac_config.get("cruise_speed_m_s", DEFAULT_CRUISE_SPEED_M_S))
-    try:
-        refill_service_s = float(ac_config.get("refill_service_time_s", DEFAULT_REFILL_SERVICE_S))
-    except (TypeError, ValueError, OverflowError) as exc:
-        if max_stacked_drops is not None:
-            raise
-        raise ValueError("aircraft.refill_service_time_s must be positive and finite with unlimited drops") from exc
-    # An instantaneous refill at the target can otherwise repeat a drop indefinitely.
-    if max_stacked_drops is None and (not isfinite(refill_service_s) or refill_service_s <= 0):
-        raise ValueError("aircraft.refill_service_time_s must be positive and finite with unlimited drops")
+    refill_service_s = float(ac_config.get("refill_service_time_s", DEFAULT_REFILL_SERVICE_S))
 
     # Refill location in grid local meters [x, y]
     # If coordinates given in UTM, translate relative to origin
@@ -588,20 +560,8 @@ def geographic_episode(
     # free aircraft, and drops take effect when that aircraft reaches the target.
     # With one aircraft this reproduces the original sequential loop exactly.
     fleet_size = int(ac_config.get("fleet_size", 1))
-    if fleet_size < 1:
-        raise ValueError("aircraft.fleet_size must be at least 1")
     availability_field = "fleet_available_until_s"
     available_until = ac_config.get(availability_field, [None] * fleet_size)
-    if not isinstance(available_until, list) or len(available_until) != fleet_size:
-        raise ValueError(f"aircraft.{availability_field} must be a list with one entry per aircraft")
-    for time in available_until:
-        if time is not None and (
-            isinstance(time, bool) or not isinstance(time, (int, float))
-            or time < 0 or isinstance(time, float) and not isfinite(time)
-        ):
-            raise ValueError(f"aircraft.{availability_field} entries must be null or finite nonnegative seconds")
-    if None not in available_until:
-        raise ValueError(f"aircraft.{availability_field} must leave at least one aircraft available (null)")
     extra_starts = ac_config.get("fleet_initial_positions_utm") or []
     starts = [(init_ac_x, init_ac_y)]
     for i in range(1, fleet_size):

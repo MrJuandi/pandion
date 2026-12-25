@@ -4,11 +4,9 @@ Each case is identified by its seed. More seeds: PANDION_INVARIANT_SEEDS=start:s
 """
 
 from collections import Counter
-from contextlib import redirect_stderr
 from copy import deepcopy
 from functools import lru_cache
 from importlib.util import find_spec
-from io import StringIO
 from math import dist, inf, nan
 from operator import delitem, setitem
 from os import environ
@@ -33,7 +31,7 @@ AIRCRAFT_FIELDS = {"position_m", "water_l", "capacity_l", "phase", "target_m", "
 FLEET_FIELDS = {"index", "position_m", "water_l", "capacity_l", "phase", "target_m", "busy_remaining_s"}
 REPORT_FIELDS = {"fire_detected", "observed_at_s", "age_s", "source_id"}
 REALTIME_FIELDS = REPORT_FIELDS | {"fire_state", "visible_state", "thermal_byte", "arrival_time_s"}
-WEATHER_FIELDS = {"start_s", "end_s", "available_at_s", "midflame_wind_to_m_s", "moisture"}
+WEATHER_FIELDS = {"start_s", "available_at_s", "midflame_wind_to_m_s", "moisture"}  # and the end, once it has passed
 
 
 def fly(scenario, policy="no_intervention", *, orders=None, observations=False, mode=None, stop=None):
@@ -213,11 +211,14 @@ class SimulatorInvariants(unittest.TestCase):
                 for drops, time in zip((0, 1, 2, 4), times):
                     self.assertAlmostEqual(time - times[0], drops * CAPACITY_L * WATER_KJ_KG / (heat * 100), delta=1e-3)
 
-    @unittest.expectedFailure  # D-74 fixes the strength of a front when it reaches a cell, so a delay can move it into a stronger wind
-    def test_one_more_drop_never_makes_a_cell_burn_earlier(self):
+    def test_one_more_drop_can_deliver_the_front_into_a_stronger_wind(self):
+        """Documented (D-74): water holds a front by its strength when it reached the cell, and a drop that only delays it changes that moment."""
         scenario = strip([103, 102, 102], forcing=[(0, 715, (1, 0)), (715, 1000, (12, 0))])
-        one, two = (fly(scenario, orders=orders)["arrival_time_s"][0][2] or inf for orders in ([drop(200, 0)], [drop(200, 0), REFILL, drop(100, 0)]))
-        self.assertGreaterEqual(two, one)
+        one, two = (fly(scenario, orders=orders) for orders in ([drop(200, 0)], [drop(200, 0), REFILL, drop(100, 0)]))
+        self.assertLess(one["arrival_time_s"][0][1], 715)
+        self.assertIsNone(one["arrival_time_s"][0][2])
+        self.assertGreater(two["arrival_time_s"][0][1], 715)
+        self.assertIsNotNone(two["arrival_time_s"][0][2])
 
     def test_more_fuel_or_fire_never_shrinks_the_burned_area(self):
         grew = Counter()
@@ -493,7 +494,8 @@ class SimulatorInvariants(unittest.TestCase):
                     records = [record for row in seen["fire"]["cells"] for record in row if record is not None]
                     self.assertTrue(all(set(record) == (REALTIME_FIELDS if mode == "realtime" else REPORT_FIELDS) for record in records))
                     if seen["environment_weather"] is not None:
-                        self.assertEqual(set(seen["environment_weather"]), WEATHER_FIELDS)
+                        self.assertEqual(set(seen["environment_weather"]) - {"end_s"}, WEATHER_FIELDS)
+                        self.assertLessEqual(seen["environment_weather"].get("end_s", 0), seen["time_s"])
                         self.assertLessEqual(seen["environment_weather"]["available_at_s"], seen["time_s"])
 
     def test_the_view_shows_the_present_fire_and_not_what_water_holds(self):
@@ -571,7 +573,7 @@ class SimulatorInvariants(unittest.TestCase):
     # Bad scenarios
 
     def refusals(self, cases):
-        """What happened to each broken scenario that was not refused with ValueError. Three decisions are enough, and avoid endless ones."""
+        """What happened to each broken scenario that was not refused before its first decision with a ValueError that names it."""
         forced = strip([102, 102, 102], forcing=[(0, 500, (1, 0)), (500, 1000, (2, 0))])
         forced["aircraft"].update(fleet_size=2, fleet_available_until_s=[None, None])
         forced["water_model"]["burning_cells"] = True
@@ -584,11 +586,11 @@ class SimulatorInvariants(unittest.TestCase):
             place = broken["environment"]["forcing"][0] if part == "forcing" else broken[part] if part else broken
             change(place)
             try:
-                with redirect_stderr(StringIO()):
-                    fly(broken, "heuristic", stop=3)
+                next(geographic_episode(broken, "heuristic"))
                 wrong[name] = "accepted"
-            except ValueError:
-                pass
+            except ValueError as error:
+                if not str(error).startswith("strip: "):
+                    wrong[name] = str(error)
             except Exception as error:
                 wrong[name] = type(error).__name__
         return wrong
@@ -624,39 +626,60 @@ class SimulatorInvariants(unittest.TestCase):
                                                      scenario["water_model"].update(max_stacked_drops=None)))
         self.assertEqual(self.refusals(cases), {})
 
-    @unittest.expectedFailure  # The simulator does not check these values: it flies them and returns a wrong result without a warning
-    def test_bad_values_are_not_flown(self):
-        self.assertEqual({name: result for name, result in self.refusals({
-            "negative cell": ("grid", lambda grid: grid.update(cell_size_m=-100)),
-            "negative horizon": ("fire", lambda fire: fire.update(horizon_s=-1)),
-            "infinite horizon": ("fire", lambda fire: fire.update(horizon_s=inf)),
+    def test_values_out_of_range_are_refused(self):
+        cases = {
             "unknown fuel": ("fire", lambda fire: setitem(fire["fuel_grid"][0], 1, 999)),
+            "negative fuel": ("fire", lambda fire: setitem(fire["fuel_grid"][0], 1, -1)),
+            "fuel as text": ("fire", lambda fire: setitem(fire["fuel_grid"][0], 1, "102")),
             "extra ignition row": ("fire", lambda fire: fire["burn_mask"].append([True] * 3)),
-            "negative moisture": ("fire", lambda fire: fire["moisture"].update(dead_1h=-0.1)),
-            "NaN moisture": ("fire", lambda fire: fire["moisture"].update(dead_1h=nan)),
-            "NaN start": ("aircraft", lambda aircraft: aircraft.update(initial_position_utm=[nan, 0])),
-            "negative speed": ("aircraft", lambda aircraft: aircraft.update(cruise_speed_m_s=-1)),
-            "negative refill": ("aircraft", lambda aircraft: aircraft.update(refill_service_time_s=-1)),
-            "negative tank": ("aircraft", lambda aircraft: aircraft.update(tank_capacity_l=-1)),
-            "burning_cells as text": ("water_model", lambda water: water.update(burning_cells="false")),
-        }).items() if result == "accepted"}, {})
+            "ignition as text": ("fire", lambda fire: setitem(fire["burn_mask"][0], 1, "false")),
+            "seed as list": (None, lambda scenario: scenario.update(seed=[1])),
+            "unknown mode": (None, lambda scenario: scenario.update(observation_mode="live")),
+            "report without time": (None, lambda scenario: scenario.update(observation_schedule=[{"available_at_s": 5}])),
+        }
+        for part, field, values in (
+                ("grid", "cell_size_m", (-100, 0, nan, inf, None)), ("grid", "rows", (0, -1, 1.5, inf, True)),
+                ("grid", "origin_utm_easting_m", (nan,)),
+                ("fire", "horizon_s", (-1, 0, nan, inf, None)),
+                ("fire", "wind_to_m_s", ([nan, 0], [1], [1, 2, 3], None)),
+                ("fire", "moisture", (None, {})), ("aircraft", "initial_position_utm", ([nan, 0], [1], None)),
+                ("aircraft", "fleet_initial_positions_utm", ([[nan, 0]], [[1]])),
+                ("aircraft", "cruise_speed_m_s", (-1, 0, nan, inf, None, "80")),
+                ("aircraft", "refill_service_time_s", (-1, nan, inf, None)), ("aircraft", "tank_capacity_l", (-1, 0, inf, None)),
+                ("aircraft", "fleet_size", (-1, 2.5, None)), ("water_model", "burning_cells", ("false", 1, None)),
+                (None, "water_model", (None,)), (None, "aircraft", (None,)), (None, "environment", ([1],))):
+            for value in values:
+                cases[f"{part}.{field}={value}"] = part, lambda place, field=field, value=value: setitem(place, field, value)
+        for value in (-0.1, nan, inf):
+            cases[f"moisture {value}"] = "fire", lambda fire, value=value: fire["moisture"].update(dead_1h=value)
+        self.assertEqual(self.refusals(cases), {})
 
-    @unittest.expectedFailure  # Missing fields and wrong shapes stop the simulator with KeyError, IndexError, TypeError or ZeroDivisionError
-    def test_missing_fields_and_wrong_shapes_raise_value_error(self):
+    def test_missing_fields_and_wrong_shapes_are_refused(self):
         self.assertEqual(self.refusals({
             "no grid": (None, lambda scenario: delitem(scenario, "grid")),
             "no rows": ("grid", lambda grid: delitem(grid, "rows")),
-            "zero cell": ("grid", lambda grid: grid.update(cell_size_m=0)),
+            "no cell size": ("grid", lambda grid: delitem(grid, "cell_size_m")),
             "no fuel": ("fire", lambda fire: delitem(fire, "fuel_grid")),
             "short fuel": ("fire", lambda fire: fire["fuel_grid"][0].pop()),
             "no ignition": ("fire", lambda fire: delitem(fire, "burn_mask")),
             "short ignition": ("fire", lambda fire: fire["burn_mask"][0].pop()),
-            "short wind": ("fire", lambda fire: fire.update(wind_to_m_s=[1])),
             "incomplete moisture": ("fire", lambda fire: delitem(fire["moisture"], "dead_1h")),
-            "zero speed": ("aircraft", lambda aircraft: aircraft.update(cruise_speed_m_s=0)),
             "short water point": ("aircraft", lambda aircraft: aircraft.update(water_scooping_utm=[0])),
-            "forcing without wind": ("forcing", lambda first: delitem(first, "midflame_wind_to_m_s")),
+            **{f"forcing without {name}": ("forcing", lambda first, name=name: delitem(first, name))
+               for name in ("start_s", "end_s", "available_at_s", "midflame_wind_to_m_s", "moisture")},
         }), {})
+
+    def test_the_message_names_the_scenario_and_the_field(self):
+        scenario = strip([102, 102])
+        scenario["aircraft"]["cruise_speed_m_s"] = 0
+        with self.assertRaises(ValueError) as caught:
+            fly(scenario)
+        self.assertEqual(str(caught.exception), "strip: aircraft.cruise_speed_m_s must be a positive number")
+
+    def test_every_code_of_the_fuel_table_is_accepted(self):
+        for code in (0, 1, 13, 91, 92, 93, 98, 99, 101, 204):
+            with self.subTest(code=code):
+                self.assertEqual(fly(strip([102, code], horizon=60))["fuel_grid"], [[102, code]])
 
 
 if __name__ == "__main__":
