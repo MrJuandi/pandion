@@ -253,6 +253,38 @@ A network can wait with water on board while cells burn. In one unseen scenario 
 - **It does not explain the tie with the finishing rule:** −0.36 [−0.88, +0.02] on the unseen fires, instead of −0.30 as published with the same code.
 - **For a next network:** decide first whether to drop and then where, so that the number of cells does not count against dropping.
 
+### Does the finishing rule survive other conditions? (D-130 and D-132, 2026-12-25)
+
+The simulator assumes that a drop never fails and gives one wind, one fuel moisture and two healthy aircraft. The [finishing rule](../experiments/rules/README.md) and direct attack flew the same 264 development scenarios again, one assumption changed at a time. Direct attack is the plain rule that only drops on burning cells. Nothing was tuned with the result, and EMSR837, EMSR590 and the reserved fires were not flown.
+
+120 of the 264 scenarios belong to fires where the finishing rule was designed, so the last column leaves them out. Hectares burned; the difference is finishing rule minus direct attack, with the interval over incidents.
+
+| Condition | Finishing rule | Direct attack | Difference, all 264 | Difference, 144 not used for the design |
+|---|---|---|---|---|
+| No change | 47.93 | 49.83 | −1.90 [−2.98, −1.02] | −1.62 [−2.99, −0.53] |
+| 10 % of the drops fail | 48.78 | 50.51 | −1.73 [−2.66, −0.96] | −1.69 [−3.09, −0.60] |
+| 20 % | 49.49 | 51.03 | −1.54 [−2.42, −0.83] | −1.75 [−3.15, −0.67] |
+| 30 % | 50.73 | 52.55 | −1.82 [−2.84, −1.04] | −1.76 [−2.81, −0.91] |
+| Wind × 1.25 | 59.09 | 61.18 | −2.08 [−3.07, −1.23] | −2.21 [−3.51, −1.00] |
+| Wind × 1.5 | 65.45 | 67.08 | −1.62 [−2.80, −0.56] | −1.49 [−2.89, −0.09] |
+| Moisture of the dead fuel × 0.75 | 56.66 | 59.04 | −2.38 [−3.42, −1.47] | −2.26 [−3.51, −1.12] |
+| Moisture of the dead fuel × 0.5 | 68.10 | 71.47 | −3.38 [−4.74, −2.15] | −3.18 [−4.78, −1.62] |
+| Aircraft at 75 % of the speed | 48.95 | 50.72 | −1.77 [−2.59, −1.09] | −1.67 [−2.70, −0.85] |
+| Aircraft at 125 % of the speed | 47.18 | 48.92 | −1.74 [−2.87, −0.77] | −1.85 [−3.33, −0.62] |
+| Refill takes twice as long | 49.94 | 51.38 | −1.44 [−2.07, −0.90] | −1.60 [−2.46, −0.89] |
+| Both start at the base | 47.72 | 50.01 | −2.29 [−3.41, −1.36] | −2.24 [−3.54, −1.15] |
+| Both start at the water | 48.04 | 50.28 | −2.24 [−3.22, −1.43] | −2.22 [−3.35, −1.28] |
+| Second aircraft lost at the start | 52.48 | 54.06 | −1.59 [−2.35, −0.93] | −1.81 [−2.84, −0.90] |
+| Second aircraft lost after 10 min | 49.50 | 50.81 | −1.31 [−2.17, −0.56] | −0.96 [−2.09, +0.11] |
+| Second aircraft lost after 30 min | 48.27 | 50.07 | −1.80 [−2.82, −0.96] | −1.42 [−2.71, −0.40] |
+
+- **The finishing rule stays ahead in every condition** on the 264 scenarios. Without the design fires it is ahead in all of them too, but losing an aircraft after 10 minutes leaves the difference unproven.
+- **The weather matters far more than the rule.** Half the moisture adds about 20 ha and wind × 1.5 about 17; losing an aircraft from the start adds between 4 and 5; 30 % of failed drops, about 3.
+- These are 16 comparisons of the same scenarios, not 16 independent confirmations.
+- The three networks have not flown these conditions yet. Their flights wait for the training to leave the computer free, and will be read as fixed beforehand.
+
+Records: `runs/stress-20261225` (`PLAN.md`, `rules-*.json`, `rules_table.py`).
+
 ### Displaced elevations (D-113, 2026-12-22)
 
 The heights of the 43 areas with IGN terrain do not belong to the centres of their cells. Compared with the same IGN model on its native 25 m grid:
