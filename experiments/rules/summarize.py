@@ -17,11 +17,20 @@ parser.add_argument("--short", action="store_true", help="Only the comparison wi
 parser.add_argument("--by-growth", action="store_true", help="Each rule against both references in each band of growth without aircraft")
 args = parser.parse_args()
 stages = ("design", "confirmation") if args.stage == "training" else (args.stage,)
-rows = {}
-for name in args.rules or sorted({p.stem for p in (args.out / stages[0]).glob("*.json")}):
-    rows[name] = [row for stage in stages for row in json.loads((args.out / stage / f"{name}.json").read_text())]
-base = {name: np.array([row["ha"] for row in rows.get(name) or [r for s in stages for r in json.loads((args.out / s / f"{name}.json").read_text())]])
-        for name in ("direct", "fair")}
+
+
+def read_rows(name: str) -> list[dict]:
+    return [row for stage in stages for row in json.loads((args.out / stage / f"{name}.json").read_text())]
+
+
+rows = {name: read_rows(name) for name in (args.rules or sorted({p.stem for p in (args.out / stages[0]).glob("*.json")}))}
+references = {name: rows[name] if name in rows else read_rows(name) for name in ("direct", "fair")}
+expected_ids = [row["id"] for row in references["direct"]]
+for name, flights in (rows | references).items():
+    ids = [row["id"] for row in flights]
+    if not ids or len(ids) != len(set(ids)) or ids != expected_ids:
+        raise SystemExit(f"{name}: flights must contain the same unique scenarios in the same order as direct")
+base = {name: np.array([row["ha"] for row in flights]) for name, flights in references.items()}
 bands = [f"up to {hi} ha" if not lo else f"{lo} to {hi} ha" if hi < 1e9 else f"over {lo} ha" for lo, hi in GROWTH_BANDS]
 if args.by_growth:
     print("| Growth without aircraft | Scenarios | Rule | Against | Difference | 95 % | Better / equal / worse |\n|" + "---|" * 7)

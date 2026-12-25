@@ -360,3 +360,6 @@ python -m experiments.rules.summarize training --out $OUT --rules finish_urgent_
 ```
 
 The stages are `design`, `confirmation`, `training` (the first two together) and `selection`. The scenarios and the recorded flights are not published yet, and the invented family does not work here. The references are checked on the three stages: 1,056 of 1,056 areas equal for each. The rows of every flight are in `runs/rules-20261225/`, outside Git.
+
+The summary checks that every rule and both references list the same unique
+scenario IDs in the same order before calculating paired differences.
