@@ -233,6 +233,10 @@ write_viewer_html([base,long,third,static,high,fleet,short,constant,*finishing],
     await jump.press('d');
     assert.equal(await slider.inputValue(), '90.25');
     assert.match(await page.locator('#inspector-status').textContent(), /Last drop at 01:30/);
+    await slider.press('ArrowRight');
+    assert.equal(await slider.inputValue(), '91.25', 'Arrows step one second when drops fall between seconds');
+    await slider.press('ArrowLeft');
+    assert.equal(await slider.inputValue(), '90.25');
     for (const [time, wind, cell] of [['0', 'Wind 2.8 m/s toward N', '2.8 m/s · N'], ['119', 'Wind 2.8 m/s toward N', '2.8 m/s · N'], ['120', 'Wind 4 m/s toward E', '4 m/s · E']]) {
       await slider.fill(time);
       assert.equal(await page.locator('#hud-conditions').textContent(), wind);

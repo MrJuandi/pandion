@@ -157,6 +157,12 @@
     ui.policy.addEventListener('change', () => { activeReplay = Number(ui.policy.value); updateCompare(); refresh(); });
     ui.comparePolicy.addEventListener('change', () => { comparisonReference = Number(ui.comparePolicy.value); refresh(); });
     ui.slider.addEventListener('input', () => { now = Number(ui.slider.value); updateTime(); });
+    // Drops between whole seconds need step "any", where the arrows of a range input move a hundredth of the episode.
+    ui.slider.addEventListener('keydown', (e) => {
+      const way = {ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1}[e.key];
+      if (!way || e.ctrlKey || e.metaKey || e.altKey || ui.slider.step !== 'any') return;
+      e.preventDefault(); now = clampNum(now + way * Math.min(1, horizon() / 100), 0, horizon()); updateTime();
+    });
     $('drop-jump').addEventListener('change', (e) => {
       if (!e.target.value) return;
       const drop = facts(current()).drops[Number(e.target.value)];
