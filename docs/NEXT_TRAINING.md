@@ -45,8 +45,8 @@ One change at a time, with its criterion written before training.
 
 | # | What | Cost | Continue if |
 |---|---|---|---|
-| 1 | **Twice as long** ([command](#command-of-step-1)): the same recipe for 500 updates, with the exploration bonus falling over the 500. Seed 42 first, then 43 and 44 | About 5 hours per network with the code of D-107, less with the faster flights of D-135 | On the selection fires, the mean of its last three checkpoints is at least 1 ha under that of the arm `one` of step 2 with the same seed, which has the usual length and the same code. If not, the length was not the limit |
-| 2 | **One network or two:** the six trainings of [experiments/teams](../experiments/teams/README.md) | About 14 hours, already queued | Its own criterion |
+| 1 | **Twice as long** ([command](#command-of-step-1)): the same recipe for 500 updates, with the exploration bonus falling over the 500. Seed 42 first, then 43 and 44 | 5 to 6 hours per network, from the time per update of the D-126 folds; perhaps less with the faster flights of D-135 | On the selection fires, the mean of its last three checkpoints is at least 1 ha under that of the arm `one` of step 2 with the same seed, which has the usual length and the same code. If not, the length was not the limit |
+| 2 | **One network or two:** the six trainings of [experiments/teams](../experiments/teams/README.md) | 14 to 18 hours, already queued | Its own criterion |
 | 3 | **The corrected family** (D-129): slopes, enough starting cells in every area. New scenarios, maps fitted again, rules flown again | About a day, and it ends the comparison with D-107 | Done once, with the recipe that comes out of 1 and 2 |
 | 4 | **New difficult fires** for the final test, with the criterion written first | Days: fuel, terrain, images, water | Needed for any claim, whatever the recipe |
 
