@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 from importlib.util import module_from_spec, spec_from_file_location
 from io import StringIO
+from http.client import IncompleteRead
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -62,6 +63,31 @@ class InventoryTests(unittest.TestCase):
                 self.assertFalse((self.raw / "EMSR999_AOI01_clc2018.geojson").exists())
                 record = json.loads((self.root / "inventory.json").read_text())
                 self.assertEqual(record["areas"][0]["rejected"], [inv.PENDING])
+
+    def test_a_download_cut_short_is_asked_again_and_leaves_no_file(self):
+        inv = self.inventory
+        listing = {"results": [{"aois": [{"number": 1, "name": "x", "products": [
+            {"monitoring": False, "downloadPath": "http://fixture/p.zip", "type": "DEL", "version": {"statusCode": "F"}}]}]}]}
+        asked = []
+
+        class Reply:
+            def __init__(self, url): self.url = url
+            def __enter__(self): return self
+            def __exit__(self, *_): pass
+            def read(self):
+                asked.append(self.url)
+                if self.url.endswith(".zip"):
+                    raise IncompleteRead(b"PK", 1000)
+                return json.dumps(listing).encode()
+        archive = self.raw / "EMSR999_AOI01.zip"
+        archive.unlink()
+        with (patch.object(inv, "urlopen", lambda url, timeout: Reply(url)), patch.object(inv.time, "sleep"),
+              patch.object(inv, "cover_service_answers", return_value=True), self.assertRaises(SystemExit) as result):
+            self.run_inventory(self.act)
+        self.assertEqual(result.exception.code, 75)
+        self.assertEqual(sum(url.endswith(".zip") for url in asked), 5)
+        self.assertEqual(sorted(path.name for path in self.raw.iterdir()), ["EMSR999.json", "activations.json"])
+        self.assertEqual(json.loads((self.root / "inventory.json").read_text())["areas"][0]["rejected"], ["pending: a download did not finish"])
 
     def test_refused_polygon_request_is_not_retried(self):
         inv = self.inventory

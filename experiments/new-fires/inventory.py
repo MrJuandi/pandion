@@ -5,7 +5,8 @@
 Reads the public Copernicus Rapid Mapping catalogue (2023 on), downloads the first delineation of each European
 wildfire area and its CORINE land cover, and applies the criteria of docs/NEW_FIRES.md with the scenario builder of the
 repository. Downloads are kept in DIR/raw, so a stopped run continues where it was. Writes DIR/inventory.json. If the
-CORINE service does not answer, the areas that need it are left pending and the exit code is 75: run it again later.
+CORINE service does not answer or a download does not finish, those areas are left pending and the exit code is 75: run it
+again later.
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ from pandion import cems_catalog as catalog
 from pandion.geodesy import utm_to_wgs84, utm_zone_from_lon
 from pandion.geographic_family import select_scooping_source, slice_tactical_aoi
 from pandion.identity import incident_group
+from pandion.policy_artifact import atomic_write
 
 try:
     import torch  # noqa: F401
@@ -54,14 +56,25 @@ PENDING = "pending: the CORINE service did not answer"
 KNOWN = json.loads((Path(__file__).parent / "known_windows.json").read_text())
 
 
+class Pending(Exception):
+    """A service is not answering: nothing is known yet, and it is worth asking again later."""
+
+
+def refused(error: Exception) -> bool:
+    """The request itself is wrong: trying again would not help."""
+    return isinstance(error, HTTPError) and error.code < 500 and error.code not in (403, 408, 429)
+
+
 def get(url: str) -> bytes:
     for attempt in range(5):
         try:
             with urlopen(url, timeout=120) as response:
                 return response.read()
-        except OSError:
-            if attempt == 4:
+        except (OSError, HTTPException) as error:  # a download cut short is an HTTPException
+            if refused(error):
                 raise
+            if attempt == 4:
+                raise Pending("pending: a download did not finish") from error
             time.sleep(5 * (attempt + 1))
     raise AssertionError
 
@@ -70,17 +83,13 @@ def distance_km(a, b) -> float:
     return hypot((a[0] - b[0]) * cos(radians((a[1] + b[1]) / 2)) * 111.32, (a[1] - b[1]) * 110.9)
 
 
-class CoverPending(Exception):
-    """The CORINE service is not answering; nothing is known about the fuel of this area yet."""
-
-
 def cover_service_answers() -> bool:
     """One small query, so that an outage does not cost the retries of every area."""
     query = "?where=1%3D1&geometry=-0.95,42.3,-0.94,42.31&geometryType=esriGeometryEnvelope&inSR=4326&returnCountOnly=true&f=json"
     try:
         with urlopen(catalog.CLC2018_QUERY_URL + query, timeout=60) as response:
             return "count" in json.loads(response.read())
-    except (OSError, ValueError):
+    except (OSError, HTTPException, ValueError):
         return False
 
 
@@ -104,7 +113,7 @@ def products(code: str, raw: Path) -> list[dict]:
     """First delivered delineation of each area of an activation, or its grading when there is none."""
     path = raw / f"{code}.json"
     if not path.exists():
-        path.write_bytes(get(f"{API}/public-activations/?code={code}"))
+        atomic_write(path, get(f"{API}/public-activations/?code={code}"))
     found = []
     for area in json.loads(path.read_text())["results"][0]["aois"]:
         ready = [p for p in area["products"] if not p["monitoring"] and p.get("downloadPath")
@@ -139,7 +148,7 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool) -> None:
     key, product = f"{area['code']}_{area['aoi']}", area["product"]
     archive = raw / f"{key}.zip"
     if not archive.exists():
-        archive.write_bytes(get(product["downloadPath"]))
+        atomic_write(archive, get(product["downloadPath"]))
     west, south, east, north = bounds_of(archive)
     zone = utm_zone_from_lon((west + east) / 2)
     entry = catalog._rapid_mapping_incident(key, area["code"], area["aoi"], area["place"], "", "", zone,
@@ -169,7 +178,7 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool) -> None:
             return
         if not cover.exists():
             if not cover_ready:
-                raise CoverPending
+                raise Pending(PENDING)
             corners = np.array([utm_to_wgs84(x + a * width, y + b * height, zone=zone) for a in (0, 1) for b in (0, 1)])
             box = (*(corners.min(axis=0) - 0.005), *(corners.max(axis=0) + 0.005))
             dlat = MAX_WATER_KM / 110.9
@@ -179,10 +188,10 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool) -> None:
                 land = catalog._clc2018_query(box, "1=1")
                 water_bodies = catalog._clc2018_query(near, f"Code_18='{catalog.CLC_WATER_BODY_CODE}'")
             except (OSError, HTTPException, ValueError) as exc:
-                if isinstance(exc, HTTPError) and exc.code < 500 and exc.code not in (403, 408, 429):
-                    raise  # the request itself is wrong: trying again would not help
-                raise CoverPending from exc
-            cover.write_bytes(catalog.landcover_bytes(land, water_bodies))
+                if refused(exc):
+                    raise
+                raise Pending(PENDING) from exc
+            atomic_write(cover, catalog.landcover_bytes(land, water_bodies))
         entry["products"]["del"]["landcover_sha256"] = sha256(cover.read_bytes()).hexdigest()
         if not json.loads(cover.read_text())["features"]:
             raise ValueError("no CORINE 2018 cover")
@@ -212,7 +221,7 @@ def main() -> None:
     raw.mkdir(parents=True, exist_ok=True)
     listing = raw / "activations.json"
     if not listing.exists():
-        listing.write_bytes(get(f"{API}/public-activations-info/?limit=1000"))
+        atomic_write(listing, get(f"{API}/public-activations-info/?limit=1000"))
     activations = json.loads(listing.read_text())["results"]
     used = {incident_group(name) for name in KNOWN}
     fires, skipped = [], Counter()
@@ -242,8 +251,8 @@ def main() -> None:
             try:
                 build(area, raw, row, cover_ready)
                 row["rejected"] = reasons(row)
-            except CoverPending:
-                row["rejected"] = [PENDING]
+            except Pending as reason:
+                row["rejected"] = [str(reason)]
             except (ValueError, KeyError, IndexError, TypeError, BadZipFile, OSError) as error:
                 row["rejected"], row["error"] = ["could not be built"], f"{type(error).__name__}: {error}"[:300]
             if not row["rejected"]:
@@ -262,11 +271,15 @@ def main() -> None:
                "first_reason_of_rejection": dict(Counter(r["rejected"][0].split(" of EMSR")[0] for r in rows if r["rejected"]))}
     record = {"retrieved_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "script_sha256": sha256(Path(__file__).read_bytes()).hexdigest(),
               "summary": summary, "areas": rows}
-    (args.out / "inventory.json").write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding="utf-8")
+    atomic_write(args.out / "inventory.json", json.dumps(record, indent=1, ensure_ascii=False))
     print(json.dumps(summary, indent=1))
-    if any(PENDING in row["rejected"] for row in rows):
+    if any(reason.startswith("pending") for row in rows for reason in row["rejected"]):
         sys.exit(75)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Pending as reason:  # the catalogue itself; what was downloaded is kept
+        print(reason)
+        sys.exit(75)

@@ -33,10 +33,11 @@ from typing import Any
 
 from .environment import MOISTURE_KEYS, SCHEMA_VERSION as ENVIRONMENT_SCHEMA_VERSION
 from .identity import content_hash, without_generation_times
-from .geographic_family import canonical_hash
+from .geographic_family import canonical_hash, write_family
 from .geographic_ppo import load_geographic_split
 from .ignition_family import IGNITION_SEED_BAND_SIZE, SPLITS, ignition_candidates
 from .policies import _is_burnable_fuel
+from .policy_artifact import check_new_directory
 
 SCHEMA_VERSION = "nightjar-geographic-multi-ignition-family-0.2"
 FOCI_RANGE = (2, 4)
@@ -166,8 +167,7 @@ def build_multi_ignition_family(
 ) -> dict[str, Any]:
     """Derive and save the family from a manifest-verified geographic environment family."""
     scenarios_dir, output_dir = Path(scenarios_dir), Path(output_dir)
-    if output_dir.exists() and any(output_dir.iterdir()):
-        raise FileExistsError(f"Refusing to mix with existing data in {output_dir}; choose a new empty directory")
+    check_new_directory(output_dir)
     counts = {**DEFAULT_SCENARIOS, **(counts or {})}
     if any(counts[split] <= 0 for split in SPLITS):
         raise ValueError("scenarios per parent must be positive for every split")
@@ -206,13 +206,7 @@ def build_multi_ignition_family(
     })
     if min_candidates is not None:
         manifest["multi_ignition"]["min_candidates"] = min_candidates
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    for split, items in derived.items():
-        (output_dir / split).mkdir()
-        for scenario in items:
-            (output_dir / split / f"{scenario['scenario_id']}.json").write_text(
-                json.dumps(scenario, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    write_family(output_dir, manifest, derived)
     return {"manifest": manifest, "scenarios": derived}
 
 

@@ -83,6 +83,17 @@ class MultiIgnitionFamilyTests(unittest.TestCase):
                 child = json.loads((output / "development" / (record["scenario_id"] + ".json")).read_text())
                 self.assertGreaterEqual(child["provenance"]["ignition_candidate_count"], 2)
 
+    def test_a_stop_while_writing_leaves_no_family(self):
+        with TemporaryDirectory() as folder:
+            parent, output = Path(folder, "parent"), Path(folder, "family")
+            parent.mkdir()
+            (parent / "manifest.json").write_text("{}")
+            with (patch("pandion.multi_ignition_family.load_geographic_split", return_value=[parent_scenario()]),
+                  patch("pandion.geographic_family.local_filename", side_effect=["development", KeyboardInterrupt])):
+                with self.assertRaises(KeyboardInterrupt):
+                    build_multi_ignition_family(parent, output, {split: 1 for split in ("development", "validation", "reserved")})
+            self.assertEqual([path.name for path in Path(folder).iterdir()], ["parent"])
+
     def test_rejects_multi_ignition_counts_that_overlap_next_parent_seeds(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
