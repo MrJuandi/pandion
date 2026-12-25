@@ -18,6 +18,7 @@ from experiments.teams.crossplay import _MODELS, NAMES, load, recorded
 from pandion.geographic_ppo import make_input_tensorizer
 from pandion.geographic_training_env import GeographicTrainingEnv
 from pandion.policies import _observed_burning, candidate_cells, choose_order
+from pandion.policy_artifact import protect_cli_inputs
 
 RULES = {"finishing rule": "finish_urgent_heuristic", "direct attack": "blind_hold_aware_heuristic"}
 TRAITS = ("minutes alight", "brightness", "drops already there", "burning cells within 2", "position along the wind", "flight to it")
@@ -122,6 +123,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenarios)
     if args.scenarios:
         flown, *options = recorded(args.runs, json.loads(args.scenarios.read_text(encoding="utf-8")))
         with get_context("spawn").Pool(args.workers) as pool:

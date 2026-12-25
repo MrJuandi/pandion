@@ -13,7 +13,7 @@ import torch
 
 from pandion.geographic_ppo import build_policy_model, load_geographic_split, make_input_tensorizer, with_fleet, with_water_model
 from pandion.geographic_training_env import GeographicTrainingEnv
-from pandion.policy_artifact import inference_config
+from pandion.policy_artifact import inference_config, protect_cli_inputs
 
 NAMES = ("v1", "v2", "v3")
 CREWS = {**{f"{a}+{b}": (a, b, False) for a in NAMES for b in NAMES}, **{f"{a} blind": (a, a, True) for a in NAMES}}
@@ -91,6 +91,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenarios)
     wanted = json.loads(args.scenarios.read_text(encoding="utf-8"))
     rows = json.loads(args.output.read_text(encoding="utf-8")) if args.output.exists() else []  # continue after a stop
     flown, *options = recorded(args.runs, [i for i in wanted if i not in {row["scenario_id"] for row in rows}])

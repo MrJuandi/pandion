@@ -13,7 +13,7 @@ from multiprocessing import get_context
 from pathlib import Path
 
 from pandion.policies import _observed_burning, _observed_unburned_fuel
-from pandion.policy_artifact import atomic_write
+from pandion.policy_artifact import atomic_write, protect_cli_inputs
 
 from .search import RESERVED, RULES, Cell, Plan, fly, fly_rule, load_scenarios
 
@@ -163,6 +163,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.input)
     if args.fleet < 1 or args.workers < 1:
         parser.error("--fleet and --workers must be at least one")
     output = args.output.resolve()
