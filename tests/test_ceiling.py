@@ -1,10 +1,15 @@
+from cmath import exp
+from copy import deepcopy
 import json
+from math import radians
 import tempfile
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
+from experiments.ceiling.changed import CHANGES, change, compare
+from experiments.ceiling.changed import summarize as share_kept
 from experiments.ceiling.explain import decision, decode_plan, explain, features, match_scenarios, read_rows, simplify
 from experiments.ceiling.search import RULES, fly, load_scenarios, search
 from experiments.ceiling.tell import ranks, summarize
@@ -81,7 +86,53 @@ class FlightTests(unittest.TestCase):
             explain((self.scenario, invalid))
 
 
+    def test_plans_and_rule_fly_the_same_changed_hours(self):
+        got = compare((self.scenario, self.found))
+        self.assertEqual(got["areas"]["original"], [self.found["urgent"], self.found["best"]])
+        plan = simplify(self.scenario, decode_plan(self.found), RULE, self.found["best"])
+        for name in CHANGES:
+            hour = change(self.scenario, name)
+            self.assertEqual(got["areas"][name], [fly(hour, {}, RULE)[0], fly(hour, plan, RULE)[0]])
+        self.assertGreater(len({tuple(pair) for pair in got["areas"].values()}), 2)
+        with self.assertRaisesRegex(ValueError, "does not repeat"):
+            compare((self.scenario, {**self.found, "urgent": self.found["urgent"] + 1}))
+
+
 class AnalysisTests(unittest.TestCase):
+    def test_a_changed_hour_changes_one_thing_in_every_interval(self):
+        moisture = {"dead_1h": 0.1, "live_woody": 0.8}
+        scenario = {"scenario_hash": "h", "fire": {"wind_to_m_s": [3.0, 0.0], "moisture": dict(moisture)}, "environment": {"forcing": [
+            {"midflame_wind_to_m_s": [0.0, 2.0], "moisture": dict(moisture), "station_weather": {"wind_from_deg": 180.0}},
+            {"midflame_wind_to_m_s": [2.0, 0.0], "moisture": dict(moisture), "station_weather": {"wind_from_deg": 5.0}}]}}
+        original = deepcopy(scenario)
+
+        def read(name):
+            hour = change(scenario, name)
+            records = [hour["fire"], *hour["environment"]["forcing"]]
+            return ([complex(*r.get("wind_to_m_s", r.get("midflame_wind_to_m_s"))) for r in records], [r["moisture"]["dead_1h"] for r in records],
+                    [r["station_weather"]["wind_from_deg"] for r in records[1:]], {r["moisture"]["live_woody"] for r in records})
+        wind, dead, station = [3, 2j, 2], [0.1] * 3, [180.0, 5.0]
+        for name, turn, factor, origins in (("wind_x0.9", 0.9, 1, station), ("wind_x1.1", 1.1, 1, station), ("dry_x0.9", 1, 0.9, station),
+                                            ("dry_x1.1", 1, 1.1, station), ("wind_10_left", exp(1j * radians(10)), 1, [170.0, 355.0]),
+                                            ("wind_10_right", exp(-1j * radians(10)), 1, [190.0, 15.0])):
+            with self.subTest(name):
+                got = read(name)
+                for a, b in zip(got[0], wind):
+                    self.assertAlmostEqual(a, b * turn)
+                for a, b in zip(got[1], dead):
+                    self.assertAlmostEqual(a, b * factor)
+                self.assertEqual((got[2], got[3]), (origins, {0.8}))
+        self.assertEqual(scenario, original)
+        self.assertNotIn("scenario_hash", change(scenario, "dry_x0.9"))
+
+    def test_share_kept_is_the_mean_gain_of_the_changed_hours_over_the_original_one(self):
+        def row(area, original, changed):
+            return {"activation_id": area, "areas": {"original": [20, 20 - original], **{name: [30, 30 - changed] for name in CHANGES}}}
+        got = share_kept([row("a", 10, 4), row("a", 6, 4), row("b", 4, 2)])
+        self.assertEqual((got["scenarios"], got["areas"], got["share_kept"]), (3, 2, 0.5))
+        self.assertEqual(got["gain_ha"]["original"], 6.667)
+        self.assertEqual(got["interval"], [0.5, 0.5])
+
     def test_search_rejects_worse_areas(self):
         scenario = {"scenario_id": "fixture", "activation_id": "EMSR578", "water_model": {},
                     "fire": {"burn_mask": [[True]]}, "grid": {"cell_size_m": 100}}
