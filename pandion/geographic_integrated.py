@@ -74,7 +74,8 @@ def thermal_byte(intensity_kw_m: float) -> int:
 
 
 POLICIES = ("no_intervention", "random_valid", "heuristic", "containment_heuristic", "hold_aware_heuristic",
-            "blind_hold_aware_heuristic", "finish_dimmest_heuristic", "finish_urgent_heuristic")
+            "blind_hold_aware_heuristic", "finish_dimmest_heuristic", "finish_urgent_heuristic",
+            "finish_limited_heuristic")
 
 
 def run_geographic_integrated(
@@ -93,7 +94,7 @@ def run_geographic_integrated(
     - scenario: dict matching 'nightjar-geographic-scenario-0.1/0.2' or 'nightjar-cems-scenario-0.1'.
     - policy: one of POLICIES ('no_intervention', 'random_valid', 'heuristic',
       'containment_heuristic', 'hold_aware_heuristic', 'blind_hold_aware_heuristic',
-      'finish_dimmest_heuristic' or 'finish_urgent_heuristic').
+      'finish_dimmest_heuristic', 'finish_urgent_heuristic' or 'finish_limited_heuristic').
     - policy_seed: optional integer seed for randomized policies.
     - observation_mode: 'realtime' (default; full grid and current weather at
       every decision, no delivery delay) or 'scheduled' (legacy delayed
@@ -690,28 +691,26 @@ def geographic_episode(
         ``visible_state`` ignores pre-wetting (D-95) and can show direct knockdown.
         """
         cells = []
+        unreached = {"fire_detected": False, "fire_state": "unburned", "visible_state": "unburned", "thermal_byte": None,
+                     "arrival_time_s": None, "observed_at_s": time_s, "age_s": 0.0, "source_id": "realtime"}
         for r in range(rows):
             line = []
-            for c in range(cols):
-                reached = arrival[r][c] is not None and arrival[r][c] <= time_s + 1e-9
-                if not reached:
-                    state = "unburned"
-                elif is_burning(r, c, time_s):
-                    state = "burning"
-                else:
-                    state = "burned"
-                visible = state
+            for c, arrived in enumerate(arrival[r]):
+                if arrived is None or arrived > time_s + 1e-9:
+                    line.append(unreached.copy())
+                    continue
+                state = visible = "burning" if is_burning(r, c, time_s) else "burned"
                 # A camera can see direct knockdown (owner decision pending (O-20)).
-                if reached and (r, c) in knocked_down:
+                if (r, c) in knocked_down:
                     visible = "burned"
                 elif state == "burned" and front_open(r, c):
                     visible = "burning"  # stays alight whatever the water in front of it
                 line.append({
-                    "fire_detected": reached,
+                    "fire_detected": True,
                     "fire_state": state,
                     "visible_state": visible,
                     "thermal_byte": thermal_reading(r, c, time_s) if visible == "burning" else None,
-                    "arrival_time_s": round(arrival[r][c], 6) if reached else None,
+                    "arrival_time_s": round(arrived, 6),
                     "observed_at_s": time_s,
                     "age_s": 0.0,
                     "source_id": "realtime",

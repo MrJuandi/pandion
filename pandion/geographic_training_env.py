@@ -15,7 +15,7 @@ from .aircraft import tank_capacity_l
 from .geographic_integrated import geographic_episode, run_geographic_integrated
 from .identity import content_hash
 from .parametric_actions import MAX_BURNING_FRONTIER, MAX_FRONTIER, FrontierActionMapper
-from .policies import candidate_cells
+from .policies import candidate_cells, share_candidates
 
 REWARD_REFERENCES = ("heuristic", "no_intervention")
 _REFERENCE_CACHE: dict[tuple[str, str], tuple[list[float], float]] = {}
@@ -39,14 +39,18 @@ def reference_area_curve(scenario: dict, policy: str) -> Callable[[float], float
     return lambda t: bisect.bisect_right(times, t + 1e-9) * cell_ha
 
 
-def _copy(observation: dict | None) -> dict | None:
+def _copy(observation: dict | None, *, maps: bool = True) -> dict | None:
     """Independent copy of an observation. The grids are copied row by row and cell by cell, because their
-    entries are numbers, strings and flat records; the small remaining fields go through pickle."""
+    entries are numbers, strings and flat records; the small remaining fields go through pickle.
+    Without ``maps`` the grids, which the simulator builds anew for each decision, are passed on as they are."""
     if observation is None:
         return None
-    fire = {**observation["fire"], "cells": [[cell and cell.copy() for cell in line]
-                                             for line in observation["fire"]["cells"]]}
-    grids = {key: [row[:] for row in observation[key]] for key in ("fuel_model", "elevation_m")}
+    if maps:
+        fire = {**observation["fire"], "cells": [[cell and cell.copy() for cell in line]
+                                                 for line in observation["fire"]["cells"]]}
+        grids = {key: [row[:] for row in observation[key]] for key in ("fuel_model", "elevation_m")}
+    else:
+        fire, grids = observation["fire"], {key: observation[key] for key in ("fuel_model", "elevation_m")}
     rest = {key: value for key, value in observation.items() if key != "fire" and key not in grids}
     rest = pickle.loads(pickle.dumps(rest, protocol=pickle.HIGHEST_PROTOCOL))
     return {key: fire if key == "fire" else grids[key] if key in grids else rest[key] for key in observation}
@@ -86,6 +90,9 @@ class GeographicTrainingEnv:
 
     ``record_observations`` stores each delivered observation in the replay for
     inspection. It is off by default because training never reads it back.
+
+    ``share_observations`` returns the environment's own observation instead of a copy, for loops that
+    only read it (training); the caller must not change it.
     """
 
     reward_units = "ha"
@@ -100,6 +107,7 @@ class GeographicTrainingEnv:
         drop_distances: Any = (0,),
         reward_reference: str | None = None,
         record_observations: bool = False,
+        share_observations: bool = False,
     ):
         if reward_reference is not None and reward_reference not in REWARD_REFERENCES:
             raise ValueError(f"reward_reference must be one of {REWARD_REFERENCES}, got {reward_reference!r}")
@@ -109,6 +117,7 @@ class GeographicTrainingEnv:
         self._action_mode = action_mode
         self._reward_reference = reward_reference
         self._record_observations = bool(record_observations)
+        self._share_observations = bool(share_observations)
         self._burning_frontier = action_mode == "frontier" and bool(scenario.get("water_model", {}).get("burning_cells"))
         self.frontier_truncated_decisions = 0
         self._reference: Callable[[float], float] | None = None
@@ -133,7 +142,7 @@ class GeographicTrainingEnv:
         try:
             observation, area_ha, drops = (next(self._episode) if order is None
                                            else self._episode.send(order))
-            return _copy(observation), area_ha, drops
+            return _copy(observation, maps=not self._share_observations), area_ha, drops
         except StopIteration as finished:
             self._replay = finished.value
             return None, self._replay["affected_area_ha"], self._replay.get("drops", [])
@@ -187,7 +196,14 @@ class GeographicTrainingEnv:
         self._reference = (reference_area_curve(self._scenario, self._reward_reference)
                            if self._reward_reference else None)
         self._reference_time = float(observation["time_s"]) if observation is not None else 0.0
-        return _copy(self._observation)
+        return self._delivered()
+
+    def _delivered(self) -> dict:
+        """The current observation for the caller: a copy, or the very one when it is shared."""
+        if not self._share_observations:
+            return _copy(self._observation)
+        share_candidates(self._observation)
+        return self._observation
 
     def step(self, action: dict) -> tuple[dict, float, bool, dict]:
         """Apply an action from current mask and return (obs, reward, done, info)."""
@@ -221,6 +237,7 @@ class GeographicTrainingEnv:
         if next_observation is None:
             next_observation = previous_observation
         self._observation = next_observation  # already a private copy from _advance
+        delivered = self._delivered()
 
         info = {
             "action_mask": _copy_orders(self._valid_orders()) if not self._terminated else [],
@@ -228,7 +245,7 @@ class GeographicTrainingEnv:
             "reward_units": self.reward_units,
             "reward_definition": self.reward_definition,
         }
-        return _copy(self._observation), float(reward), self._terminated, info
+        return delivered, float(reward), self._terminated, info
 
     def action_mapper(self) -> Any:
         """Return an ActionMapper matched to this geographic scenario's dimensions."""

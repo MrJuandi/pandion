@@ -35,6 +35,8 @@ try:
     import torch.nn.functional as F
     from torch.utils.checkpoint import checkpoint
     from torch.distributions import Categorical
+
+    from .cpu_convolution import convolve
     HAS_TORCH = True
 except ImportError:  # pragma: no cover - exercised only without PyTorch
     torch = None  # type: ignore[assignment]
@@ -44,11 +46,40 @@ except ImportError:  # pragma: no cover - exercised only without PyTorch
 
 if HAS_TORCH:
 
+    class _ConvWithFastBias(torch.autograd.Function):
+        """``F.conv2d`` whose bias gradient is summed one axis at a time: on Apple GPUs PyTorch's sum over three
+        axes at once takes longer than the rest of the convolution's gradients together (D-148)."""
+
+        @staticmethod
+        def forward(ctx: Any, x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, stride: tuple, padding: tuple) -> torch.Tensor:
+            ctx.save_for_backward(x, weight)
+            ctx.options = (stride, padding)
+            return F.conv2d(x, weight, bias, stride, padding)
+
+        @staticmethod
+        def backward(ctx: Any, grad: torch.Tensor) -> tuple:
+            x, weight = ctx.saved_tensors
+            stride, padding = ctx.options
+            dx, dw, _ = torch.ops.aten.convolution_backward(
+                grad, x, weight, None, stride, padding, (1, 1), False, (0, 0), 1, (ctx.needs_input_grad[0], True, False))
+            return dx, dw, grad.flatten(2).sum(2).sum(0), None, None
+
+    class Conv2d(nn.Conv2d):
+        """``nn.Conv2d`` with square filters and the same weights and outputs, computed another way where that is faster:
+        the gradients on an Apple GPU, and one image at a time on the CPU."""
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            if x.device.type == "mps" and torch.is_grad_enabled() and self.weight.requires_grad and self.bias.requires_grad:
+                return _ConvWithFastBias.apply(x, self.weight, self.bias, self.stride, self.padding)
+            if x.device.type == "cpu" and x.shape[0] == 1 and x.dtype == torch.float32 and not torch.is_grad_enabled():
+                return convolve(x, self.weight, self.bias, self.stride[0], self.padding[0])
+            return super().forward(x)
+
     class FiLMResidualBlock(nn.Module):
         def __init__(self, width: int, cond_dim: int) -> None:
             super().__init__()
-            self.conv1 = nn.Conv2d(width, width, 3, padding=1)
-            self.conv2 = nn.Conv2d(width, width, 3, padding=1)
+            self.conv1 = Conv2d(width, width, 3, padding=1)
+            self.conv2 = Conv2d(width, width, 3, padding=1)
             self.film = nn.Linear(cond_dim, 2 * width)
             nn.init.zeros_(self.film.weight)
             nn.init.zeros_(self.film.bias)
@@ -116,15 +147,15 @@ if HAS_TORCH:
 
             if use_image:
                 self.rgb_encoder = nn.Sequential(
-                    nn.Conv2d(image_channels, 16, 3, padding=1), nn.LeakyReLU(0.01),
-                    nn.Conv2d(16, 16, 3, padding=1), nn.LeakyReLU(0.01),
-                    nn.Conv2d(16, width, kernel_size=px_per_cell, stride=px_per_cell), nn.LeakyReLU(0.01),
+                    Conv2d(image_channels, 16, 3, padding=1), nn.LeakyReLU(0.01),
+                    Conv2d(16, 16, 3, padding=1), nn.LeakyReLU(0.01),
+                    Conv2d(16, width, kernel_size=px_per_cell, stride=px_per_cell), nn.LeakyReLU(0.01),
                 )
             self.vector_mlp = nn.Sequential(
                 nn.Linear(vector_dim, 64), nn.LeakyReLU(0.01),
                 nn.Linear(64, 64), nn.LeakyReLU(0.01),
             )
-            self.stem = nn.Conv2d((width if use_image else 0) + cell_channels, width, 3, padding=1)
+            self.stem = Conv2d((width if use_image else 0) + cell_channels, width, 3, padding=1)
             self.blocks = nn.ModuleList(FiLMResidualBlock(width, 64) for _ in range(num_blocks))
             self.fusion = nn.Sequential(nn.Linear(2 * width + 64, hidden_dim), nn.LeakyReLU(0.01))
             head_dim = lstm_hidden_dim if recurrent else hidden_dim
@@ -165,7 +196,7 @@ if HAS_TORCH:
             else:
                 self.global_actor_head = nn.Linear(head_dim, 2)
                 self.cell_condition = nn.Linear(head_dim, width)
-                self.cell_actor_head = nn.Conv2d(width, 1, kernel_size=1)
+                self.cell_actor_head = Conv2d(width, 1, kernel_size=1)
 
         def initial_state(self, batch_size: int = 1, device: Any = None) -> tuple[torch.Tensor, torch.Tensor] | None:
             if not self.recurrent:
@@ -277,14 +308,18 @@ if HAS_TORCH:
             return torch.where(mask, logits, torch.tensor(-1e9, dtype=logits.dtype, device=logits.device))
 
         def get_action(self, *inputs_and_mask: torch.Tensor, deterministic: bool = False,
-                       state: tuple[torch.Tensor, torch.Tensor] | None = None) -> tuple:
-            """``get_action(*inputs, action_mask, ...)``; same contract as ``SpatialActorCritic``."""
+                       state: tuple[torch.Tensor, torch.Tensor] | None = None, trail: list | None = None) -> tuple:
+            """``get_action(*inputs, action_mask, ...)``; same contract as ``SpatialActorCritic``.
+
+            ``trail`` receives what branching needs of this decision: every action's log-probability and the next state."""
             *inputs, action_mask = inputs_and_mask
             if self.recurrent:
                 logits, values, next_state = self.forward(*inputs, state=state)
             else:
                 logits, values = self.forward(*inputs)
             masked = self._masked(logits, action_mask)
+            if trail is not None:
+                trail.append((torch.log_softmax(masked, dim=-1)[0], next_state if self.recurrent else None))
             dist = Categorical(logits=masked)
             actions = torch.argmax(masked, dim=-1) if deterministic else dist.sample()
             result = (actions, dist.log_prob(actions), dist.entropy(), values)
@@ -306,6 +341,19 @@ if HAS_TORCH:
             dist, values = self._episode_distribution(inputs, action_mask, initial_state)
             return dist.logits, dist.entropy(), values
 
+        def _remember(self, latents: torch.Tensor, h: torch.Tensor, c: torch.Tensor) -> torch.Tensor:
+            """The LSTM's output at every decision of one episode [T, hidden]. On an Apple GPU the whole sequence is
+            one call, about four times faster than a call per decision and equal up to rounding (D-148)."""
+            if latents.device.type == "mps":
+                cell = self.lstm
+                weights = [cell.weight_ih, cell.weight_hh, cell.bias_ih, cell.bias_hh]
+                return torch.lstm(latents[:, None], (h[None], c[None]), weights, True, 1, 0.0, self.training, False, False)[0][:, 0]
+            hs = []
+            for t in range(latents.shape[0]):
+                h, c = self.lstm(latents[t:t + 1], (h, c))
+                hs.append(h)
+            return torch.cat(hs, dim=0)
+
         def _episode_distribution(self, inputs: list, action_mask: torch.Tensor,
                                   initial_state: tuple[torch.Tensor, torch.Tensor] | None) -> tuple:
             features, latents = self.encode(*inputs)
@@ -313,11 +361,7 @@ if HAS_TORCH:
                 logits, values = self._heads(features, latents)
             else:
                 h, c = initial_state if initial_state is not None else self.initial_state(1, latents.device)
-                hs = []
-                for t in range(latents.shape[0]):
-                    h, c = self.lstm(latents[t:t + 1], (h, c))
-                    hs.append(h)
-                logits, values = self._heads(features, torch.cat(hs, dim=0))
+                logits, values = self._heads(features, self._remember(latents, h, c))
             return Categorical(logits=self._masked(logits, action_mask)), values
 
 else:

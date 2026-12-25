@@ -5,6 +5,7 @@ import math
 import random
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -167,6 +168,25 @@ class TestVineEpisode(unittest.TestCase):
                 self.assertEqual(forked, replayed)
 
     @unittest.skipUnless(hasattr(__import__("os"), "fork"), "needs os.fork")
+    def test_what_collection_kept_gives_the_same_branches_without_asking_the_network_again(self):
+        trail = []
+        torch.manual_seed(0)
+        records, _ = rollout_geographic(self.model, self.scenario, deterministic=False, skip_forced=True,
+                                        input_mode="cells", drop_bonus_per_cell=0.0, trail=trail)
+        self.assertEqual([int(r["action"]) for r in records], self.actions)
+        self.assertEqual(len(trail), len(records))
+        n = len(self.actions)
+        chosen = [0, n // 2, n - 1]
+        replayed = self._branch(chosen, seed=5, branch_actions=4)
+        options = {"branch_actions": 4, "seed": 5, "skip_forced": True, "drop_bonus_per_cell": 0.0, "input_mode": "cells",
+                   "snapshot": True}
+        self.assertEqual(vine_episode(self.model, self.scenario, self.actions, chosen, trail=trail, **options), replayed)
+        # Only the branches ask the network, in their own processes: the replay in this one never does.
+        with patch.object(self.model, "forward", wraps=self.model.forward) as asked:
+            vine_episode(self.model, self.scenario, self.actions, chosen, trail=trail, **options)
+        asked.assert_not_called()
+
+    @unittest.skipUnless(hasattr(__import__("os"), "fork"), "needs os.fork")
     def test_failed_forked_branch_raises(self):
         from pandion.vine import _forked_return
         self.assertEqual(_forked_return(lambda: 2.5), 2.5)
@@ -209,6 +229,67 @@ class TestVineEpisode(unittest.TestCase):
         torch.testing.assert_close(gathered, log_prob, rtol=1e-5, atol=1e-6)
         torch.testing.assert_close(all_entropy, entropy, rtol=1e-5, atol=1e-6)
         torch.testing.assert_close(all_values, values, rtol=1e-5, atol=1e-6)
+
+
+def _nothing_ahead(task):
+    """Stands in for ``_prepare_task`` in the workers."""
+    return {"speed_maps": {}, "reference": {}}
+
+
+class TestWorkerBranches(unittest.TestCase):
+    def test_work_done_ahead_changes_nothing(self):
+        """What the workers prepare for the next update leaves its random draws and its results alone."""
+        scenarios = [generate_geographic_scenario(build_synthetic_cems_fixture("EMSR578", utm_zone=31, rows=25, cols=25),
+                                                  index=i, split="development", window_rows=15, window_cols=15, horizon_s=600.0)
+                     for i in range(3)]
+        weights = []
+        for stand_in in (None, _nothing_ahead):
+            random.seed(4)
+            torch.manual_seed(4)
+            with patch("pandion.geographic_ppo._prepare_task", stand_in) if stand_in else nullcontext():
+                model, _ = train_geographic_ppo(scenarios, updates=2, episodes_per_update=3, rollout_workers=2, vine_states=2,
+                                                vine_actions=2, skip_forced=True, drop_bonus_per_cell=0.0, augment=True,
+                                                reward_reference="heuristic", input_mode="cells", action_mode="parametric",
+                                                slot_features=True, action_features=True)[:2]
+            weights.append(model.state_dict())
+        for name, value in weights[0].items():
+            self.assertTrue(torch.equal(value, weights[1][name]), name)
+
+    def test_every_episode_gets_its_own_branches_whatever_the_order_of_the_workers(self):
+        """The branches of a training with workers are those of its episodes, computed here one by one."""
+        scenarios = [{**generate_geographic_scenario(build_synthetic_cems_fixture("EMSR578", utm_zone=31, rows=25, cols=25),
+                                                     index=i, split="development", window_rows=15, window_cols=15, horizon_s=h)}
+                     for i, h in enumerate((900.0, 1800.0, 600.0))]
+        for allocation, episodes in (("uniform", 5), ("growth", 3)):
+            with self.subTest(allocation=allocation):
+                attached, jobs, options = [], [], {"input_mode": "cells", "action_mode": "parametric", "slot_features": True,
+                                                   "action_features": True}
+
+                def keep(records, branches, device=None):
+                    attached.append(([int(r["action"]) for r in records], branches))
+                    return attach_vine_samples(records, branches, device)
+
+                def job(count, states, rng, weights=None):
+                    jobs.append(choose_vine_decisions(count, states, rng, weights))
+                    return jobs[-1]
+
+                random.seed(3)
+                torch.manual_seed(3)
+                with patch("pandion.geographic_ppo.attach_vine_samples", keep), patch("pandion.geographic_ppo.choose_vine_decisions", job):
+                    train_geographic_ppo(scenarios, updates=1, episodes_per_update=episodes, rollout_workers=2, vine_states=2, vine_actions=2,
+                                         vine_allocation=allocation, skip_forced=True, drop_bonus_per_cell=0.0, **options)
+                # The same draws, repeated: model weights, scenarios, collection seeds, then decisions and seed of each episode.
+                random.seed(3)
+                torch.manual_seed(3)
+                model = build_policy_model(scenarios[0], **options).eval()
+                chosen = [random.choice(scenarios) for _ in range(episodes)]
+                for _ in chosen:
+                    random.randrange(2 ** 31)
+                self.assertEqual(len(attached), episodes)
+                for scenario, (actions, branches), picked in zip(chosen, attached, jobs):
+                    self.assertEqual(choose_vine_decisions(len(actions), len(picked), random), picked)
+                    self.assertEqual(vine_episode(model, scenario, actions, picked, branch_actions=2, seed=random.randrange(2 ** 31),
+                                                  skip_forced=True, drop_bonus_per_cell=0.0, input_mode="cells"), branches)
 
 
 class TestVinePPOUpdate(unittest.TestCase):

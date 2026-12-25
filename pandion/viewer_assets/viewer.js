@@ -27,12 +27,12 @@
   const timelineClock = (s, horizon) => horizon > 0 && horizon < 1 ? `${fmt(s, 3)} s` : clock(s);
   const esc = (s) => String(s ?? '—');
   const policyLabel = (r) => ({heuristic: 'Heuristic · downwind', blind_hold_aware_heuristic: 'Fair rule · same observation', containment_heuristic: 'Heuristic · containment', hold_aware_heuristic: 'Rule · where water holds',
-    finish_urgent_heuristic: 'Finishing rule', finish_dimmest_heuristic: 'Finishing rule · dimmest first', no_intervention: 'No aircraft', random_valid: 'Random valid', ppo: 'PPO'}[r.policy] || canonicalLabel(r.policy) || '—');
+    finish_urgent_heuristic: 'Finishing rule', finish_limited_heuristic: 'Finishing rule · three-drop limit', finish_dimmest_heuristic: 'Finishing rule · dimmest first', no_intervention: 'No aircraft', random_valid: 'Random valid', ppo: 'PPO'}[r.policy] || canonicalLabel(r.policy) || '—');
   const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
   const compass = (deg) => COMPASS[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
   // One fixed colour per controller in every chart and label, as on the project page; others take the spare ones in order.
   const POLICY_COLORS = {'Geographic PPO': '#4cc3e0', ppo: '#4cc3e0', heuristic: '#e9ece6', blind_hold_aware_heuristic: '#f0c75e', containment_heuristic: '#93a3b8',
-    finish_urgent_heuristic: '#a366ff', finish_dimmest_heuristic: '#ff4f86', no_intervention: '#ff6b2c'};
+    finish_urgent_heuristic: '#a366ff', finish_limited_heuristic: '#7a5cff', finish_dimmest_heuristic: '#ff4f86', no_intervention: '#ff6b2c'};
   const SPARE_COLORS = ['#c4b5fd', '#7fd1a5', '#e59ac0'];
 
   const ui = {

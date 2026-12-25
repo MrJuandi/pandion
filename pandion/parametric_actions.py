@@ -215,9 +215,13 @@ class ParametricActionMapper:
         mask[0] = True
         if aircraft["water_l"] < tank_capacity_l(aircraft):
             mask[1] = True
-        for index in self.targets(observation):
+        for index in self.valid_drops(observation):
             mask[index] = True
         return mask
+
+    def valid_drops(self, observation: dict) -> Any:
+        """Indices of the drop actions with a valid target."""
+        return self.targets(observation)
 
     def to_mask_torch(self, observation: dict, device: Any = None) -> Any:
         import torch
@@ -300,6 +304,9 @@ class FrontierActionMapper(ParametricActionMapper):
     def target_details(self, observation: dict, candidates: list[list[int]] | None = None) -> dict:
         return {2 + j: (r, c, orow, ocol, 0)
                 for j, (r, c, orow, ocol) in enumerate(frontier_cells(observation, self.ceiling, candidates))}
+
+    def valid_drops(self, observation: dict) -> range:
+        return range(2, 2 + min(len(candidate_cells(observation)), self.ceiling))
 
     def target_cell(self, action_index: int, observation: dict) -> tuple[int, int]:
         targets = self.targets(observation)

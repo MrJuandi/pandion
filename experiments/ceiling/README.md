@@ -182,4 +182,11 @@ in 67 % of those of the fires that only decided when to stop its fit: it copies 
 Plans leave the rule more often early, and when the cell of the rule has more open fuel around it and the wind pushes into it. They then tend to take a cell that is more exposed and already started.
 That is far from enough to copy them. The label is noisy too: of 36 equal situations seen by two searches of the same fire, both left the rule in 3 and never for the same cell. What is missing may be the shape of the fire around each cell, which these numbers only summarise; that has not been tried.
 
-A third reading changes only the plans: those for [several possible hours](#can-fixed-orders-gain-without-the-exact-weather), on the 82 cases of the first. They are being searched.
+**Third reading: plans for several possible hours.** It changes only the plans, on the 82 cases of the first reading: those [searched over five hours](#can-fixed-orders-gain-without-the-exact-weather), whose gain does not need the exact weather. 946 examples, 278 of them different from the rule; the same 408 cases flown, with the criterion written before the search.
+
+| Minus the finishing rule, in hectares | Third reading | Better / equal / worse |
+|---|---|---|
+| Learned from the plans for several hours | +0.86 [−0.03, +1.91] | 96 / 205 / 107 |
+| Learned from the rule (control) | +0.32 [+0.12, +0.53] | 35 / 312 / 61 |
+
+Not resolved by the criterion, and no better than the rule. Against the network that learned from the plans of one hour it changes −0.11 ha [−0.76, +0.75]: plans that survive a change of weather are not easier to learn either. As the criterion said beforehand, more of the same is not worth trying without a richer description of each cell. Three readings fail with the same description and the same small network, so they do not prove that the good orders cannot be learned.

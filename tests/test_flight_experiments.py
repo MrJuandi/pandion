@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from experiments.rules import against_networks
+from experiments.rules import against_networks, limited
 
 joint = import_module("experiments.joint-decision.summarize")
 
@@ -46,6 +46,18 @@ class RuleComparisonTests(unittest.TestCase):
         with patch("experiments.rules.common.load_stage", return_value=[{"scenario_id": "a"}]):
             with self.assertRaisesRegex(SystemExit, "finish_urgent_heuristic.json is missing: fly it first"):
                 against_networks.development(self.runs, self.rules, ("design",))
+
+    def test_the_limited_rule_needs_a_criterion_and_flies_once(self):
+        out = self.root / "limited"
+        out.mkdir()
+        command = ["limited", "test", "--runs", str(self.runs), "--out", str(out)]
+        with patch("sys.argv", command), patch.object(limited, "load_stage", side_effect=AssertionError("flew")):
+            with self.assertRaisesRegex(SystemExit, "CRITERION.md first"):
+                limited.main()
+            (out / "CRITERION.md").write_text("written before")
+            self.write(out / "selection.json", [])
+            with self.assertRaisesRegex(SystemExit, "once"):
+                limited.main()
 
     def test_unseen_requires_all_expected_ids_in_an_existing_cache(self):
         rows = self.unseen_rows()

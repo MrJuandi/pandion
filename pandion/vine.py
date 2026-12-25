@@ -129,7 +129,7 @@ def _new_env(scenario: dict, model: Any, options: dict) -> tuple[Any, dict, Any,
     env = team_env(team_inputs.get("blind_team", False))(
         scenario, drop_bonus_per_cell=options["drop_bonus_per_cell"],
                                 action_mode=action_mode, drop_distances=drop_distances,
-                                reward_reference=options.get("reward_reference"))
+                                reward_reference=options.get("reward_reference"), share_observations=True)
     observation = env.reset(seed=scenario.get("seed"))
     tensorizer = make_input_tensorizer(scenario, input_mode=options.get("input_mode", "legacy"),
                                        imagery_dir=options.get("imagery_dir"),
@@ -167,6 +167,7 @@ def vine_episode(
     reward_reference: str | None = None,
     device: Any = None,
     snapshot: bool = False,
+    trail: list | None = None,
     **input_options: Any,
 ) -> list[dict[str, Any]]:
     """Branch one collected episode at the decisions ``chosen`` (indices into ``decision_actions``).
@@ -180,7 +181,9 @@ def vine_episode(
     With ``snapshot`` the episode is replayed once and every branch runs in a forked copy
     of the process at its decision, instead of rebuilding and replaying the simulator per
     branch (D-90). The results are identical; it needs ``os.fork`` and a CPU-only process
-    (rollout workers), since a forked child must not use the GPU.
+    (rollout workers), since a forked child must not use the GPU. ``trail`` holds the log-probabilities and
+    the next recurrent state of every decision, kept while the episode was collected with the same weights on the
+    same kind of process: the replay then only moves the simulator and does not ask the network again.
     """
     if torch is None:  # pragma: no cover
         raise ImportError("vine sampling requires PyTorch")
@@ -189,7 +192,7 @@ def vine_episode(
     options = {"drop_bonus_per_cell": drop_bonus_per_cell, "reward_reference": reward_reference, **input_options}
     if snapshot:
         return _vine_episode_forked(model, scenario, decision_actions, chosen, branch_actions, seed,
-                                    skip_forced, options, device)
+                                    skip_forced, options, device, trail)
 
     # Pass 1: replay the episode up to the last chosen decision to get the policy and
     # recurrent state at each chosen decision.
@@ -236,7 +239,7 @@ def vine_episode(
 
 def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int], chosen: list[int],
                          branch_actions: int, seed: int, skip_forced: bool, options: dict,
-                         device: Any) -> list[dict[str, Any]]:
+                         device: Any, trail: list | None = None) -> list[dict[str, Any]]:
     """``vine_episode`` with one replay: each branch is a forked child of the replaying process."""
     if not hasattr(os, "fork"):
         raise RuntimeError("snapshot branching needs os.fork")
@@ -252,11 +255,15 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
                 if done:
                     raise RuntimeError("episode ended before a recorded decision; replay diverged")
                 continue
-            inputs = tuple(tensorizer.to_torch(observation, device=device))
-            mask = _mask_tensor(valid, device)
-            logits, next_state = _forward(model, inputs, state)
+            if trail is not None:
+                log_probs, next_state = trail[decision]
+            else:
+                inputs = tuple(tensorizer.to_torch(observation, device=device))
+                logits, next_state = _forward(model, inputs, state)
+                log_probs = torch.log_softmax(model._masked(logits, _mask_tensor(valid, device)), dim=-1)[0]
             if decision in wanted:
-                log_probs = torch.log_softmax(model._masked(logits, mask), dim=-1)[0]
+                if trail is not None and not results:
+                    tensorizer.to_torch(observation)  # builds the tables of the map once, before the copies are made
                 generator = torch.Generator().manual_seed(_mix(seed, decision, 0))
                 sampled = torch.multinomial(log_probs.exp().cpu(), branch_actions, replacement=True,
                                             generator=generator).tolist()
@@ -283,7 +290,7 @@ def _forked_return(run: Any) -> float:
 
     The learned speed maps the child had to compute come back too, so the next branch does not repeat
     them: they are a pure function of the observed map, wind and moisture that key them."""
-    from .learned_spread import _SPEED_CACHE, _SPEED_CACHE_LIMIT
+    from .learned_spread import _SPEED_CACHE, keep_speed_maps
     read_fd, write_fd = os.pipe()
     pid = os.fork()
     if pid == 0:  # child: compute, report, exit without running the parent's cleanup
@@ -307,9 +314,7 @@ def _forked_return(run: Any) -> float:
     if status != 0 or not payload:
         raise RuntimeError(f"forked vine branch failed (status {status})")
     value, maps = pickle.loads(payload)
-    if len(_SPEED_CACHE) + len(maps) > _SPEED_CACHE_LIMIT:
-        _SPEED_CACHE.clear()
-    _SPEED_CACHE.update(maps)
+    keep_speed_maps(maps)
     return value
 
 

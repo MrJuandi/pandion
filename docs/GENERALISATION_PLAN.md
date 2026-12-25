@@ -53,7 +53,7 @@ Also planned: in the 64 cases that grow 10 to 50 ha, outside is −1.52 and insi
 
 **Checks.** `check` passes in the five folds. Direct attack repeats its earlier flights in all 384 scenarios. Of the 1,152 flights of the published networks, 4 differ from the recorded ones, all of seed 43 and by 1 ha. The cause was not traced.
 
-**A second seed** is allowed once by the rules below and has not been trained. It would take about 15 hours. The recommendation is not to: neither label would put these networks ahead of the finishing rule. The owner decides.
+**A second seed** is allowed once by the rules below and has not been trained. It would take about 15 hours. The recommendation is not to: neither label would put these networks ahead of the finishing rule. **The owner decided on 2026-12-25 not to train it**, so this verdict is final.
 
 Everything is in `runs/generalisation-d126`: `verdict.json`, `report.txt` with the planned tables and `detail.txt` with the exploratory ones.
 

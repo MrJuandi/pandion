@@ -13,7 +13,7 @@ NEIGHBOURS = tuple(step for step in product((-1, 0, 1), repeat=2) if any(step))
 NONBURNABLE = (0, 91, 92, 93, 98, 99)
 FUELS = (102, 102, 102, 104, 104, 122, 122, 145, 145, 121, 142, 165, 183)
 RULES = ("random_valid", "heuristic", "blind_hold_aware_heuristic", "containment_heuristic", "hold_aware_heuristic",
-         "finish_dimmest_heuristic", "finish_urgent_heuristic")
+         "finish_dimmest_heuristic", "finish_urgent_heuristic", "finish_limited_heuristic")
 CAPACITY_L = 6137
 HOLD = {"type": "HOLD"}
 REFILL = {"type": "RETURN_TO_REFILL"}

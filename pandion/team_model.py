@@ -55,6 +55,9 @@ class _BlindTargets:
         claimed = claimed_cells(observation)
         return {i: cell for i, cell in super().targets(alone(observation)).items() if cell not in claimed}
 
+    def valid_drops(self, observation: dict) -> dict:
+        return self.targets(observation)
+
     def target_cell(self, action_index: int, observation: dict) -> tuple[int, int]:
         targets = self.targets(observation)
         if action_index not in targets:

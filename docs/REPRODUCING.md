@@ -70,7 +70,7 @@ RUNS=runs WORKERS=6 experiments/headline-d85/evaluate.sh
 
 It writes `runs/headline-d85-eval/evaluation.json` (per-scenario rows, with checkpoint and report hashes) and `summary.json`. Compare `summary.json` with [`experiments/headline-d85/expected-summary.json`](../experiments/headline-d85/expected-summary.json). Held out, `branched` minus `heuristic` should be −3.09 [−4.52, −1.88] and minus `hold_aware_heuristic` −0.03 [−0.44, +0.35].
 
-Train one seed of the recipe (2 to 3 hours per seed on an M-series GPU):
+Train one seed of the recipe (2 to 3 hours per seed on an M3 Pro when it was recorded; [an update is shorter now](TRAINING_PERFORMANCE.md#a-whole-update-measured-and-shortened-2026-12-25)):
 
 ```sh
 experiments/headline-d85/train.sh 42          # D-85, branched advantages

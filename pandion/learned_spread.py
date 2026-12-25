@@ -89,3 +89,27 @@ def cached_head_speed(observation: dict, path: str | Path) -> np.ndarray:
             _SPEED_CACHE.clear()
         _SPEED_CACHE[key] = learned_head_speed(observation, path).astype(np.float32)
     return _SPEED_CACHE[key]
+
+
+def keep_scenario_speeds(scenario: dict, path: str | Path) -> None:
+    """Work out ahead the maps an episode of ``scenario`` asks for: one per weather interval."""
+    from .environment import DEFAULT_MOISTURE, DEFAULT_WIND_TO_M_S
+    from .scenario_check import check_scenario
+    fire = scenario.get("fire", scenario)
+    elevation = fire.get("elevation_m")
+    if elevation is None:  # what the simulator shows then
+        elevation = scenario.get("elevation_m", [[0.0] * len(row) for row in fire["fuel_grid"]])
+    seen = {"fuel_model": [[str(v) for v in row] for row in fire["fuel_grid"]], "elevation_m": elevation,
+            "cell_size_m": scenario["grid"]["cell_size_m"]}
+    for interval in check_scenario(scenario) or [{
+            "midflame_wind_to_m_s": [float(v) for v in fire.get("wind_to_m_s", DEFAULT_WIND_TO_M_S)],
+            "moisture": fire.get("moisture", DEFAULT_MOISTURE)}]:
+        cached_head_speed({**seen, "midflame_wind_to_m_s": interval["midflame_wind_to_m_s"],
+                           "fuel_moisture": interval["moisture"]}, path)
+
+
+def keep_speed_maps(maps: dict[tuple, np.ndarray]) -> None:
+    """Add maps computed in another process: they are a pure function of what keys them."""
+    if len(_SPEED_CACHE) + len(maps) > _SPEED_CACHE_LIMIT:
+        _SPEED_CACHE.clear()
+    _SPEED_CACHE.update(maps)
