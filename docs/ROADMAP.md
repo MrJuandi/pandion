@@ -67,7 +67,7 @@ The geographic landscape/data contract (incident sources, provenance, axes, crop
 - Open: a policy or a set of fires that separates the network from direct attack. A new confirmation needs new reserved fires.
 - Open, for the next family of scenarios (D-128): correct the spread rate on slopes, ask for a minimum of different starting cells in every area, and fit the learned maps with the turned copies. All three need new training.
 - Open: measure duplicate work, response time, utilization and resource balance per aircraft. The tool is ready (`pandion.fleet_metrics`, [definitions](EVALUATION.md#per-aircraft-activity)); the flights on all the development scenarios are pending.
-- Open: evaluate variable starting positions, different loads or speeds, and loss of one aircraft.
+- Open: evaluate variable starting positions, different speeds, and loss of one aircraft. The tool is ready (`--variant` of `pandion.fleet_metrics`, [USAGE](USAGE.md#headline-evaluation)); nothing has been flown. The load is left out: a drop wets one cell whatever the tank holds.
 
 **Gate:** evidence explains whether joint coordination improves outcomes and when it does not.
 

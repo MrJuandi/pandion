@@ -552,6 +552,18 @@ def geographic_episode(
     fleet_size = int(ac_config.get("fleet_size", 1))
     if fleet_size < 1:
         raise ValueError("aircraft.fleet_size must be at least 1")
+    availability_field = "fleet_available_until_s"
+    available_until = ac_config.get(availability_field, [None] * fleet_size)
+    if not isinstance(available_until, list) or len(available_until) != fleet_size:
+        raise ValueError(f"aircraft.{availability_field} must be a list with one entry per aircraft")
+    for time in available_until:
+        if time is not None and (
+            isinstance(time, bool) or not isinstance(time, (int, float))
+            or time < 0 or isinstance(time, float) and not isfinite(time)
+        ):
+            raise ValueError(f"aircraft.{availability_field} entries must be null or finite nonnegative seconds")
+    if None not in available_until:
+        raise ValueError(f"aircraft.{availability_field} must leave at least one aircraft available (null)")
     extra_starts = ac_config.get("fleet_initial_positions_utm") or []
     starts = [(init_ac_x, init_ac_y)]
     for i in range(1, fleet_size):
@@ -560,6 +572,11 @@ def geographic_episode(
         else:
             starts.append((refill_x, refill_y))  # additional aircraft start at the water source
     fleet = [{"pos": [x, y], "water": capacity_l, "free_at": 0.0, "task": None} for x, y in starts]
+
+    def stopped_at(index: int) -> float | None:
+        limit = available_until[index]
+        return None if limit is None else max(limit, fleet[index]["free_at"])
+
     pending_effects: list[tuple[float, int, int, str, Any]] = []
     effect_seq = 0
     cur_sim_time = 0.0
@@ -606,14 +623,18 @@ def geographic_episode(
         for index, craft in enumerate(fleet):
             task = craft["task"] if craft["free_at"] > time_s + 1e-9 else None
             position, phase, target = list(craft["pos"]), "idle", None
-            if task is not None:
+            busy_until = craft["free_at"]
+            stop = stopped_at(index)
+            if stop is not None and stop <= time_s:
+                phase, busy_until = "holding", horizon_s
+            elif task is not None:
                 phase, target = task["phase"], list(task["to"])
                 span = task["arrive"] - task["t0"]
                 frac = 1.0 if span <= 0 else min(max((time_s - task["t0"]) / span, 0.0), 1.0)
                 position = [task["from"][k] + frac * (task["to"][k] - task["from"][k]) for k in range(2)]
             view.append({"index": index, "position_m": [round(position[0], 2), round(position[1], 2)],
                          "water_l": craft["water"], "capacity_l": capacity_l, "phase": phase, "target_m": target,
-                         "busy_remaining_s": round(max(craft["free_at"] - time_s, 0.0), 2)})
+                         "busy_remaining_s": round(max(busy_until - time_s, 0.0), 2)})
         return view
 
     def sync_observations(to_time: float) -> None:
@@ -709,9 +730,10 @@ def geographic_episode(
         apply_effects(cur_sim_time)
         if cur_sim_time >= horizon_s:
             break
-        idle = [i for i, craft in enumerate(fleet) if craft["free_at"] <= cur_sim_time + 1e-9]
+        idle = [i for i, craft in enumerate(fleet) if craft["free_at"] <= cur_sim_time + 1e-9
+                and (available_until[i] is None or cur_sim_time < available_until[i])]
         if not idle:
-            cur_sim_time = min(horizon_s, min(craft["free_at"] for craft in fleet))
+            cur_sim_time = min(horizon_s, min(craft["free_at"] for craft in fleet if craft["free_at"] > cur_sim_time))
             continue
         ego = idle[0]
         aircraft_pos, aircraft_water = fleet[ego]["pos"], fleet[ego]["water"]
@@ -978,6 +1000,10 @@ def geographic_episode(
         "decisions": decisions_log,
         "drops": drops_log,
     }
+    if availability_field in ac_config:
+        for state in result["aircraft_initial_state"]:
+            stop = stopped_at(state["index"])
+            state["lost_at_s"] = stop if stop is not None and stop <= eval_time else None
     if truncated:
         result["pending_observation"] = pending_observation
     return result

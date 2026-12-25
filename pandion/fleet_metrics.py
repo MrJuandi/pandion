@@ -32,11 +32,14 @@ def fleet_metrics(replay: dict) -> dict:
     pending = replay.get("pending_observation")
     cutoff = min(horizon, pending["time_s"]) if pending is not None else horizon
     cell_size = replay["grid"]["cell_size_m"]
-    aircraft = {
-        state["index"]: {"aircraft_index": state["index"], "drops": 0, "refills": 0, "holds": 0, "first_drop_s": None,
-                         **dict.fromkeys(_PHASES, 0.0)}
-        for state in sorted(replay["aircraft_initial_state"], key=lambda state: state["index"])
-    }
+    aircraft = {}
+    for state in sorted(replay["aircraft_initial_state"], key=lambda state: state["index"]):
+        index = state["index"]
+        lost_at = state.get("lost_at_s")
+        aircraft[index] = {
+            "aircraft_index": index, "drops": 0, "refills": 0, "holds": 0, "first_drop_s": None,
+            **dict.fromkeys(_PHASES, 0.0), "lost_s": 0.0 if lost_at is None else _elapsed(lost_at, horizon, cutoff),
+        }
 
     drop_orders = defaultdict(deque)
     for decision in sorted(replay["decisions"], key=lambda decision: decision["decision_time_s"]):
@@ -91,7 +94,7 @@ def fleet_metrics(replay: dict) -> dict:
             overtaken += reached is not None and start < reached <= time
 
     for craft in aircraft.values():
-        craft["unaccounted_s"] = horizon - sum(craft[phase] for phase in _PHASES)
+        craft["unaccounted_s"] = horizon - sum(craft[phase] for phase in _PHASES) - craft["lost_s"]
     counts = [craft["drops"] for craft in aircraft.values()]
     return {
         "aircraft": list(aircraft.values()),
@@ -171,6 +174,7 @@ def _sample(scenarios: list[dict], limit: int | None) -> list[dict]:
 
 
 def _evaluate(args: argparse.Namespace) -> None:
+    from .fleet_variants import with_variant
     from .geographic_ppo import load_geographic_split, with_fleet, with_water_model
     from .headline_eval import _file_info, _package_version
     from .identity import incident_group
@@ -196,9 +200,12 @@ def _evaluate(args: argparse.Namespace) -> None:
     if not scenarios:
         raise ValueError("no development scenarios remain after exclusions")
     scenarios = with_water_model(with_fleet(_sample(scenarios, args.limit), config["fleet_size"]), water_model)
+    if args.variant is not None:
+        scenarios = with_variant(scenarios, args.variant)
     result = {
         "split": "development",
         "fleet_size": config["fleet_size"],
+        "variant": args.variant,
         "water_model": water_model,
         "report": _file_info(args.report),
         "checkpoints": {label: _file_info(path) for label, path in checkpoints.items()},
@@ -222,6 +229,8 @@ def _evaluate(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    from .fleet_variants import FLEET_VARIANTS
+
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("report", "learned-dir", "scenarios-dir", "imagery-dir", "output"):
         parser.add_argument(f"--{option}", type=Path, required=True)
@@ -229,6 +238,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--reference", action="append", default=[], metavar="NAME=POLICY[:burning_only]")
     parser.add_argument("--exclude-activations", nargs="+", default=[], metavar="ID")
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--variant", choices=FLEET_VARIANTS)
     parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args(argv)
     if args.output.exists():
