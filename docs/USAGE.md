@@ -258,6 +258,8 @@ Reuse the same training options, input files, code and numeric runtime. The stat
 
 A mismatch is refused with a list of what differs. An existing state is never overwritten without `--continue-state`. With `--state`, a non-finite loss or gradient, a full disk, a dead rollout worker or exhausted memory stops the run with a message and leaves the last complete state in place. For the D-107 network the state takes 4.3 MB and about 10 ms per save on CPU.
 
+With a fleet, `--team separate` gives each aircraft a network of its own instead of one that flies them all, and `--blind-team` takes the other aircraft out of the inputs: every input has the value of a flight without others. Both need `--fleet-size` of two or more, image or cells inputs and parametric or frontier actions. In a recurrent team each network has its own memory, which advances only when its aircraft decides. `--blind-team` with a single network also needs `--feedforward`, because one shared memory would still know what the other aircraft did. The simulator goes on refusing a drop that overlaps the one another aircraft is flying to, for every controller: that is a rule of the airspace, and a blind network meets it as orders it cannot choose. Water already dropped stays on the map. Reports record both options, and a policy loaded from its report flies with them. [experiments/teams](../experiments/teams/README.md) compares the three configurations with one recipe.
+
 The observation example reads the FM1 replay and a synthetic schedule of capture and delivery times. It exposes only delivered, covered cells. It is an information-flow test, not a real satellite sensor model.
 
 An independent-data source audit is also available:

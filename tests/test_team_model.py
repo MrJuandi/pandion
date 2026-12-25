@@ -151,6 +151,21 @@ class TestDecisions(unittest.TestCase):
             self.assertAlmostEqual(branch["returns"][0], sum(r["reward"] for r in records[t:]), places=6)
             self.assertAlmostEqual(branch["log_probs"][0], float(records[t]["log_prob"]), places=3)
 
+        outputs, forward = [], model.forward
+
+        def spy(*inputs, state=None):
+            result = forward(*inputs, state=state)
+            outputs.append(result[0])
+            return result
+
+        model.forward = spy
+        self.fly(model, deterministic=True)
+        flight, outputs = outputs, []
+        vine_episode(model, self.scenario, actions, [1], branch_actions=2, seed=3, **FLIGHT)
+        self.assertEqual(len(outputs), len(flight))
+        for mine, reference in zip(outputs, flight):  # equal only if the branch goes on with the memory of the flight
+            self.assertTrue(torch.equal(mine, reference))
+
     def test_the_update_sees_the_memory_of_the_flight_and_only_its_own_turns(self):
         model = build(self.scenario, team="separate")
         records, _, _ = self.fly(model)
