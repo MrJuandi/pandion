@@ -236,7 +236,7 @@ came from the owner; only the abstracts of these papers were read.
 - The two aircraft are identical and share the aim, which is where sharing a network is expected to work best. Nothing read here suggests that separate
   networks should do better; they could need more samples, because each one learns from half of the decisions.
 - The [flights without training](EVALUATION.md#one-network-for-both-aircraft-or-one-for-each-what-can-be-said-without-training-2026-12-25) point the same
-  way: hiding the other aircraft costs area, and mixing networks shows no cost. Whether separate networks learn better needs the
+  way: mixing networks shows no cost, and hiding the other aircraft costs about half a hectare, just under what the criterion asked for. Whether separate networks learn better needs the
   [six trainings](../experiments/teams/README.md) that are waiting.
 - Separate networks would make sense with aircraft that do different work, such as a coordinator or a retardant aircraft beside the two skimmers.
 

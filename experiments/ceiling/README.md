@@ -112,3 +112,20 @@ can. So there are better orders than those of the rule that do not depend on kno
 recognised from what the aircraft sees; that is a separate question.
 
 Being measured: the training fires, which are the main set of the criterion.
+
+### Can a network learn from the plans?
+
+Not with the first attempt. It is a measurement about what can be learned, on training fires only, with the criterion written before
+(`runs/learn-from-plans-20261225`); the main configuration does not use the plans (D-139).
+
+Plans were searched for 82 training cases (500 tries each) and the changes that do not help were removed. Each drop with several burning cells to choose from is one example: 983 in all, 196 of them
+different from the rule. A small network that scores each burning cell, from what the aircraft sees at that moment, learned to
+choose like the plans and then flew the other 408 training cases that grow, always on fires left out of its fit. As a control, the same network learned to choose like the finishing rule.
+
+| Minus the finishing rule, in hectares | 408 cases | Better / equal / worse |
+|---|---|---|
+| Learned from the plans | +0.97 [+0.21, +1.88] | 71 / 242 / 95 |
+| Learned from the rule (control) | +0.32 [+0.12, +0.53] | 35 / 312 / 61 |
+
+By the criterion this is not resolved. The control is close enough to the rule, so the learner is able to learn a rule, but with these examples it does not pick up what makes the plans better. There may be too few,
+the description of each cell may lack what matters, or the good orders may depend on what nobody can see. It will be repeated with the plans of the main set.

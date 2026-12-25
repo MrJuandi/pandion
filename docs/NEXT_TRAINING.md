@@ -1,0 +1,62 @@
+# The next training: a proposal
+
+**Status: proposal of 2026-12-25. Nothing here has been trained, and the owner decides what is.** It waits for the verdict of the
+[generalisation check](GENERALISATION_PLAN.md) (D-126), which can change the order.
+
+## What is known
+
+- **The networks are not shown to beat a two-line rule.** Mean of the three D-107 networks minus `finish_urgent_heuristic`: −0.29 ha [−0.77, +0.06] on the
+  unseen fires, −0.64 [−1.48, +0.20] on the selection ones and −0.19 [−0.58, +0.20] on their own training ones ([EVALUATION](EVALUATION.md#the-networks-against-the-best-written-rule-d-131-2026-12-25)).
+- **There is room.** With the same aircraft and water, the best plans found burn 13.1 ha less than that rule on the selection fires that grow and 8.2 less on the unseen ones.
+  Almost half of that remains when the wind and the moisture are a little different from those of the search ([experiments/ceiling](../experiments/ceiling/README.md)).
+- **The training stopped while it was still improving** ([below](#had-the-training-finished)).
+- **The networks do not agree with each other.** With several burning cells to choose from, two of them take the same one 52 % of the time.
+- **More of the same tuning of rules does not help.** 116 written variants were tried in two rounds; the second found nothing worth flying.
+
+## Had the training finished?
+
+Mean burned area on the selection fires, every 25 updates, of the six networks with this recipe (three of D-107 and the first three folds of D-126):
+
+| Update | 25 | 50 | 75 | 100 | 125 | 150 | 175 | 200 | 225 | 250 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Hectares | 76.3 | 75.1 | 75.6 | 75.3 | 74.8 | 74.5 | 74.0 | 73.0 | 72.6 | 72.3 |
+
+From update 150 to 250 the area falls 2.3 ha per 100 updates [−3.7, −0.9] (t interval over the six), and in none of the six is the best checkpoint before update 225.
+The finishing rule burns 71.5 ha on those fires.
+
+It does not show that a longer training would go on improving. The exploration bonus falls to its final value exactly at update 250, so the end of the curve may
+come from exploring less and not from learning more. And the selection fires choose the checkpoint, so the best value of each run is a little optimistic; the means above are not chosen.
+An earlier attempt to go on from finished weights, with older inputs, gained nothing (2026-11-26, [EVALUATION_HISTORY](EVALUATION_HISTORY.md)).
+
+## What a next training has to show
+
+- **Against whom:** `finish_urgent_heuristic`, with the same observation, fleet and water. The fair rule and direct attack are reported beside it.
+- **Where:** first on the selection fires, then once on fires that no training and no rule has used. EMSR837 and EMSR590 have been flown many times and can no longer confirm anything.
+- **How much:** at least 1 ha less on the cases that grow over 10 ha, with the t interval over mapped areas below 0.
+- **With how many areas:** taking the spread between today's areas and 16 cases in each, the mean of three networks needs about 6 new areas to show a difference of 3 ha
+  four times out of five, 10 for 2 ha and 31 for 1 ha. A single network needs a third to a half more. The [inventory](NEW_FIRES.md) has 83 areas waiting for their fuel map.
+
+## Proposed order
+
+One change at a time, with its criterion written before training.
+
+| # | What | Cost | Continue if |
+|---|---|---|---|
+| 1 | **Twice as long:** the same recipe for 500 updates, with the exploration bonus falling over the 500. Seed 42 first, then 43 and 44 | About 5 hours per network with the code of D-107, less with the faster flights of D-135 | On the selection fires, the mean of its last three checkpoints is at least 1 ha under that of D-107 with the same seed. If not, the length was not the limit |
+| 2 | **One network or two:** the six trainings of [experiments/teams](../experiments/teams/README.md) | About 14 hours, already queued | Its own criterion |
+| 3 | **The corrected family** (D-129): slopes, enough starting cells in every area. New scenarios, maps fitted again, rules flown again | About a day, and it ends the comparison with D-107 | Done once, with the recipe that comes out of 1 and 2 |
+| 4 | **New difficult fires** for the final test, with the criterion written first | Days: fuel, terrain, images, water | Needed for any claim, whatever the recipe |
+
+Two ideas need a decision first:
+
+- **Examples taken from good plans.** The plans of the search are not used for teaching (D-139). Others have done it with success in problems where only the outside is uncertain
+  ([RELATED_WORK](RELATED_WORK.md#7-teaching-a-network-with-plans-made-by-someone-who-knows-the-future)). A first small test says it is not easy: see [experiments/ceiling](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans).
+- **What to say if it does not work.** If a longer training does not beat the rule either, the honest conclusion for this simulator is that a simple rule is enough, and the README should say it first.
+
+## Already tried, not worth repeating as it was
+
+- More branches on the fires that grow (D-89) and more weight for the fast and steep ones (D-103): negative.
+- Letting the network wait only when waiting beats every drop together: not confirmed ([EVALUATION](EVALUATION.md)).
+- Maps fitted with turned copies: not yet (D-140).
+
+The curves and the number of areas are in `runs/training-curves-20261225` (`curves.py`, `power.py` and their outputs).

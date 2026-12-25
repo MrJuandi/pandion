@@ -215,10 +215,14 @@ Today one network gives the orders of both aircraft. Before training separate on
 | Minus the same network in both aircraft, in hectares | Unseen (134) | Selection (85) | Together |
 |---|---|---|---|
 | A different network in each aircraft (mean of the 6 pairs) | −0.07 [−0.29, +0.12] | −0.16 [−0.80, +0.23] | **−0.10 [−0.37, +0.09]** |
-| The same network, without the inputs that describe the other aircraft | +0.63 [0.00, +1.37] | +1.07 [+0.50, +2.11] | **+0.80 [+0.29, +1.35]** |
+| The same network, without anything in its inputs that tells about the other aircraft | +0.15 [−0.23, +0.47] | +1.02 [+0.29, +2.17] | **+0.49 [+0.06, +0.98]** |
 
 - **Sharing the network gives no coordination that two strangers lack.** By the criterion it does not matter (interval inside ±0.5 ha) on the unseen fires and on both sets together; selection alone, with four activations, is not clear.
-- **Knowing what the other aircraft is doing does matter** to these three networks (+0.68, +1.47 and +0.25 ha), by the criterion on selection and on both sets together, and at the limit on the unseen ones, where one scenario gives most of it (+49 ha; without it, +0.26). It mixes two things, because the networks never flew without that information: what it is worth and the surprise of missing it. Their memory still received the turns of the other aircraft, so it is not an upper limit either.
+- **Knowing what the other aircraft is doing is worth little, if anything.** By the criterion it does not matter on the unseen fires, it matters on the selection ones, and on both together
+  it is not clear: the interval is above zero but the mean stays just under the 0.5 ha that the criterion asks for. Network v2 loses most (+0.83 ha together, against +0.43 and +0.20). The figure mixes what the information is worth and the
+  surprise of missing it, because the networks never flew without it. Their memory still received the turns of the other aircraft, so it is not an upper limit either.
+- **Corrected on 2026-12-25.** The first version of this table said +0.63, +1.07 and +0.80 ha and concluded that it did matter. The script hid the other aircraft but still left out of the inputs the cells it was flying to. An
+  independent review found it; 80 of the 657 flights change.
 - **What it does not answer:** whether separate agents would learn better. Three arms with one recipe (`one`, `separate`, `blind`) are waiting for the processor, with their criterion already written ([experiments/teams](../experiments/teams/README.md)).
 
 Check: of the 657 flights with the same network in both aircraft, 656 repeat the recorded area. The other is the one that the fixes of D-116 change by 3 ha.

@@ -18,7 +18,8 @@ Start with the [project README](../README.md): the question, the results and the
 5. [ENVIRONMENT_INTEGRATION.md](ENVIRONMENT_INTEGRATION.md): where terrain, weather and imagery come from.
 6. [GENERALISATION_PLAN.md](GENERALISATION_PLAN.md): the experiment on fires left out of training, planned before its result.
 7. [NEW_FIRES.md](NEW_FIRES.md): the search for fires that this project has not used yet.
-8. [FIRE_TYPES.md](FIRE_TYPES.md): which fires are easy or difficult, what kinds there are and who does better in each.
+8. [NEXT_TRAINING.md](NEXT_TRAINING.md): what the next training could change and what it would have to show. A proposal.
+9. [FIRE_TYPES.md](FIRE_TYPES.md): which fires are easy or difficult, what kinds there are and who does better in each.
 
 ## Changing the code
 
