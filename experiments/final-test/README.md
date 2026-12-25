@@ -1,0 +1,41 @@
+# Pandion final test
+
+The [final test](../../docs/NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25)
+uses 320 corrected cases across ten mapped areas. It has not been opened or rehearsed.
+The frozen recipe is still pending.
+
+A case counts if its fire grows by more than 10 ha in the no-aircraft flight.
+Subtract the finishing rule's final burned area from the mean final burned area
+of the frozen networks in each case. Average the differences within each mapped
+area, then give each area equal weight in a two-sided 95% Student t interval.
+The test passes if the mean is at most −1 ha and the upper endpoint is below
+zero. A controller failure rules out success, and an area with no deciding cases is
+an error. The report also includes intervals over fires, comparisons with the fair
+rule and direct attack, individual seeds, all cases and counts by area.
+
+Commit `experiments/final-test/recipe.json` before rehearsing or opening.
+All input paths in the recipe are relative to `--runs`, which defaults to
+`runs`. The JSON fields are:
+
+| Field | Contents |
+|---|---|
+| `training_report` | `path` and `sha256` for the training report with the inference settings shared by the seeds |
+| `checkpoints` | At least one seed label, each with a checkpoint `path` and `sha256` |
+| `learned_maps` | The report's `learned_speed`, `learned_hold` and `learned_burn` entries when used, each with a `path` and `sha256`. Use an empty object if there are none. |
+| `images` | Directory `path` and a `files` object mapping `sources.json` and every listed array filename to its SHA-256 |
+| `family` | Path to the corrected family root and a `manifests` object mapping `training` and `final-test` to the SHA-256 of their respective `manifest.json`. These manifests pin the individual case hashes. |
+
+```sh
+python -m pandion.final_test rehearse
+python -m pandion.final_test open --once
+python -m pandion.final_test score --rows runs/final-test-opening/result.json
+```
+
+Rehearsal flies the 64 training cases from EMSR678 AOI01 and EMSR812 AOI01
+and saves `final-test-rehearsal.json` under `--runs`. Opening requires a
+successful rehearsal with the same recipe, code, Python and packages, and a
+clean checkout merged into `origin/main`. Opening writes `OPENED.json` before
+the first flight and publishes the rows and verdict together in `result.json`.
+Keep both files. After an interrupted opening, give the technical fault with
+`--restart-reason` and use the same recipe and execution environment. A
+completed test can only be scored again from its saved rows.
