@@ -359,4 +359,4 @@ python -m experiments.rules.summarize design --out $OUT --short
 python -m experiments.rules.summarize training --out $OUT --rules finish_urgent_heuristic finish_dimmest_heuristic --by-growth
 ```
 
-The stages are `design`, `confirmation` and `selection`; `summarize` also accepts `training`, which joins the first two. The references are checked on the three stages: 1,056 of 1,056 areas equal for each. The rows of every flight are in `runs/rules-20261225/`, outside Git.
+The stages are `design`, `confirmation`, `training` (the first two together) and `selection`. The scenarios and the recorded flights are not published yet, and the invented family does not work here. The references are checked on the three stages: 1,056 of 1,056 areas equal for each. The rows of every flight are in `runs/rules-20261225/`, outside Git.

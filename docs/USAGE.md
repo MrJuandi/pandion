@@ -4,7 +4,7 @@ Commands, workflows and interface notes for running Pandion. Project summary and
 
 A command refuses an `--output` that is one of the files it reads, also through a link. While a training report is replaced, the `.artifact.json` file next to the weights accepts the old and the new report, so a run killed at that moment leaves a report that still loads.
 
-The synthetic aircraft episode uses Python 3 and the standard library; no installation step is needed from the repository root:
+Run these from the repository root. The commands down to `discrimination_family` use only Python 3 and the standard library. The rest need the [installation](GETTING_STARTED.md#2-install-the-simulator), and those that name `geographic-family-real-v2` or `geographic-multi-ignition-family-d73` also need data that is not in Git:
 
 ```sh
 mkdir -p runs
@@ -40,7 +40,7 @@ python3 -m unittest discover -s tests -v
 An optional synthetic path uses [Pyretechnics](https://github.com/pyregence/pyretechnics) and numbered standard fire-behavior fuel models. Install its pinned dependency in a virtual environment, then run:
 
 ```sh
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements-standard.txt
 .venv/bin/python -m pandion.fire_standard examples/standard_fuel_fire.json --output runs/standard-fuel-fire.json
 ```
@@ -205,7 +205,7 @@ while not done:
 
 `env.action_mask` lists valid orders for the current delivered observation; `step` rejects others. The reward is negative newly affected area in hectares. This interface remains an exploratory synthetic contract.
 
-For exploratory PPO research (Stage 1), install `requirements-rl.txt` (`torch>=2.6`) and run the development-only smoke training command:
+For exploratory PPO research (Stage 1), install `requirements-rl.txt` (`torch==2.14.0`) and run the development-only smoke training command:
 
 ```sh
 python3 -m pandion.ppo --output runs/ppo-smoke.json --updates 1 --episodes-per-update 1
@@ -237,6 +237,7 @@ tensorizer = env.observation_tensorizer()
 model = SpatialActorCritic(grid_rows=11, grid_cols=11, recurrent=True)
 
 # Step using discrete action indices with action masking and recurrent memory
+observation = env.reset(seed=42)  # the loop above finished the episode
 state = None
 action_idx, state = model.select_action(observation, tensorizer, mapper, deterministic=True, state=state)
 observation, reward, done, info = env.step_discrete(action_idx)
@@ -353,7 +354,7 @@ Options for `evaluate`: `--reference NAME=POLICY[:burning_only]` flies one more 
 
 An aircraft that is lost during a mission finishes it first. The fleet metrics count its time as mission time up to the end of that mission and as lost time from then on.
 
-Compare the frozen rules with recorded network flights using this command.
+Compare the frozen rules with recorded network flights using this command. It flies the unseen fires and prints the tables. For the other fires it reads `direct`, `finish_urgent_heuristic` and `finish_dimmest_heuristic`, flown before into the same `FOLDER` with `experiments.rules.fly` for `design`, `confirmation` and `selection`. `RUNS` holds the recorded flights of the networks, which are not published yet.
 
 ```sh
 python -m experiments.rules.against_networks --runs RUNS --out FOLDER

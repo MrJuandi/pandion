@@ -206,7 +206,7 @@ On the fires that grow over 50 ha without aircraft: −1.22 [−2.25, +0.82] uns
 - **What it changes:** the advantage of the networks over direct attack on training and selection (−2.25 and −3.00) comes from something that a two-line rule also does. A later claim that a network decides better has to be made against this rule.
 - **Limits:** the test on the unseen fires is not fully blind, because a similar rule of the audit had flown there; the selection fires chose the weights of the networks; the rule was designed on half of the training fires. The recorded network flights were used, before the fixes of D-116, which change one flight of 936 by 3 ha.
 
-`python -m experiments.rules.against_networks` repeats the flights and the table. The records are in `runs/rules-20261225` and the criterion in `runs/rules-unseen-20261225`.
+`python -m experiments.rules.against_networks` repeats the flights and the table ([what it needs](USAGE.md#development-and-use)). The records are in `runs/rules-20261225` and the criterion in `runs/rules-unseen-20261225`.
 
 ### One network for both aircraft or one for each: what can be said without training (2026-12-25)
 

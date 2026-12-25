@@ -4,7 +4,7 @@
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-RL-EE4C2C?logo=pytorch&logoColor=white)
 
-**Where should the next drop go?** Pandion is a research simulator for wildfire response. A reinforcement-learning policy decides where and when water-dropping aircraft act, and is evaluated against transparent rules that receive the same observation. In the reported experiments that observation is an idealised real-time sensor: the whole grid's current fire state and the current weather interval, with no delay or noise (D-49, D-85).
+**Where should the next drop go?** Pandion is a research simulator for wildfire response. A reinforcement-learning policy decides where and when water-dropping aircraft act, and is evaluated against transparent rules that receive the same observation. In the reported experiments that observation is an idealised real-time sensor: the whole grid's current fire state and the current weather interval, with no delay or noise (D-49, D-85; each D-number is an entry of the [decision record](docs/DECISIONS.md)).
 
 ![The same fire under the learned policy, a written rule with the same observation and no aircraft](docs/assets/three-controllers.gif)
 
@@ -77,7 +77,7 @@ python3 -m pandion.integrated examples/synthetic_integrated.json --policy heuris
 python3 -m pandion.viewer runs/integrated-heuristic.json --output runs/heuristic-viewer.html
 ```
 
-Open `runs/heuristic-viewer.html` in a browser. For the geographic and learning paths, install the pinned extras with `python3.12 -m pip install -e ".[standard,rl]"` (Python 3.12 and a C compiler are needed); [REPRODUCING.md](docs/REPRODUCING.md) explains how the results table is rebuilt. With the extras installed, run the tests with `python3 -m unittest discover -s tests -v`.
+Open `runs/heuristic-viewer.html` in a browser. For the geographic and learning paths, install the pinned extras with `python3.12 -m pip install -e ".[standard,rl]"` (Python 3.12 and a C compiler are needed); [REPRODUCING.md](docs/REPRODUCING.md) explains how the results table is rebuilt. With the extras installed, run the tests with `python3.12 -m unittest discover -s tests -v`.
 
 To see the project page and the bundled 3D replay, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://127.0.0.1:8000/`. Real-terrain scenarios, training and evaluation are covered in [USAGE.md](docs/USAGE.md).
 

@@ -29,6 +29,8 @@ Written before any training.
 - Order: `one-42`, `separate-42`, `blind-42`, `one-43`, `separate-43`, `blind-43`. A network whose report exists is skipped, and an interrupted one goes on from its saved state.
 - Nothing is tuned on EMSR837 or EMSR590, and the reserved fires EMSR592 and EMSR600 are not flown.
 
+`RUNS` holds the scenarios, the images and the learned maps of D-107, which are not published yet.
+
 ```sh
 RUNS=runs experiments/teams/train.sh             # the six, in order; run it again after a stop
 RUNS=runs experiments/teams/train.sh blind-43    # only one

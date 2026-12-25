@@ -49,7 +49,7 @@ One change at a time, with its criterion written before training.
 
 ### Command of step 1
 
-The fires of EMSR837 are left out and not flown at the end, so that nothing is seen of them. Run it again after a stop: it goes on.
+The fires of EMSR837 are left out and not flown at the end, so that nothing is seen of them. It needs the scenarios, images and learned maps in `runs/`, which are not published yet. Run it again after a stop: it goes on.
 
 ```sh
 UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 OUT=runs/longer STATE=runs/longer/seed42.state experiments/headline-d107/train.sh 42

@@ -37,7 +37,7 @@ Words the documents use without explaining them. Field names are in [SCENARIO_FO
 - **PPO:** the learning method used here. It repeats simulated flights and makes the orders that turned out better a little more likely.
 - **Learned maps:** three maps the main network receives, estimated by small models that watched simulated fires: fire speed, water effect and arrival. The rules do not get them.
 - **Vine** or **branched advantage:** a way to score one order. The simulator returns to a decision, tries several orders from it, follows each to the end and compares the areas burned. It is used only while training (D-85).
-- **Seed:** the number that fixes the random choices. The main configuration has three networks, trained with seeds 42, 43 and 44.
+- **Seed:** the number that fixes the random choices. The main configuration has three networks, trained with seeds 42, 43 and 44 and also called v1, v2 and v3.
 - **Checkpoint** or **weights:** the stored numbers of a trained network.
 
 ## Separating fires

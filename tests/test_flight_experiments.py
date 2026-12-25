@@ -40,6 +40,13 @@ class RuleComparisonTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, reason):
                         against_networks.development(self.runs, self.rules, ("design",))
 
+    def test_a_rule_that_has_not_flown_yet_is_named(self):
+        for seed in range(1, 4):
+            self.write(self.recorded / f"flown_v{seed}.json", [{"id": "a", "ha": 1}])
+        with patch("experiments.rules.common.load_stage", return_value=[{"scenario_id": "a"}]):
+            with self.assertRaisesRegex(SystemExit, "finish_urgent_heuristic.json is missing: fly it first"):
+                against_networks.development(self.runs, self.rules, ("design",))
+
     def test_unseen_requires_all_expected_ids_in_an_existing_cache(self):
         rows = self.unseen_rows()
         out = self.rules / "unseen.json"

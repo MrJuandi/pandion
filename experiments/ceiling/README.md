@@ -13,6 +13,7 @@ a few thousand plans, and in some cases a network that knew nothing of the futur
 
 ## Run the experiment
 
+It needs the recorded scenarios, which are not published yet; the invented family of `geographic_family --synthetic` does not work here.
 From the repository root, use the project environment with the geographic simulator dependencies installed. Set
 `FAMILY` to the geographic family directory and `SCENARIOS` to a JSON list of scenario IDs from the allowed training fires.
 The example uses two aircraft and 90 tries per scenario. Use the same family and fleet size in the first two steps.
@@ -94,7 +95,7 @@ one of every two of the unseen ones (66). Mean hectares; intervals resample mapp
 
 ### Is it luck with the exact future?
 
-Partly. The criterion was written before these flights. The plans keep part of their gain when the hour is a little different from the one they were searched in, and nothing in them is adjusted:
+Partly. The criterion was written before these flights: the main measure is the share of the gain that the plans of the training fires keep in the changed hours; the selection and unseen fires come second. The plans keep part of their gain when the hour is a little different from the one they were searched in, and nothing in them is adjusted:
 
 | Hectares gained over the finishing rule | Selection (71 plans) | Unseen (44 plans) |
 |---|---|---|

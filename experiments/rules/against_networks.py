@@ -91,7 +91,9 @@ def development(runs: Path, out: Path, stages: tuple[str, ...]) -> list[dict]:
         expected = _check_ids([s["scenario_id"] for s in common.load_stage(stage, runs)], stage)
         flown = {}
         for name, files in FILES.items():
-            path = next(p for p in (out / stage / f"{f}.json" for f in files) if p.exists())
+            path = next((p for p in (out / stage / f"{f}.json" for f in files) if p.exists()), None)
+            if path is None:
+                raise SystemExit(f"{out / stage / files[0]}.json is missing: fly it first with python -m experiments.rules.fly {stage} {files[0]} --runs {runs} --out {out}")
             flights = json.loads(path.read_text())
             _check_ids([row["id"] for row in flights], path, expected)
             flown[name] = flights

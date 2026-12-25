@@ -222,7 +222,9 @@ class HeadlinePackageTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("model/report.json", result.stdout + result.stderr)
 
-        env["SUMS"] = f"{release_inputs.name}/SHA256SUMS"
+        card = PACKAGE.with_name("MODEL_CARD.md").read_text(encoding="utf-8")
+        published = next(line for line in card.splitlines() if line.endswith("experiments/headline-d107/evaluate.sh"))
+        env.update(word.split("=", 1) for word in published.split()[:-1])  # the command that a reader of the package runs
         result = subprocess.run(command, cwd=self.root, env=env, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), ["evaluate", "summarize"])

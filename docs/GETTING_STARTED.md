@@ -42,7 +42,7 @@ python3.12 -m venv .venv
 
 ## 3. Compare two rules
 
-The published scenarios use real maps that you would have to download. This command makes invented maps with the same file format:
+The scenarios behind the results use real maps and are not published yet. This command makes invented maps with the same file format:
 
 ```sh
 .venv/bin/python -m pandion.geographic_family --synthetic --output-dir runs/synthetic-family
@@ -76,7 +76,7 @@ Final Burned Area:   27.0 ha (+6.0 ha)
 Drops: 14 | Refills: 13 | Water: 85918 L
 ```
 
-To fly every reference rule, and no aircraft at all, on one scenario:
+To fly four simple controllers, and no aircraft at all, on one scenario (the fair rule of the README is `--policy blind_hold_aware_heuristic` in the command above):
 
 ```sh
 .venv/bin/python -m pandion.geographic_benchmark runs/synthetic-family/development/geographic-dev-emsr578-06.json --output runs/benchmark.json

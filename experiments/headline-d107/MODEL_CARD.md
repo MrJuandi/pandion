@@ -65,9 +65,10 @@ Extract it into a directory named `release-inputs`. From the Pandion checkout wi
 the evaluation dependencies installed, run the evaluation.
 
 ```sh
-RUNS=release-inputs OUT=headline-results experiments/headline-d107/evaluate.sh
+RUNS=release-inputs SUMS=release-inputs/SHA256SUMS OUT=headline-results experiments/headline-d107/evaluate.sh
 ```
 
+`SUMS` points to the checksums inside the ZIP, where local paths were removed from some files.
 The script checks the inputs and scores the frozen networks and rules without training.
 Compare `headline-results/summary.json` with the checkout's
 `experiments/headline-d107/expected-summary.json`. This evaluates the unseen activations and
