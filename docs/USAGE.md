@@ -159,7 +159,7 @@ Checks for the workspace and presentation adapters:
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-With Node, Playwright and its Chromium browser installed and resolvable, the optional standalone browser regression check uses a temporary deterministic fixture and requires no geographic source data:
+The standalone browser checks use temporary deterministic fixtures and the bundled project page. They require Node, Playwright and Chromium. Install Playwright in a scratch directory and add its `node_modules` to `NODE_PATH` when running the commands below from the repository root. The project-page check defaults to Google Chrome for H.264 playback. Set `PANDION_CHROMIUM_EXECUTABLE` to use another compatible browser build.
 
 ```sh
 PANDION_PYTHON=.venv/bin/python node tests/viewer_browser.cjs
@@ -168,7 +168,7 @@ PANDION_PYTHON=.venv/bin/python node tests/landscape_browser.cjs
 node tests/site_browser.cjs
 ```
 
-The browser check generates a deterministic five-replay fixture and covers the WebGL scene, live fire and aircraft state, height-datum invariance, camera zoom/reset/keyboard/orthographic/chase/orbit controls, layer and colour changes, the causal decision inspector, observation-only rendering, strict two-policy comparison with a synchronized camera, static cartography, playback, view navigation and deep links, the 390 px layout, and a forced WebGL-disabled fallback. It forces SwiftShader so it runs headless. These checks establish interface behavior, not physical or PPO performance; pixel comparisons are not cross-platform rendering guarantees.
+The viewer checks cover live fire and fleet state, water release timing, aircraft loss, very short and no-drop replays, comparison across different horizons, the camera and layer controls, and a forced WebGL-disabled fallback. The page check covers video timing, keyboard and touch controls, reduced motion, missing videos and offline playback at widths from 390 to 1920 px. The 3D checks use headless SwiftShader and step the frames themselves (`tests/browser_helpers.cjs`) and wait up to two minutes for each action; on a computer with no free processor they can still run out of time. Rendering times and pixels vary across platforms. These checks establish interface behavior only.
 
 Replay files generated before geographic replay 0.2 may lack arrival rasters and recorded resolution. Regenerate those files; the viewer rejects ambiguous dimensions. `pandion.viewer` also accepts individual synthetic and geographic replay files.
 

@@ -1,5 +1,5 @@
 // Optional browser regression check: requires Node, Playwright and Chromium.
-const {chromium} = require('playwright');
+const {launch, quietLoop, settle, NO_WEBGL} = require('./browser_helpers.cjs');
 const {execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -20,11 +20,6 @@ const refillAtHorizon = Fleet.at(Fleet.derive(refillReplay)[0], 100);
 assert.equal(refillAtHorizon.water, 0);
 assert.equal(refillAtHorizon.phase, 'Heading to refill / refilling');
 
-// Advance the render loop deterministically (camera transitions, damping) and return a snapshot.
-const settle = (page) => page.evaluate(() => {
-  for (const v of PandionViewer.views) for (let i = 0; i < 90; i++) v.renderer.frame(performance.now() + i * 16);
-  return PandionViewer.views.map(v => v.renderer.canvas.toDataURL());
-});
 const camera = (page, index = 0) => page.evaluate(i => {
   const s = PandionViewer.views[i].renderer.cameraState();
   return {ortho: s.ortho, position: s.position ? s.position.toArray().map(n => Math.round(n)) : null, target: s.target ? s.target.toArray().map(n => Math.round(n)) : null};
@@ -67,21 +62,28 @@ third = {**base,'policy':'Tercera política','horizon_s':900,'affected_area_ha':
     dict(time_s=0,completed_at_s=90,aircraft_water_l=6137,order=dict(type='RETURN_TO_REFILL')),
     dict(time_s=100,completed_at_s=1000,aircraft_water_l=6137,order=dict(type='RETURN_TO_REFILL'))]}
 fleet = {**base,'scenario_id':'fleet','aircraft_metrics':dict(total_water_dropped_l=12274),
-    'aircraft_initial_state':[dict(index=i,position_m=[50 if i == 0 else 250,50],water_l=6137,capacity_l=6137) for i in range(2)],
+    'burnout_time_s': [[90,None,180],[None,140,None]],  # the last cell still burned when the episode was cut at 180 s
+    'aircraft_initial_state':[dict(index=i,position_m=[50 if i == 0 else 250,50],water_l=6137,capacity_l=6137,
+                                  lost_at_s=130 if i == 1 else None) for i in range(2)],
     'aircraft_track':[dict(time_s=0,position_m=[50,50],aircraft_index=0),dict(time_s=90,position_m=[200,100],aircraft_index=0),
                       dict(time_s=0,position_m=[250,50],aircraft_index=1),dict(time_s=120,position_m=[50,100],aircraft_index=1)],
     'decisions':[dict(time_s=90,decision_time_s=0,aircraft_index=0,aircraft_water_l=0,order=dict(type='DROP',target_m=[200,100])),
                  dict(time_s=120,decision_time_s=0,aircraft_index=1,aircraft_water_l=0,order=dict(type='DROP',target_m=[50,100]))],
-    'drops':[dict(time_s=90,aircraft_index=0,water_l=6137,position_m=[200,100],treated_cells=[[1,2]]),
+    'drops':[dict(time_s=90,aircraft_index=0,water_l=6137,position_m=[0,0],treated_cells=[[0,0]],burning_drop=True),
              dict(time_s=120,aircraft_index=1,water_l=6137,position_m=[50,100],treated_cells=[[1,0]])]}
-write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
+short = {**base,'scenario_id':'brief','horizon_s':0.5,'arrival_time_s':[[0,None,0.5],[None,None,None]],'affected_area_ha':2,
+    'aircraft_metrics':dict(total_water_dropped_l=0,total_flight_distance_km=0),'decisions':[],'drops':[],'aircraft_track':[]}
+constant = {**base,'scenario_id':'constant','environment':None,'decisions':[
+    dict(time_s=t,observation=dict(midflame_wind_to_m_s=wind),order=dict(type='HOLD')) for t,wind in [(30,[0,2.8]),(120,[4,0])]]}
+finishing = [{**constant,'scenario_id':'finishing','policy':p} for p in ('blind_hold_aware_heuristic','finish_urgent_heuristic','finish_dimmest_heuristic')]
+write_viewer_html([base,long,third,static,high,fleet,short,constant,*finishing],Path(sys.argv[1]))
 `;
   execFileSync(process.env.PANDION_PYTHON || 'python3', ['-c', fixture, target], {cwd: path.resolve(__dirname, '..')});
-  const launch = (args = []) => chromium.launch({headless: true, args, ...(process.env.PANDION_CHROMIUM_EXECUTABLE ? {executablePath: process.env.PANDION_CHROMIUM_EXECUTABLE} : {})});
   let browser;
   try {
-    browser = await launch(['--use-angle=swiftshader', '--enable-unsafe-swiftshader']);
+    browser = await launch();
     const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
+    await quietLoop(page);
     const errors = [];
     page.on('pageerror', error => errors.push(String(error)));
     await page.goto(pathToFileURL(target).href);
@@ -113,7 +115,7 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
 
     // Scenario/policy boundaries, final metrics and causal environment values.
     await slider.fill('0');
-    assert.equal(await page.locator('#scenario-select option').count(), 4);
+    assert.equal(await page.locator('#scenario-select option').count(), 7);
     assert.equal(await slider.getAttribute('max'), '180');
     assert.match(await page.locator('#m-water').textContent(), /6,137/);
     assert.match(await page.locator('#m-flight').textContent(), /1\.5/);
@@ -179,6 +181,8 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     assert.equal(await page.locator('#live-phase').textContent(), 'Available');
     assert.equal(await page.locator('#live-tank').textContent(), '0 / 6,137 L');
     assert.equal(await page.locator('#live-water').textContent(), '6,137');
+    assert.equal(await page.locator('#live-front').textContent(), '1', 'A cell at its recorded burnout must leave the active count');
+    assert.equal(await page.locator('#live-area').textContent(), '2', 'Burnout must leave cumulative burned area unchanged');
     assert.match(await page.locator('#fleet-body tr[data-aircraft-index="1"]').textContent(), /6,137/);
     await slider.fill('120');
     assert.equal((await page.locator('#live-water').textContent()).replace(/[., ]/g, ''), '12274');
@@ -191,6 +195,48 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     }), true);
     assert.match(await page.locator('.decision-item').first().textContent(), /PN-01/);
     assert.match(await page.locator('.decision-item').nth(1).textContent(), /PN-02/);
+    await slider.fill('130');
+    assert.match(await page.locator('#fleet-body tr[data-aircraft-index="1"]').textContent(), /PN-02Unavailable—/);
+    assert.equal(await page.locator('#live-phase').textContent(), 'Unavailable');
+    assert.equal(await page.evaluate(() => PandionViewer.views[0].renderer.aircraftVisuals.get(1).aircraft.visible), false);
+    assert.equal(await page.locator('#live-drops').textContent(), '2 drops');
+    await slider.fill('129');
+    assert.equal(await page.locator('#live-phase').textContent(), 'Available');
+    assert.equal(await page.evaluate(() => PandionViewer.views[0].renderer.aircraftVisuals.get(1).aircraft.visible), true);
+    // A lost aircraft leaves the map, so the camera and its notice belong to the one still flying.
+    await slider.fill('180');
+    assert.equal(await page.evaluate(() => PandionViewer.views[0].renderer.state.aircraft.index), 0);
+    assert.equal(await page.locator('#live-front').textContent(), '1', 'A cell still burning when the episode ends is not out');
+    assert.match(await page.locator('#live-front-label').textContent(), /Active fire/);
+    // Weather without intervals is what the decisions observed; without either, the viewer says that it does not know.
+    await page.selectOption('#scenario-select', 'constant');
+    for (const [time, wind, cell] of [['0', 'Wind 2.8 m/s toward N', '2.8 m/s · N'], ['119', 'Wind 2.8 m/s toward N', '2.8 m/s · N'], ['120', 'Wind 4 m/s toward E', '4 m/s · E']]) {
+      await slider.fill(time);
+      assert.equal(await page.locator('#hud-conditions').textContent(), wind);
+      assert.equal(await page.locator('#environment-wind').textContent(), cell);
+    }
+    assert.equal(await page.locator('#compass-wind-label').textContent(), '14 km/h');
+    assert.equal(await page.locator('#environment-mode').textContent(), 'Constant wind');
+    await page.evaluate(() => { for (const d of PandionViewer.views[0].replay.decisions) d.observation.midflame_wind_to_m_s = [0, 0]; });
+    await slider.fill('0');
+    assert.equal(await page.locator('#hud-conditions').textContent(), 'No wind');
+    await page.evaluate(() => { for (const d of PandionViewer.views[0].replay.decisions) delete d.observation.midflame_wind_to_m_s; });
+    await slider.fill('1');
+    assert.equal(await page.locator('#hud-conditions').textContent(), 'Wind not recorded');
+    assert.equal(await page.locator('#compass-wind-label').textContent(), 'wind not recorded');
+    assert.equal(await page.locator('#environment-wind').textContent(), 'Wind not recorded');
+    assert.match(await page.locator('#profile-foot').textContent(), /wind not recorded/);
+    // Every written rule has its own name and colour.
+    await page.selectOption('#scenario-select', 'finishing');
+    assert.deepEqual(await page.locator('#policy-select option').allTextContents(), ['Fair rule · same observation', 'Finishing rule', 'Finishing rule · dimmest first']);
+    const swatches = await page.locator('#growth-legend i').evaluateAll(items => items.map(i => i.style.background.match(/rgb\([^)]*\)/)[0]));
+    assert.deepEqual(swatches, ['rgb(240, 199, 94)', 'rgb(163, 102, 255)', 'rgb(255, 79, 134)']);
+    await page.selectOption('#scenario-select', 'brief');
+    await slider.press('End');
+    assert.equal(await slider.inputValue(), '0.5');
+    assert.equal(await page.locator('#live-area').textContent(), '2');
+    assert.equal(await page.locator('#live-water').textContent(), '0');
+    assert.equal(await page.locator('#live-drops').textContent(), '0 drops');
     await page.selectOption('#scenario-select', 'rectangular');
     // Refill markers: only trips that ended within the episode.
     await page.selectOption('#policy-select', '2');
@@ -233,10 +279,20 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     assert.deepEqual(await camera(page), home);
     assert.ok((await page.locator('#map-scale i').boundingBox()).width > 0);
 
+    // Pointing at a cell reads its slope, and an image decoded late repaints the ground.
+    const map = await page.locator('#map-canvas').boundingBox();
+    await page.mouse.move(map.x + map.width / 2, map.y + map.height / 2);
+    await page.waitForFunction(() => /Slope \d+°/.test(document.getElementById('map-tooltip').textContent));
+    assert.equal(await page.evaluate(() => {
+      const {painter} = PandionViewer.views[0].renderer, base = painter.base;
+      let painted = 0; painter.base = (style) => { painted++; return base.call(painter, style); };
+      window.dispatchEvent(new Event('pandion-imagery-ready')); painter.base = base; return painted;
+    }), 1);
+
     // Layers and colour styles change the rendered texture.
-    const before = (await settle(page))[0];
+    const before = (await settle(page, 90, true))[0];
     await page.locator('#layer-contours').uncheck();
-    assert.notEqual((await settle(page))[0], before);
+    assert.notEqual((await settle(page, 90, true))[0], before);
     await page.locator('#layer-contours').check();
     await page.selectOption('#terrain-style', 'elevation');
     assert.match(await page.locator('#terrain-color-key').textContent(), /300–340 m/);
@@ -295,7 +351,15 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     assert.equal(await page.locator('.map-panel-scale').count(), 2);
     await page.selectOption('#policy-select', '0');
     await slider.fill('500');
-    assert.equal(await page.locator('.compare-table tbody tr').first().locator('td').nth(1).textContent(), await page.locator('#live-area').textContent());
+    const nowCell = page.locator('.compare-table tbody tr').first().locator('td').first();
+    assert.equal(await nowCell.textContent(), '3Ended 03:00');
+    assert.deepEqual(await page.locator('.compare-table tbody td:nth-child(3)').allTextContents(), ['3at 03:00', '3at 10:00'], 'Final areas at different times must say so');
+    await page.setViewportSize({width: 1280, height: 860});
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1280);
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('.header-controls label, .header-controls select')].filter(e => e.offsetParent)
+      .every((e, i, all) => !i || e.getBoundingClientRect().left >= all[i - 1].getBoundingClientRect().right)), true, 'Header controls overlap');
+    await page.setViewportSize({width: 1440, height: 1000});
+    assert.equal(await page.locator('#live-area').textContent(), '3');
     await page.locator('.nav-link[href="#mapa"]').click();
     assert.equal(await slider.getAttribute('max'), '180');
     assert.equal(await slider.inputValue(), '180');
@@ -352,9 +416,10 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
     assert.deepEqual(errors, []);
 
     // Explicit compatibility path when WebGL is unavailable.
-    const fallbackBrowser = await launch(['--disable-webgl', '--disable-3d-apis']);
+    const fallbackBrowser = await launch(NO_WEBGL);
     try {
       const fallbackPage = await fallbackBrowser.newPage();
+      await quietLoop(fallbackPage);
       const fallbackErrors = [];
       fallbackPage.on('pageerror', error => fallbackErrors.push(String(error)));
       await fallbackPage.goto(pathToFileURL(target).href);
@@ -362,8 +427,9 @@ write_viewer_html([base,long,third,static,high,fleet],Path(sys.argv[1]))
       assert.match(await fallbackPage.locator('#renderer-status').textContent(), /WebGL unavailable/);
       await fallbackPage.locator('#view-2d').click();
       assert.equal(await fallbackPage.locator('#map-canvas').getAttribute('data-renderer'), '2d');
-      await fallbackPage.locator('#time-slider').fill('120');
-      assert.equal(await fallbackPage.locator('#time-display').textContent(), '02:00');
+      await fallbackPage.locator('#time-slider').fill('150');
+      assert.equal(await fallbackPage.locator('#time-display').textContent(), '02:30');
+      assert.deepEqual(await fallbackPage.locator('.readout b span').allTextContents(), ['3', '3', '6,137'], 'The figures do not need WebGL');
       assert.deepEqual(fallbackErrors, []);
     } finally { await fallbackBrowser.close(); }
     console.log(`Runtime: Node ${process.version}; Chromium ${browser.version()}`);

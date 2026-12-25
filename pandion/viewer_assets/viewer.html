@@ -73,6 +73,7 @@
             <label><input type="checkbox" id="layer-grid"><i class="sw sw-grid"></i>Exact cells</label>
             <label id="limit-option" hidden><input type="checkbox" id="layer-limit" checked><i class="sw sw-limit"></i>Simulated area</label>
             <label><input type="checkbox" id="layer-smoke" checked><i class="sw sw-smoke"></i>Smoke <em>illustrative</em></label>
+            <label><input type="checkbox" id="animate-effects" checked>Animate effects</label>
           </div>
           <div id="terrain-color-key" class="color-key" hidden></div>
         </details>
@@ -104,7 +105,7 @@
         <p class="readouts-policy" id="readouts-policy" hidden></p>
         <section class="readouts" aria-label="State at the selected time">
           <div class="readout lead"><small>Burned area</small><b><span id="live-area">—</span> <i>ha</i></b><span id="live-area-delta">—</span></div>
-          <div class="readout hot"><small>Active front</small><b><span id="live-front">—</span> <i>ha</i></b><span id="live-front-cells">—</span></div>
+          <div class="readout hot"><small id="live-front-label">Active fire</small><b><span id="live-front">—</span> <i>ha</i></b><span id="live-front-cells">—</span></div>
           <div class="readout water"><small>Water dropped</small><b><span id="live-water">—</span> <i>L</i></b><span id="live-drops">—</span></div>
         </section>
 
@@ -176,7 +177,7 @@
       <div class="display-notes"><h3>Display conventions</h3><ul>
         <li>Terrain may be exaggerated vertically (the "Terrain" selector); the active exaggeration is always shown on the map. The physics uses unexaggerated elevation.</li>
         <li>The 3D surface interpolates cell-corner heights (Catmull-Rom); it adds no physical resolution.</li>
-        <li>Active front: cells reached that have at least one fuel neighbor not yet reached, according to the simulator's arrival raster.</li>
+        <li>Active fire: cells reached whose recorded end of burning has not come yet. A cell that water holds goes out when its normal burning time ends. Replays without those times show an estimated front instead: cells reached that have at least one fuel neighbor not yet reached.</li>
         <li>The aircraft follows the recorded horizontal positions, linearly interpolated between samples. Its altitude and size are display only and do not come from the replay.</li>
         <li>The water curtain and smoke are visual effects; the smoke is not simulated.</li>
       </ul></div>

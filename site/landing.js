@@ -45,18 +45,32 @@
 
   // ---------- hero ----------
   const hero = document.getElementById("hero-video"), hTime = document.getElementById("h-time"), hArea = document.getElementById("h-area");
-  let heroReady = false, heroSeen = true;
+  const heroPlay = document.getElementById("hero-play");
+  let heroReady = false, heroSeen = true, heroPlaying = !reduceMotion;
+  const runHero = () => {
+    if (!heroReady) return;
+    if (heroSeen && heroPlaying) hero.play().catch(() => {});
+    else hero.pause();
+  };
+  heroPlay.addEventListener("click", () => {
+    heroPlaying = !heroPlaying;
+    heroPlay.textContent = heroPlaying ? "Pause preview" : "Play preview";
+    runHero();
+  });
   const heroFigures = (time) => { hTime.textContent = fmt(time); hArea.textContent = areaAt("learned", time); };
   heroFigures(HERO.poster);
   if (!reduceMotion) {
-    whenNear(hero, "0px", () => load(hero, "hero").then(() => { heroReady = true; if (heroSeen) hero.play().catch(() => {}); }).catch(() => {})); // the poster stays
+    whenNear(hero, "0px", () => load(hero, "hero").then(() => { heroReady = true; heroPlay.hidden = false; runHero(); }).catch(() => {}));
     new IntersectionObserver(([e]) => {
       heroSeen = e.isIntersecting;
-      if (heroReady) { if (heroSeen) hero.play().catch(() => {}); else hero.pause(); }
+      runHero();
     }).observe(hero);
     hero.addEventListener("ended", () => { // fade through dark instead of jumping back
       hero.classList.add("turning");
-      setTimeout(() => { hero.currentTime = 0; if (heroSeen) hero.play().catch(() => {}); hero.classList.remove("turning"); }, 650);
+      setTimeout(() => {
+        if (heroPlaying) { hero.currentTime = 0; runHero(); }
+        hero.classList.remove("turning");
+      }, 650);
     });
   }
 
@@ -83,13 +97,15 @@
         s ? cctx.lineTo((tt / T_END) * w, y) : cctx.moveTo(0, y);
       }
       cctx.strokeStyle = k === "learned" ? COLORS.water : k === "rule" ? "rgba(233,236,230,0.6)" : "rgba(255,107,44,0.75)";
+      cctx.setLineDash(k === "learned" ? [] : [d * (k === "rule" ? 6 : 2), 3 * d]);
       cctx.lineWidth = (k === "learned" ? 2 : 1.25) * d; cctx.stroke();
     }
     cctx.fillStyle = COLORS.plumage; cctx.fillRect(Math.round(cx) - d, 0, 2 * d, h);
   }
   function figures() {
     for (const p of panels) p.live.textContent = areaAt(p.key, t);
-    clock.textContent = fmt(t); scrub.value = String(Math.round(t)); scrub.setAttribute("aria-valuetext", `${Math.floor(t / 60)} minutes`);
+    clock.textContent = fmt(t); scrub.value = String(Math.round(t));
+    scrub.setAttribute("aria-valuetext", `${Math.floor(t / 60)} minutes ${Math.floor(t) % 60} seconds`);
     drawCurves();
   }
   function seek(time) {
@@ -113,7 +129,14 @@
 
   whenNear(compare, "600px", () => Promise.all(panels.map((p) => load(p.video, p.key))).then(() => {
     ready = true; playBtn.disabled = scrub.disabled = false; seek(reduceMotion ? T_END : 1200); run(); // open mid-episode so the fire is already visible
-  }).catch(() => setPlaying(false)));
+  }).catch(() => {
+    setPlaying(false);
+    for (const {video} of panels) {
+      video.removeAttribute("src"); video.load();
+    }
+    const status = document.getElementById("clip-status");
+    status.hidden = false; status.textContent = "Video unavailable. The posters and figures show minute 30.";
+  }));
   new IntersectionObserver(([e]) => { seen = e.isIntersecting; run(); }).observe(compare);
 
   const bar = document.querySelector(".bar");
@@ -126,10 +149,11 @@
     if (ready && playing && seen) {
       if (holdUntil) { if (now >= holdUntil) { seek(0); run(); } }
       else {
+        const previous = t;
         t = episodeTime(PANEL, lead.currentTime);
         for (const p of panels.slice(1)) if (!p.video.seeking && Math.abs(p.video.currentTime - lead.currentTime) > 0.1) p.video.currentTime = lead.currentTime;
         if (lead.ended || t >= T_END) { t = T_END; holdUntil = now + 3500; }
-        figures();
+        if (t !== previous) figures();
       }
     }
     requestAnimationFrame(frame);
