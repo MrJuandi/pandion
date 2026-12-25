@@ -61,7 +61,7 @@ UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 OUT=runs/longer STATE=runs/longer/seed42.
 ### Two ideas that need a decision first
 
 - **Examples taken from good plans.** The plans of the search are not used for teaching (D-139). Others have done it with success in problems where only the outside is uncertain
-  ([RELATED_WORK](RELATED_WORK.md#7-teaching-a-network-with-plans-made-by-someone-who-knows-the-future)). A first small test says it is not easy: see [experiments/ceiling](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans).
+  ([RELATED_WORK](RELATED_WORK.md#7-teaching-a-network-with-plans-made-by-someone-who-knows-the-future)). Two small tests, the second with twice the examples, did not improve on the rule: see [experiments/ceiling](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans).
 - **What to say if it does not work.** If a longer training does not beat the rule either, the honest conclusion for this simulator is that a simple rule is enough, and the README should say it first.
 
 ## Already tried, not worth repeating as it was

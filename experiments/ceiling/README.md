@@ -154,17 +154,22 @@ Each row keeps the areas and both plans. The scenarios and the rows of this tabl
 
 ### Can a network learn from the plans?
 
-Not with the first attempt. It is a measurement about what can be learned, on training fires only, with the criterion written before
+Not so far. It is a measurement about what can be learned, on training fires only, with the criterion written before
 (`runs/learn-from-plans-20261225`); the main configuration does not use the plans (D-139).
 
-Plans were searched for 82 training cases (500 tries each) and the changes that do not help were removed. Each drop with several burning cells to choose from is one example: 983 in all, 196 of them
-different from the rule. A small network that scores each burning cell, from what the aircraft sees at that moment, learned to
-choose like the plans and then flew the other 408 training cases that grow, always on fires left out of its fit. As a control, the same network learned to choose like the finishing rule.
+The changes that do not help were removed from the plans. Each drop with several burning cells to choose from is one example. A small network that scores each burning cell, from what the aircraft sees at that moment,
+learned to choose like the plans and then flew the training cases that grow and had no plan, always on fires left out of its fit. As a control, the same network learned to choose like the finishing rule.
+The second reading adds the plans of the table at the top, searched with four times as many tries.
 
-| Minus the finishing rule, in hectares | 408 cases | Better / equal / worse |
+| Minus the finishing rule, in hectares | First reading: 82 plans, 983 examples | Second: 148 plans, 1,756 examples |
 |---|---|---|
-| Learned from the plans | +0.97 [+0.21, +1.88] | 71 / 242 / 95 |
-| Learned from the rule (control) | +0.32 [+0.12, +0.53] | 35 / 312 / 61 |
+| Cases flown | 408 | 342 |
+| Learned from the plans | +0.97 [+0.21, +1.88] | +0.80 [+0.13, +1.62] |
+| Better / equal / worse | 71 / 242 / 95 | 56 / 205 / 81 |
+| Learned from the rule (control) | +0.32 [+0.12, +0.53] | +0.11 [−0.12, +0.35] |
 
-By the criterion this is not resolved. The control is close enough to the rule, so the learner is able to learn a rule, but with these examples it does not pick up what makes the plans better. There may be too few,
-the description of each cell may lack what matters, or the good orders may depend on what nobody can see. It will be repeated with the plans of the main set.
+By the criterion neither reading is resolved: the network did not improve on the rule, and the interval does not say that the description of the cells is useless either. The control flies like the rule, so the learner can learn a rule.
+With almost twice the examples the result is the same. In the second reading the plans choose the same cell as the rule in 79 % of the examples, and the network that learned from them agrees with the plans
+in 67 % of those of the fires that only decided when to stop its fit: it copies them worse than the rule that they correct. The description of each cell may lack what matters, or the good orders may depend on what nobody can see.
+
+A third reading changes only the plans: those for [several possible hours](#can-fixed-orders-gain-without-the-exact-weather), on the 82 cases of the first. They are being searched.
