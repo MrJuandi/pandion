@@ -139,6 +139,22 @@ class InventoryTests(unittest.TestCase):
         record = json.loads((self.root / "inventory.json").read_text())
         self.assertEqual(record["areas"][0]["rejected"], ["could not be built"])
 
+    def test_local_file_is_read_instead_of_the_service(self):
+        inv = self.inventory
+        window = {**self.window, "fuel_grid": [[145] * 40 for _ in range(40)]}
+        source = {"file": "clc.gpkg", "md5": "0" * 32, "record": None}
+        row = {}
+        with (self.build_patches(100), patch.object(inv, "slice_tactical_aoi", return_value=window),
+              patch.object(inv.catalog, "read_clc2018", return_value=[{}]) as read,
+              patch.object(inv.catalog, "file_source", return_value=source),
+              patch.object(inv.catalog, "_clc2018_query", side_effect=AssertionError("service asked")),
+              patch.object(inv, "ignition_candidates", return_value=[]),
+              patch.object(inv, "select_scooping_source", side_effect=ValueError)):
+            inv.build(self.area, self.raw, row, cover_ready=True, clc2018=Path("clc.gpkg"))
+        self.assertEqual(read.call_count, 2)
+        cover = json.loads((self.raw / "EMSR999_AOI01_clc2018.geojson").read_text())
+        self.assertEqual(cover["file_source"], source)
+
     def test_water_just_beyond_thirty_km_is_not_rounded_in(self):
         inv = self.inventory
         window = {**self.window, "fuel_grid": [[145] * 40 for _ in range(40)]}

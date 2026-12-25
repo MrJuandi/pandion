@@ -28,6 +28,7 @@ from zlib import error as ZlibError
 
 import numpy as np
 
+from .clc_gpkg import file_source, read_clc2018
 from .policy_artifact import _finite_float, atomic_write, file_hash, local_filename, protect_inputs
 from .geodesy import utm_to_wgs84, wgs84_to_utm
 from .pilot_emsr578 import (
@@ -559,16 +560,31 @@ def _clc2018_query(bounds: Sequence[float], where: str) -> list[dict[str, Any]]:
             return features
 
 
-def landcover_bytes(land: list[dict[str, Any]], water: list[dict[str, Any]]) -> bytes:
+def landcover_bytes(land: list[dict[str, Any]], water: list[dict[str, Any]],
+                    source_file: dict[str, Any] | None = None) -> bytes:
     """Canonical serialisation of a CORINE extract; its SHA-256 is what the catalog pins."""
     payload = {"type": "FeatureCollection", "source": "CORINE Land Cover 2018 (EEA), vector, Code_18",
                "features": land, "water_bodies": water}
+    if source_file:  # only extracts made from a local file say so; those of the service keep their bytes
+        payload["file_source"] = source_file
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
 
 
-def fetch_clc2018(activation_id: str, output_path: Path) -> str:
+def clc2018_extract(bounds: Sequence[float], water_bounds: Sequence[float],
+                    clc2018_file: Path | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Land cover of one box and water bodies of another, from the service or from a local GeoPackage."""
+    if clc2018_file is None:
+        return (_clc2018_query(bounds, "1=1"),
+                _clc2018_query(water_bounds, f"Code_18='{CLC_WATER_BODY_CODE}'"))
+    return (read_clc2018(clc2018_file, bounds),
+            read_clc2018(clc2018_file, water_bounds, CLC_WATER_BODY_CODE))
+
+
+def fetch_clc2018(activation_id: str, output_path: Path, clc2018_file: Path | None = None) -> str:
     """Download an incident's CORINE 2018 land cover (AOI box) and water bodies (box + ~30 km).
 
+    With ``clc2018_file`` the polygons are read from that GeoPackage instead (see ``clc_gpkg``), and an
+    existing extract with other contents is not replaced.
     Returns the SHA-256 of the written file; raises if a registered digest differs.
     """
     info = ACTIVATIONS.get(activation_id.upper())
@@ -576,13 +592,22 @@ def fetch_clc2018(activation_id: str, output_path: Path) -> str:
         raise ValueError(f"Unknown activation: {activation_id}")
     west, south, east, north = info["aoi_bounds_wgs84"]
     m = CLC_WATER_SEARCH_MARGIN_DEG
-    land = _clc2018_query((west, south, east, north), "1=1")
-    water = _clc2018_query((west - m, south - m, east + m, north + m), f"Code_18='{CLC_WATER_BODY_CODE}'")
+    land, water = clc2018_extract((west, south, east, north), (west - m, south - m, east + m, north + m),
+                                  clc2018_file)
     content = landcover_bytes(land, water)
     digest = sha256(content).hexdigest()
     expected = info["products"]["del"].get("landcover_sha256")
     if expected and digest != expected:
-        raise ValueError(f"{activation_id}: CORINE extract hash {digest} differs from registered {expected}")
+        why = ("" if clc2018_file is None else
+               f"; made from {clc2018_file.name}, whose coordinates are converted and rounded differently from the "
+               "service's, so it cannot reproduce the registered bytes: keep the original extract")
+        raise ValueError(f"{activation_id}: CORINE extract hash {digest} differs from registered {expected}{why}")
+    if clc2018_file is not None:
+        if not expected:
+            content = landcover_bytes(land, water, file_source(clc2018_file))
+            digest = sha256(content).hexdigest()
+        if output_path.exists() and output_path.read_bytes() != content:
+            raise ValueError(f"{output_path} exists with other contents and is not replaced")
     atomic_write(output_path, content)
     return digest
 
@@ -957,11 +982,14 @@ def build_cems_scenario(
         aoi_data = _read_layer(archive, aoi_names[0])
         obs_data = _read_layer(archive, obs_names[0])
         if clc:
-            landuse_data, hydro_data = _clc2018_layers(activation_id, prod_info, landcover_path)
+            landuse_data, hydro_data, from_file = _clc2018_layers(activation_id, prod_info, landcover_path)
         else:
             landuse_data = _read_layer(archive, landuse_names[0])
             hydro_data = (_read_layer(archive, hydro_names[0]) if hydro_names
                           else {"type": "FeatureCollection", "features": []})
+
+    # An extract made from a local file names it; one from the service names the service.
+    origin = ({"query_url": CLC2018_QUERY_URL} if not clc or from_file is None else from_file)
 
     _validate_aoi_geographic_bounds(
         activation_id.upper(),
@@ -1059,7 +1087,7 @@ def build_cems_scenario(
             "source_product_filename": prod_info["vector_filename"],
             "source_url": cems_product_url(activation_id, stage),
             # Only Rapid Mapping incidents carry this key, so earlier scenario hashes are unchanged.
-            **({"fuel_source": {"dataset": "CORINE Land Cover 2018 (EEA)", "query_url": CLC2018_QUERY_URL,
+            **({"fuel_source": {"dataset": "CORINE Land Cover 2018 (EEA)", **origin,
                                 "extract_sha256": prod_info["landcover_sha256"]}}
                if prod_info.get("fuel_source") == "clc2018" else {}),
             "image_acquired_at_utc": prod_info["acquired_at_utc"],
@@ -1106,7 +1134,7 @@ def build_cems_scenario(
 
 
 def _clc2018_layers(activation_id: str, prod_info: dict[str, Any],
-                    landcover_path: Path | None) -> tuple[dict[str, Any], dict[str, Any]]:
+                    landcover_path: Path | None) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
     """Land use and hydrography stand-ins from a verified CORINE 2018 extract (D-75).
 
     Land cover polygons carry their Code_18 in ``info`` like CEMS naturalLandUseA,
@@ -1125,6 +1153,9 @@ def _clc2018_layers(activation_id: str, prod_info: dict[str, Any],
         extract = json.loads(content, parse_float=_finite_float, parse_constant=_finite_float)
         if not isinstance(extract, dict) or any(not isinstance(extract.get(key), list) for key in ("features", "water_bodies")):
             raise ValueError("expected CORINE features and water bodies")
+        from_file = extract.get("file_source")
+        if from_file is not None and (not isinstance(from_file, dict) or set(from_file) != {"file", "md5", "record"}):
+            raise ValueError("invalid file_source")
     except ValueError as exc:
         raise ValueError(f"{landcover_path}: {exc}") from exc
     land = {"type": "FeatureCollection", "features": [
@@ -1133,7 +1164,7 @@ def _clc2018_layers(activation_id: str, prod_info: dict[str, Any],
     water = {"type": "FeatureCollection", "features": [
         {"type": "Feature", "properties": {"obj_type": "CLC 512", "name": "CORINE 512 water body"},
          "geometry": f["geometry"]} for f in extract["water_bodies"]]}
-    return land, water
+    return land, water, from_file
 
 
 def _rasterize_cems_polygons(
@@ -1192,6 +1223,8 @@ def main() -> None:
     parser.add_argument("--stage", type=str, default="del")
     parser.add_argument("--directory", type=Path, default=Path("data/raw/cems"))
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--clc2018", type=Path, metavar="FILE",
+                        help="fetch-landcover: read this CORINE 2018 GeoPackage instead of asking the service")
     args = parser.parse_args()
 
     try:
@@ -1208,7 +1241,7 @@ def main() -> None:
 
         elif args.action == "fetch-landcover":
             target = args.directory / landcover_filename(args.activation)
-            digest = fetch_clc2018(args.activation, target)
+            digest = fetch_clc2018(args.activation, target, args.clc2018)
             print(f"Wrote CORINE 2018 extract for {args.activation} -> {target} (sha256 {digest})")
 
         elif args.action == "build":

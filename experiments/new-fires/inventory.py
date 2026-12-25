@@ -1,12 +1,12 @@
 """Inventory of wildfires that Pandion does not use yet (docs/NEW_FIRES.md). No aircraft, network or rule flies here.
 
-    inventory.py --out DIR [--limit N]
+    inventory.py --out DIR [--limit N] [--clc2018 FILE]
 
 Reads the public Copernicus Rapid Mapping catalogue (2023 on), downloads the first delineation of each European
 wildfire area and its CORINE land cover, and applies the criteria of docs/NEW_FIRES.md with the scenario builder of the
 repository. Downloads are kept in DIR/raw, so a stopped run continues where it was. Writes DIR/inventory.json. If the
 CORINE service does not answer or a download does not finish, those areas are left pending and the exit code is 75: run it
-again later.
+again later. With --clc2018 the land cover is read from that CORINE 2018 GeoPackage and the service is not asked.
 """
 from __future__ import annotations
 
@@ -152,7 +152,7 @@ def bounds_of(archive: Path) -> tuple[float, float, float, float]:
     return float(x.min()), float(y.min()), float(x.max()), float(y.max())
 
 
-def build(area: dict, raw: Path, row: dict, cover_ready: bool) -> None:
+def build(area: dict, raw: Path, row: dict, cover_ready: bool, clc2018: Path | None = None) -> None:
     """Add to ``row`` the 4 km window that the repository would use for this area and what the criteria need to know."""
     key, product = f"{area['code']}_{area['aoi']}", area["product"]
     archive = raw / f"{key}.zip"
@@ -194,13 +194,12 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool) -> None:
             dlon = dlat / cos(radians(centre[1]))
             near = (centre[0] - dlon, centre[1] - dlat, centre[0] + dlon, centre[1] + dlat)
             try:
-                land = catalog._clc2018_query(box, "1=1")
-                water_bodies = catalog._clc2018_query(near, f"Code_18='{catalog.CLC_WATER_BODY_CODE}'")
+                land, water_bodies = catalog.clc2018_extract(box, near, clc2018)
             except (OSError, HTTPException, ValueError) as exc:
-                if refused(exc):
+                if clc2018 or refused(exc):  # a local file does not get better by waiting
                     raise
                 raise Pending(PENDING) from exc
-            atomic_write(cover, catalog.landcover_bytes(land, water_bodies))
+            atomic_write(cover, catalog.landcover_bytes(land, water_bodies, clc2018 and catalog.file_source(clc2018)))
         entry["products"]["del"]["landcover_sha256"] = sha256(cover.read_bytes()).hexdigest()
         if not json.loads(cover.read_text())["features"]:
             raise ValueError("no CORINE 2018 cover")
@@ -225,7 +224,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--limit", type=int, help="only the first activations, to try the command")
+    parser.add_argument("--clc2018", type=Path, metavar="FILE", help="CORINE 2018 GeoPackage to read instead of the service")
     args = parser.parse_args()
+    if args.clc2018:
+        try:  # a tiny box far from any data: only checks that the file can be read
+            catalog.read_clc2018(args.clc2018, (10.0, 52.0, 10.0001, 52.0001))
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
     raw = args.out / "raw"
     raw.mkdir(parents=True, exist_ok=True)
     listing = raw / "activations.json"
@@ -245,8 +250,8 @@ def main() -> None:
             skipped["used or reviewed before"] += 1
         else:
             fires.append(item)
-    cover_ready = cover_service_answers()
-    print("CORINE service answers:", cover_ready, flush=True)
+    cover_ready = bool(args.clc2018) or cover_service_answers()
+    print(f"CORINE read from {args.clc2018}" if args.clc2018 else f"CORINE service answers: {cover_ready}", flush=True)
     rows, taken = [], {}
     for item in fires[:args.limit]:
         try:
@@ -265,7 +270,7 @@ def main() -> None:
                 continue
             row["product"], row["source_url"] = area["product"]["type"], area["product"]["downloadPath"]
             try:
-                build(area, raw, row, cover_ready)
+                build(area, raw, row, cover_ready, args.clc2018)
                 row["rejected"] = reasons(row)
             except Pending as reason:
                 row["rejected"] = [str(reason)]
