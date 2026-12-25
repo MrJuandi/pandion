@@ -12,9 +12,10 @@ from pandion.cems_catalog import (
     SCOOPING_SOURCES,
     _extract_water_waypoints,
     incidents_for_split,
+    nearest_sea_point,
     scooping_point,
 )
-from pandion.geodesy import utm_to_wgs84
+from pandion.geodesy import utm_to_wgs84, wgs84_to_utm
 from pandion.geographic_family import (
     build_synthetic_cems_fixture,
     generate_geographic_scenario,
@@ -70,6 +71,41 @@ class ScoopingSourceTests(unittest.TestCase):
         self.assertTrue(reservoir["eligible_for_scooping"])
         self.assertAlmostEqual(reservoir["area_ha"], (2400 * 1200 - 2200 * 800) / 1e4, delta=0.5)
         self.assertGreaterEqual(reservoir["shore_clearance_m"], 90.0)
+
+    def test_closest_open_sea_leaves_out_bays_islands_and_what_is_too_far(self):
+        centre = (X0, Y0)
+        # Sea from 5 km east on, with a bay 1 km wide that comes to 2 km, and an island in front of the coast.
+        coast = [(X0 + 5000, Y0 - 20000), (X0 + 20000, Y0 - 20000), (X0 + 20000, Y0 + 20000), (X0 + 5000, Y0 + 20000),
+                 (X0 + 5000, Y0 + 500), (X0 + 2000, Y0 + 500), (X0 + 2000, Y0 - 500), (X0 + 5000, Y0 - 500)]
+        island = rectangle(X0 + 5500, Y0 - 1500, 1000, 3000)
+        sea = feature("sea", "523", coast)
+        sea["geometry"]["coordinates"].append(feature("island", "", island)["geometry"]["coordinates"][0])
+        point = nearest_sea_point([sea], centre, ZONE, 30000.0)
+        # The same choice, worked out for every point of the grid with the helpers of the lakes.
+        rings = [np.array(coast), np.array(island)]
+        grid = np.stack(np.meshgrid(X0 + np.arange(0, 12001, 100.0), Y0 + np.arange(-6000, 6001, 100.0)), axis=-1).reshape(-1, 2)
+        grid = grid[cems_catalog._inside_rings(grid, rings)]
+        grid = grid[cems_catalog._shore_distance(grid, rings) >= 650]
+        away = float(np.hypot(*(grid - centre).T).min())
+        found = np.array([[point["utm_easting_m"], point["utm_northing_m"]]])
+        self.assertAlmostEqual(float(np.hypot(*(found[0] - centre))), away, delta=0.1)
+        self.assertGreater(away, 5650)
+        self.assertGreaterEqual(point["shore_clearance_m"], 649.9)
+        self.assertTrue(cems_catalog._inside_rings(found, rings)[0])
+        self.assertLessEqual(SOURCE_FIELDS, set(point))
+        self.assertIsNone(nearest_sea_point([sea], centre, ZONE, 5600.0))
+        self.assertIsNone(nearest_sea_point([], centre, ZONE, 30000.0))
+
+    def test_a_sea_many_degrees_wide_does_not_reach_the_land(self):
+        # Constant northing is not constant latitude: far to the east its rows cross the coast well to the south.
+        lat = utm_to_wgs84(X0, Y0, zone=ZONE)[1]
+        steps = [lat - 2 + 0.02 * i for i in range(201)]
+        ring = [[-2.9, y] for y in reversed(steps)] + [[7.0, y] for y in steps]
+        sea = {"properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring + [ring[0]]]}}
+        point = nearest_sea_point([sea], (X0, Y0), ZONE, 30000.0)  # the centre is on land, 8.6 km west of the coast
+        coast = wgs84_to_utm(-2.9, lat, zone=ZONE)[0]
+        self.assertGreaterEqual(point["utm_easting_m"], coast + 640)
+        self.assertLess(point["utm_easting_m"], coast + 800)
 
     def test_nearest_eligible_source_is_chosen_and_recorded(self):
         fixture = build_synthetic_cems_fixture("EMSR578", utm_zone=31, rows=50, cols=50)

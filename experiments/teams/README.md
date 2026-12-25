@@ -21,25 +21,38 @@ The two networks have twice the parameters of one. A better `separate` could com
 
 ## Protocol
 
-Written before any training.
+Revised on 2026-12-25, before any `separate` or `blind` network was trained. The first version trained the six networks with older code and 250 updates; this one uses the networks of [step 1](../../docs/NEXT_TRAINING.md#step-1-in-detail) as the arm `one`.
 
 - Arms `one`, `separate` and `blind`; seeds 42 and 43.
-- Recipe, length (250 updates), selection fires and held-out fire of [headline-d107/train.sh](../headline-d107/train.sh).
-- The three arms are trained with the same code, `one` too: the published D-107 networks come from older code. `execution.source_sha256` must be the same in the six reports.
-- Order: `one-42`, `separate-42`, `blind-42`, `one-43`, `separate-43`, `blind-43`. A network whose report exists is skipped, and an interrupted one goes on from its saved state.
-- Nothing is tuned on EMSR837 or EMSR590, and the reserved fires EMSR592 and EMSR600 are not flown.
+- **Code:** commit `9cf4adb` for the three arms, the one that trained step 1. `execution.source_sha256` must be the same in the six reports.
+- **Recipe:** [headline-d107/train.sh](../headline-d107/train.sh) with `HOLDOUT="" EXCLUDE=EMSR837`, as in step 1.
+- **Length:** 500 updates if step 1 succeeds with its three seeds, and 250 if not. It is the same for the three arms.
+- **The arm `one` is not trained again.** Its networks are those of step 1 with that length. Four trainings are left, in this order: `separate-42`, `blind-42`, `separate-43`, `blind-43`.
+- **Flights:** the selected networks, deterministic, on the 312 unseen scenarios (EMSR837 and EMSR590), the 128 of selection and the training ones without EMSR837, each set apart. The reserved fires EMSR592 and EMSR600 and the [new fires](../../docs/NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) are not flown.
+- **Main measure:** burned hectares of `separate` minus `one` on the unseen scenarios, mean of the two seeds, with the 95 % interval over mapped areas. The t interval is reported beside it.
+
+| Verdict | When |
+|---|---|
+| Separate agents are better | The whole interval is below 0, the difference is at least 0.5 ha and both seeds have the same sign |
+| One agent is better | The same in the other direction |
+| It does not matter | The whole interval is within ±0.5 ha |
+| Not clear | Anything else. If the seeds disagree in sign, seed 44 is trained before saying anything |
+
+`blind` minus `separate` is read in the same way: it says what seeing the other aircraft is worth.
+
+**A bias to remember:** the length is chosen by how `one` learns, which can favour it a little. If `separate` loses and its curve is still falling at the end, the verdict is only for this length.
 
 `RUNS` holds the scenarios, the images and the learned maps of D-107, which are not published yet.
 
 ```sh
-RUNS=runs experiments/teams/train.sh             # the six, in order; run it again after a stop
-RUNS=runs experiments/teams/train.sh blind-43    # only one
+# from a clean checkout of 9cf4adb, once the length is known (500 here)
+UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 RUNS=runs experiments/teams/train.sh separate-42 blind-42 separate-43 blind-43
 ```
 
-The networks are left in `$RUNS/teams/<arm>/seed<seed>.pt`, with the report, the log and the training state beside each one.
+The networks are left in `$RUNS/teams/<arm>/seed<seed>.pt`, with the report, the log and the training state beside each one. Run the same command again after a stop: it goes on.
 
 ## Results
 
-The six trainings have not been done yet. The training they waited for (D-126) has finished; the owner decides when they start. With the faster code of D-148 they would take about 8 hours instead of 14 to 18, but all six must use the same commit.
+No `separate` or `blind` network has been trained. The owner decides when they start, after step 1. From the times of step 1, the four would take about 4.5 hours with 250 updates or 8.6 with 500; how long an update of two networks takes has not been measured.
 
 What can be said without training is in [EVALUATION](../../docs/EVALUATION.md#one-network-for-both-aircraft-or-one-for-each-what-can-be-said-without-training-2026-12-25): the published networks show no loss when each aircraft is flown by a different one (−0.10 ha [−0.37, +0.09]). When they cannot see the other aircraft they lose 0.49 ha [+0.06, +0.98], just under the 0.5 that the criterion asked for, and part of it may be the surprise of missing an input they were trained with.

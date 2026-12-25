@@ -43,6 +43,7 @@ RAPID_MAPPING_URL_TEMPLATE = "https://rapidmapping.emergency.copernicus.eu/backe
 # water bodies come from CORINE Land Cover 2018 (D-75), queried from the EEA service.
 CLC2018_QUERY_URL = "https://image.discomap.eea.europa.eu/arcgis/rest/services/Corine/CLC2018_WM/MapServer/0/query"
 CLC_WATER_BODY_CODE = "512"
+CLC_SEA_CODE = "523"
 CLC_WATER_SEARCH_MARGIN_DEG = 0.3  # about 30 km around the AOI, the D-70 scooping search radius
 
 # Extended universal CORINE Land Cover -> Scott & Burgan 40 crosswalk
@@ -580,6 +581,13 @@ def clc2018_extract(bounds: Sequence[float], water_bounds: Sequence[float],
             read_clc2018(clc2018_file, water_bounds, CLC_WATER_BODY_CODE))
 
 
+def clc2018_sea(bounds: Sequence[float], clc2018_file: Path | None = None) -> list[dict[str, Any]]:
+    """Sea polygons of a box, from the service or from a local GeoPackage."""
+    if clc2018_file is None:
+        return _clc2018_query(bounds, f"Code_18='{CLC_SEA_CODE}'")
+    return read_clc2018(clc2018_file, bounds, CLC_SEA_CODE)
+
+
 def fetch_clc2018(activation_id: str, output_path: Path, clc2018_file: Path | None = None) -> str:
     """Download an incident's CORINE 2018 land cover (AOI box) and water bodies (box + ~30 km).
 
@@ -867,6 +875,57 @@ def scooping_point(polygons: list[list[np.ndarray]]) -> tuple[float, float, floa
                 best = (float(grid[k, 0]), float(grid[k, 1]), float(distance[k]))
             centre, span, step = tuple(grid[k]), (2 * step, 2 * step), step / 5
     return best
+
+
+def nearest_sea_point(features: list[dict], centre_utm: tuple[float, float], utm_zone: int, reach_m: float,
+                      step_m: float = 100.0) -> dict[str, Any] | None:
+    """Closest point of the sea where a CL-415 can scoop, as a scooping source; None if there is none within ``reach_m``.
+
+    The point farthest from the shore, used for lakes, would be far out at sea. Here it is the closest point of a grid
+    with ``SCOOPING_MIN_EXTENT_M / 2`` of open water around it, so that a whole run fits in any direction. The outer
+    limit of a sea polygon counts as shore. Waves, traffic and depth are not known.
+    """
+    cx, cy = centre_utm
+    clearance = SCOOPING_MIN_EXTENT_M / 2
+    limit = reach_m + clearance
+    rings_utm = []  # every vertex, also the far ones: a row of constant northing can cross the coast at another latitude
+    for feature in features:
+        geometry = feature["geometry"]
+        for rings in [geometry["coordinates"]] if geometry["type"] == "Polygon" else geometry["coordinates"]:
+            for ring in rings:
+                rings_utm.append(np.array([wgs84_to_utm(point[0], point[1], zone=utm_zone) for point in ring]))
+    if not rings_utm:
+        return None
+    a = np.concatenate(rings_utm)
+    b = np.concatenate([np.roll(ring, -1, axis=0) for ring in rings_utm])
+    offsets = np.arange(-int(reach_m // step_m), int(reach_m // step_m) + 1) * step_m
+    found = []
+    for y in cy + offsets:  # even-odd rule along each row; the classes of CORINE do not overlap
+        crosses = (a[:, 1] > y) != (b[:, 1] > y)
+        p, q = a[crosses], b[crosses]
+        at = np.sort(p[:, 0] + (y - p[:, 1]) * (q[:, 0] - p[:, 0]) / (q[:, 1] - p[:, 1]))
+        x = cx + offsets
+        x = x[((len(at) - np.searchsorted(at, x, side="right")) % 2 == 1) & (np.hypot(x - cx, y - cy) <= reach_m)]
+        found.append(np.column_stack([x, np.full(len(x), y)]))
+    sea = np.concatenate(found)
+    away = np.hypot(sea[:, 0] - cx, sea[:, 1] - cy)
+    order = np.argsort(away, kind="stable")
+    local = ((np.minimum(a, b) <= [cx + limit, cy + limit]) & (np.maximum(a, b) >= [cx - limit, cy - limit])).all(axis=1)
+    a, ab = a[local], b[local] - a[local]
+    length2 = np.maximum((ab ** 2).sum(axis=1), 1e-12)
+    for first in range(0, len(order), 256):
+        chunk = order[first:first + 256]
+        gap = sea[chunk][:, None, :] - a[None]
+        along = np.clip((gap * ab[None]).sum(axis=2) / length2[None], 0.0, 1.0)
+        shore = np.sqrt(((gap - along[..., None] * ab[None]) ** 2).sum(axis=2)).min(axis=1, initial=np.inf)
+        good = np.flatnonzero(shore >= clearance)
+        if len(good):
+            index = chunk[good[0]]
+            open_m = float(shore[good[0]])
+            return {"name": "Sea", "utm_easting_m": round(float(sea[index, 0]), 2), "utm_northing_m": round(float(sea[index, 1]), 2),
+                    "area_ha": None, "extent_m": 2 * clearance, "shore_clearance_m": round(open_m, 1) if np.isfinite(open_m) else None,
+                    "source": "CORINE Land Cover 2018", "reference": f"class {CLC_SEA_CODE}, closest point with {clearance:.0f} m of open water around"}
+    return None
 
 
 def _extract_water_waypoints(features: list[dict], utm_zone: int) -> list[dict[str, Any]]:

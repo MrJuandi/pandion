@@ -1,6 +1,6 @@
 # New fires: which ones could Pandion use?
 
-Criteria written on 2026-12-24, before looking at any candidate. **Status: first pass done. The service with the fuel does not answer, but the same map can now be read [from a file](#corine-from-a-local-file); the second pass has not been run.**
+Criteria written on 2026-12-24, before looking at any candidate. **Status: 12 new difficult areas are ready: [10 for the final test and 2 for training](#simulation-without-aircraft-and-draw-2026-12-25). No rule or network has flown over them. The [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel.**
 
 ## Why
 
@@ -17,7 +17,7 @@ Source: wildfires in the public Copernicus Rapid Mapping catalogue (2023 on, EMS
 3. The area is at least 4 km wide and tall, and its window holds at least 100 burnt cells (1 ha each).
 4. At least half of the window is burnable.
 5. Two separate ignitions fit in it, by the rule of the current family.
-6. A CL-415 can scoop from fresh water mapped by CORINE within 30 km. The sea does not count yet.
+6. A CL-415 can scoop from water mapped by CORINE within 30 km. In the first two passes only fresh water counted; [since the third](#the-sea-counts-as-water-2026-12-25) the sea counts too.
 7. Its window is at least 10 km from every fire already used, the reserved ones included, and from any candidate accepted before it. EMSR667, EMSR682, EMSR887 and EMSR905 were rejected in D-75 and stay out.
 
 **Likely difficult:** at least 30 % of the window is dry shrub (fuel model SH5). Difficult means growth above 50 ha without aircraft, and that needs a simulation; the share of dry shrub is known from the map alone. In the 42 development areas already used (EMSR590 not included), 66 % of the cases are difficult above that share (15 areas) and 9 % below it (27 areas). The threshold was chosen on those same areas, so it is a guide, not a validated predictor.
@@ -53,7 +53,123 @@ United States, Chile, Australia and South Africa have no CORINE. Their fuel woul
 
 **Expected yield, a guess:** about 20 likely difficult areas from the 83 above (10–30) and about 5 from PT-FireSprd (0–10), because Portuguese heath is another fuel model. Fires before 2018 have one more problem: CORINE 2018 may already show their scar.
 
-**To decide before reading any fuel map:** what counts as difficult, whether a simulation without aircraft may choose areas, which areas are for testing and which for training, and the success criterion.
+## Rules for choosing and using them (2026-12-25)
+
+Written before reading the fuel of any of the 83 areas. The owner approved the four choices in bold; the rest are the details needed to apply them without choosing later.
+
+1. **Choosing.** First by the map: a candidate of the criteria above with at least 30 % of dry shrub. Then by simulation **without aircraft only**: 16 cases per area, made with the recipe of the current family. No rule and no network flies to choose an area.
+2. **Difficult** means that the fire grows **more than 10 ha** without aircraft. An area is difficult if at least 8 of its 16 cases do. The 50 ha used above belong to the map guide, which was measured with them, and do not decide anything here.
+3. **Sharing out.** **About 10 difficult areas are for the final test, drawn at random; the rest are for training.** The fires with difficult areas are sorted by code and shuffled with `random.Random(20261225)`; whole fires go to the test, in that order, until it has at least 10 areas. A fire is never in both sets. If there are 10 areas or fewer, all are for the test.
+4. **Success.** On the cases of the test that grow more than 10 ha, the networks burn **at least 1 ha less than `finish_limited_heuristic`, with the whole 95 % t interval over mapped areas below 0**. The same interval over fires is reported beside it.
+5. **The test is flown once,** after the recipe and the weights are fixed. Until then no rule or network flies over its areas.
+
+Ten areas show a difference of 2 ha about four times out of five; 1 ha needs about 31 ([NEXT_TRAINING](NEXT_TRAINING.md#what-a-next-training-has-to-show)). So a real advantage of 1 ha would probably end without a conclusion.
+
+## Second pass (2026-12-25)
+
+Fuel and water of the 83 pending areas, read from the [CORINE file](#corine-from-a-local-file) after the rules above were committed. No area failed or is left pending.
+
+| Result | Areas |
+|---|---|
+| Candidate | 53, in 44 fires |
+| No fresh water to scoop within 30 km | 21 |
+| Under half of the window is burnable | 7 |
+| No room for two separate ignitions | 1 |
+| Within 10 km of another candidate | 1 |
+
+**Only 8 candidates have at least 30 % of dry shrub,** in 8 fires; the guess was about 20.
+
+| Area | Country | Dry shrub | Fresh water |
+|---|---|---:|---:|
+| EMSR889 AOI01 | France | 61 % | 3.8 km |
+| EMSR679 AOI01 | Greece | 54 % | 16.3 km |
+| EMSR812 AOI01 | Spain | 44 % | 28.2 km |
+| EMSR689 AOI02 | Greece | 36 % | 2.0 km |
+| EMSR688 AOI01 | Greece | 36 % | 29.0 km |
+| EMSR730 AOI01 | Greece | 34 % | 14.1 km |
+| EMSR817 AOI01 | Spain | 33 % | 10.4 km |
+| EMSR908 AOI01 | Spain and Portugal | 32 % | 8.6 km |
+
+- **They are not enough.** By the rules all of them would be for the test and none for training, and simulation may still discard some.
+- **Fresh water is what discards most dry shrub.** Another 8 Greek areas have at least 30 % and fail only that criterion: EMSR673, 678, 735, 743, 819, 823, 828 and 832 (AOI01 in all). A CL-415 can also scoop from the sea, which this inventory does not count.
+  Counting it could give up to 16 areas. Their distance to usable sea and to each other has not been checked, and waves are not modelled.
+- Counting the sea changes a criterion after seeing this table, though before any flight. The owner [decided to do it](#the-sea-counts-as-water-2026-12-25).
+
+## The sea counts as water (2026-12-25)
+
+The owner decided it after seeing the second pass and before any flight or simulation of these areas. **It is a change of criterion made with that table in view, and any result with these areas must say so.** The other criteria and the rules for using the areas stay the same.
+
+- **Which point.** The closest point of class 523 (sea and ocean) to the centre of the window, on a grid of 100 m, with at least 650 m of open water around it: a run of 1,300 m, the length asked of a lake, fits in any direction. The outer limit of a sea polygon counts as shore. Lagoons (521) and estuaries (522) do not count.
+- **Which water.** The closest of that point and the fresh water. Both distances are kept, so the areas that need the sea can be told apart.
+- **What is not known:** waves, wind over the sea, ship traffic and depth. A real CL-415 cannot scoop with high waves, so these areas are a little optimistic for every controller alike.
+
+**Third pass.** 68 candidates in 58 fires, 15 more than before, and none is lost. The fuel and the fresh water of every area are the same as in the second pass.
+
+**14 areas are likely difficult, in 14 fires:** the 8 of the table above and 6 that need the sea.
+
+| Area that needs the sea | Place | Dry shrub | Sea |
+|---|---|---:|---:|
+| EMSR673 AOI01 | Panakto | 61 % | 10.2 km |
+| EMSR735 AOI01 | Kos | 53 % | 3.9 km |
+| EMSR832 AOI01 | Zakynthos | 52 % | 3.3 km |
+| EMSR678 AOI01 | Karistos | 50 % | 3.3 km |
+| EMSR743 AOI01 | Petries | 50 % | 3.4 km |
+| EMSR823 AOI01 | Strati | 47 % | 4.1 km |
+
+- EMSR819 and EMSR828 also have enough dry shrub, but are within 10 km of a candidate accepted before them. EMSR909 has no room for two ignitions.
+- **Greece weighs a lot:** 10 of the 14. Three are in Spain, one of them shared with Portugal, and one in France.
+- The sea is also the closest water in three of the first eight (EMSR679, EMSR688 and EMSR812).
+- If all 14 were difficult, about 10 would be for the test and 4 for training. Simulation without aircraft decides.
+- **Checked:** the 51 sea points were compared with every CORINE class around them. All lie on class 523 with at least 645 m to any land polygon. The first run of this pass failed that check in 4 of 52 points, which fell on land; the cause was corrected and the pass repeated.
+
+Records: `runs/new-fires-20261224/second-pass` and `third-pass`.
+
+## Simulation without aircraft and draw (2026-12-25)
+
+The 14 likely difficult areas, with 16 cases each: eight draws of wind and moisture by two of foci, with the recipe of the current family. Hectares that each fire grows in one hour:
+
+| Area | Place | Country | Cases over 10 ha, of 16 | Median | Largest | Use |
+|---|---|---|---:|---:|---:|---|
+| EMSR889 AOI01 | Trevillach | France | 15 | 100 | 471 | **Test** |
+| EMSR679 AOI01 | Agios Georgios Feron | Greece | 14 | 54 | 305 | **Test** |
+| EMSR743 AOI01 | Petries | Greece | 14 | 111 | 354 | **Test** |
+| EMSR812 AOI01 | Pauls | Spain | 14 | 54 | 262 | Training |
+| EMSR832 AOI01 | Zakynthos Island | Greece | 12 | 34 | 330 | **Test** |
+| EMSR688 AOI01 | Pissonas | Greece | 11 | 18 | 166 | **Test** |
+| EMSR817 AOI01 | Navaluenga | Spain | 11 | 34 | 147 | **Test** |
+| EMSR730 AOI01 | Latas | Greece | 10 | 20 | 282 | **Test** |
+| EMSR908 AOI01 | Fermoselle | Spain and Portugal | 10 | 72 | 314 | **Test** |
+| EMSR678 AOI01 | Karistos | Greece | 9 | 22 | 353 | Training |
+| EMSR823 AOI01 | Strati | Greece | 9 | 20 | 370 | **Test** |
+| EMSR673 AOI01 | Panakto | Greece | 8 | 12 | 172 | **Test** |
+| EMSR689 AOI02 | Gratini | Greece | 7 | 9 | 78 | Not difficult |
+| EMSR735 AOI01 | Kos | Greece | 6 | 7 | 326 | Not difficult |
+
+- **12 areas are difficult** by rule 2 (at least 8 of 16 cases). The draw of rule 3 gives **10 to the test and 2 to training**. 114 of the 160 test cases grow more than 10 ha.
+- **Do not fly anything over the test areas** until the recipe and the weights are fixed (rule 5).
+- **Two areas add little to training.** More variety has to come from easier areas of the inventory or from [other sources](#if-the-catalogue-is-not-enough-2026-12-25).
+- EMSR673 passes with exactly 8 cases and EMSR689 AOI02 stays out with 7: with 16 cases, areas near the limit could change side with other draws. The rule is applied as written.
+- With the spread distance along the slope (D-129), which the next family will use, the same 12 areas are difficult.
+- The final test will need cases of the corrected family. These 224 are for choosing areas. The [satellite images](#satellite-images-2026-12-25) are ready.
+- **Heights:** IGN for EMSR812 and EMSR817; Copernicus GLO-30 for the rest, also EMSR908, on the border with Portugal. GLO-30 is a surface model and includes trees and buildings, so slopes in woodland are less certain.
+
+**Checked:** the recipe gives the same foci, wind and maps as 24 recorded cases of the current family when it is given their old seeds. One case of each area was flown again on another computer, with the same area burned in the 14. Records: `runs/new-fires-20261224/cases-20261225`.
+
+```sh
+PYTHONPATH=. python experiments/new-fires/scenarios.py terrain --inventory runs/new-fires --out runs/new-fires-cases   # network and rasterio
+PYTHONPATH=. python experiments/new-fires/scenarios.py fly --inventory runs/new-fires --out runs/new-fires-cases
+PYTHONPATH=. python experiments/new-fires/scenarios.py report --out runs/new-fires-cases
+```
+
+## Satellite images (2026-12-25)
+
+The 12 difficult areas have their Sentinel-2 image from before the fire, made with `pandion.imagery_acquire` and the settings of the current images: a scene from 89 to 14 days before the Copernicus activation, at 8 pixels per cell and reduced to 4.
+
+- Eleven areas come from one scene with no cloud over the window. EMSR832 takes 0.5 % of its pixels from a second scene.
+- The images are 8 to 22 days older than the date of the event in the catalogue. The shortest is EMSR817, whose activation came six days after the event.
+- Each image fits the grid of the 16 cases of its area, at both resolutions. Looked at one by one, none shows large clouds or an obvious earlier burn; small or old scars could go unseen.
+
+Records: `runs/new-fires-20261224/images-20261225` (`px8` and `px4`).
 
 ## Command
 
