@@ -64,6 +64,18 @@ class MultiIgnitionFamilyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, f"{parent['scenario_id']}: 2 ignition candidate cells, minimum is 3"):
             derive_scenario(parent, 0, min_candidates=3)
 
+    def test_the_corrections_do_not_change_foci_or_wind(self):
+        parent = parent_scenario()
+        parent["water_model"] = {"burning_cells": True}
+        parent.pop("scenario_hash")
+        parent["scenario_hash"] = canonical_hash(parent)
+        default, corrected = derive_scenario(parent, 0), derive_scenario(parent, 0, corrected=True)
+        self.assertNotEqual(default.pop("scenario_hash"), corrected.pop("scenario_hash"))
+        self.assertEqual(corrected["fire"].pop("spread_distance"), "along_slope")
+        self.assertIs(corrected["water_model"].pop("record_held_burning_drops"), True)
+        self.assertEqual(default, corrected)
+        self.assertNotIn("record_held_burning_drops", parent["water_model"])
+
     def test_cli_passes_candidate_minimum_to_builder(self):
         parent = parent_scenario()
         with TemporaryDirectory() as directory:
@@ -76,12 +88,15 @@ class MultiIgnitionFamilyTests(unittest.TestCase):
                     main()
                 self.assertFalse(output.exists())
                 args[-1] = "2"
+                args.append("--corrected")
                 main()
             manifest = json.loads((output / "manifest.json").read_text())
             self.assertEqual(manifest["multi_ignition"]["min_candidates"], 2)
+            self.assertIs(manifest["multi_ignition"]["corrected"], True)
             for record in manifest["scenarios"]["development"]:
                 child = json.loads((output / "development" / (record["scenario_id"] + ".json")).read_text())
                 self.assertGreaterEqual(child["provenance"]["ignition_candidate_count"], 2)
+                self.assertEqual(child["fire"]["spread_distance"], "along_slope")
 
     def test_a_stop_while_writing_leaves_no_family(self):
         with TemporaryDirectory() as folder:

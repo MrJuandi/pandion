@@ -84,8 +84,12 @@ def shifting_wind(base_wind: tuple[float, float], horizon_s: float, moisture: di
     return forcing
 
 
-def derive_scenario(parent: dict[str, Any], index: int, *, seed: int = 0, min_candidates: int | None = None) -> dict[str, Any]:
-    """Child scenario with several foci and, unless the parent has station forcing, shifting wind."""
+def derive_scenario(parent: dict[str, Any], index: int, *, seed: int = 0, min_candidates: int | None = None,
+                    corrected: bool = False) -> dict[str, Any]:
+    """Child scenario with several foci and, unless the parent has station forcing, shifting wind.
+
+    ``corrected`` writes the two corrections of D-129 that belong to the scenario; foci and wind do not change.
+    """
     candidates = ignition_candidates(parent["fire"])
     if min_candidates is not None:
         if type(min_candidates) is not int or min_candidates < 1:
@@ -131,6 +135,10 @@ def derive_scenario(parent: dict[str, Any], index: int, *, seed: int = 0, min_ca
         fire["wind_to_m_s"] = list(forcing[0]["midflame_wind_to_m_s"])
         wind_note = "synthetic shifting wind"
 
+    if corrected:
+        fire["spread_distance"] = "along_slope"
+        child.setdefault("water_model", {})["record_held_burning_drops"] = True
+
     child["scenario_id"] = f"{parent['scenario_id']}-mf{index:02d}"
     child["seed"] = int(parent["seed"]) * 100 + IGNITION_SEED_BAND_SIZE + index
     child["name"] = f"{parent.get('name', 'Wildfire')} multi-focus {index:02d}"
@@ -164,6 +172,7 @@ def build_multi_ignition_family(
     synthetic: bool = False,
     seed: int = 0,
     min_candidates: int | None = None,
+    corrected: bool = False,
 ) -> dict[str, Any]:
     """Derive and save the family from a manifest-verified geographic environment family."""
     scenarios_dir, output_dir = Path(scenarios_dir), Path(output_dir)
@@ -175,7 +184,7 @@ def build_multi_ignition_family(
         raise ValueError(f"At most {IGNITION_SEED_BAND_SIZE} scenarios per parent fit in the multi-ignition seed band")
     parent_manifest = json.loads((scenarios_dir / "manifest.json").read_text(encoding="utf-8"))
     derived = {
-        split: [derive_scenario(parent, i, seed=seed, min_candidates=min_candidates)
+        split: [derive_scenario(parent, i, seed=seed, min_candidates=min_candidates, corrected=corrected)
                 for parent in load_geographic_split(split, scenarios_dir, synthetic=synthetic)
                 for i in range(counts[split])]
         for split in SPLITS
@@ -206,6 +215,8 @@ def build_multi_ignition_family(
     })
     if min_candidates is not None:
         manifest["multi_ignition"]["min_candidates"] = min_candidates
+    if corrected:
+        manifest["multi_ignition"]["corrected"] = True
     write_family(output_dir, manifest, derived)
     return {"manifest": manifest, "scenarios": derived}
 
@@ -219,11 +230,14 @@ def main() -> None:
                             help=f"Scenarios per {split} parent")
     parser.add_argument("--seed", type=int, default=0, help="Explicit experimental seed (independent of generation time)")
     parser.add_argument("--min-candidates", type=int, help="Minimum number of eligible ignition cells required per parent")
+    parser.add_argument("--corrected", action="store_true",
+                        help="Spread distance along the slope, and drops on cells already held listed among the known ones")
     parser.add_argument("--synthetic", action="store_true", help="Parent is an explicitly generated synthetic family")
     args = parser.parse_args()
     result = build_multi_ignition_family(args.scenarios_dir, args.output_dir,
                                          {split: getattr(args, f"{split}_scenarios") for split in SPLITS},
-                                         synthetic=args.synthetic, seed=args.seed, min_candidates=args.min_candidates)
+                                         synthetic=args.synthetic, seed=args.seed, min_candidates=args.min_candidates,
+                                         corrected=args.corrected)
     print(json.dumps(result["manifest"]["counts"]))
 
 

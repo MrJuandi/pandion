@@ -34,7 +34,7 @@ Before the flight, `pandion.scenario_check` refuses a scenario with a required f
 | `scenario_id` | text | — | `geographic-scenario` | Name, copied to the replay | D-34 |
 | `scenario_hash` | text | — | null | SHA-256 of the whole scenario without this field. The simulator copies it; the loaders of families check it | D-38 |
 | `seed` | integer | — | null | Seed that made the scenario. The random rule uses it if it gets no other; then the default is 42 | D-34 |
-| `split` | text | — | not read | `development`, `validation` or `reserved` | D-34 |
+| `split` | text | — | not read | `development`, `validation`, `reserved` or `final_test`, which no command loads yet | D-34, D-153 |
 | `source_kind` | text | — | not read | `copernicus_cems` (real map) or `synthetic_fixture` (invented) | D-38 |
 | `activation_id` | text | — | not read | Copernicus code, with the area if there are several | D-34 |
 | `name` | text | — | not read | Title for people | — |

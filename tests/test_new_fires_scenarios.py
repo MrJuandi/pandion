@@ -39,6 +39,20 @@ class DrawTests(unittest.TestCase):
         self.assertEqual(self.scenarios.draw(areas[::-1])["test"][0][:3], result["test"][0][:3])  # the order of the file does not matter
 
 
+class FinalTestTests(unittest.TestCase):
+    def test_no_loader_accepts_the_final_test(self):
+        from pandion.geographic_ppo import load_geographic_split
+        with self.assertRaisesRegex(ValueError, "Unknown geographic split: final_test"):
+            load_geographic_split("final_test", FOLDER)
+
+    def test_its_seeds_are_not_those_that_chose_the_areas(self):
+        from pandion.geographic_family import build_synthetic_cems_fixture, generate_geographic_scenario
+        base = build_synthetic_cems_fixture()
+        seeds = {split: generate_geographic_scenario(base, 0, split, window_rows=40, window_cols=40)["seed"]
+                 for split in ("new", "final_test", "development")}
+        self.assertEqual(seeds, {"new": 400000, "final_test": 500000, "development": 100000})
+
+
 class TileTests(unittest.TestCase):
     def test_a_window_between_two_tiles_asks_for_both(self):
         from pandion.geodesy import wgs84_to_utm

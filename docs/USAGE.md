@@ -189,7 +189,7 @@ The geographic family command requires the four verified local CEMS products `em
 
 The catalog's `build` action reads the same cached package name as `fetch`, including hyphens in AOI-suffixed file names. It also reads the cached CORINE extract for products that require one. Activation codes are case-insensitive.
 
-`--extra-development` accepts each development activation once. With extra incidents, `--num-dev` is capped at 1,000 per incident. The geographic builder rejects any split count that reaches the next seed band's starting seed. Single- and multi-ignition families each allow up to 50 children per parent per split.
+`--extra-development` accepts each development activation once. Since D-153 `all` includes EMSR678_AOI01 and EMSR812_AOI01; to repeat the D-73 family, name its 41 extra activations instead. With extra incidents, `--num-dev` is capped at 1,000 per incident. The geographic builder rejects any split count that reaches the next seed band's starting seed. Single- and multi-ignition families each allow up to 50 children per parent per split.
 
 The same fixed scenario now has a small headless interface for exploratory controller code:
 

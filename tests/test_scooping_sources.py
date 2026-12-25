@@ -140,7 +140,7 @@ class ScoopingSourceTests(unittest.TestCase):
 
 class RegisteredScoopingSourceTests(unittest.TestCase):
     def test_every_split_incident_has_a_scooping_source(self):
-        for split in ("development", "validation", "reserved"):
+        for split in ("development", "validation", "reserved", "final_test"):
             for activation in incidents_for_split(split):
                 with self.subTest(activation=activation):
                     # D-75 incidents screen CORINE 2018 water bodies within ~30 km instead.
@@ -155,7 +155,11 @@ class RegisteredScoopingSourceTests(unittest.TestCase):
             for source in sources:
                 with self.subTest(activation=activation, source=source.get("name")):
                     self.assertEqual(set(source), SOURCE_FIELDS)
-                    self.assertGreaterEqual(source["area_ha"], cems_catalog.SCOOPING_MIN_AREA_HA)
+                    if source["name"] == "Sea":  # no area; a 1,300 m run fits in any direction (D-151)
+                        self.assertIsNone(source["area_ha"])
+                        self.assertGreaterEqual(source["shore_clearance_m"], 650.0)
+                    else:
+                        self.assertGreaterEqual(source["area_ha"], cems_catalog.SCOOPING_MIN_AREA_HA)
                     self.assertGreaterEqual(source["extent_m"], cems_catalog.SCOOPING_MIN_EXTENT_M)
                     self.assertGreaterEqual(source["shore_clearance_m"], cems_catalog.SCOOPING_MIN_CLEARANCE_M)
                     self.assertTrue(160000.0 < source["utm_easting_m"] < 840000.0)
