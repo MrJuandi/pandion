@@ -154,18 +154,24 @@ def bounds_of(archive: Path) -> tuple[float, float, float, float]:
     return float(x.min()), float(y.min()), float(x.max()), float(y.max())
 
 
+def incident(area: dict, archive: Path) -> dict:
+    """Catalogue entry of an area that no split uses yet."""
+    west, south, east, north = bounds_of(archive)
+    entry = catalog._rapid_mapping_incident(f"{area['code']}_{area['aoi']}", area["code"], area["aoi"], area["place"], "", "",
+                                            utm_zone_from_lon((west + east) / 2), (west - 0.01, south - 0.01, east + 0.01, north + 0.01), "",
+                                            sha256(archive.read_bytes()).hexdigest(), 0.0, "")
+    entry["default_split"] = "unassigned"
+    return entry
+
+
 def build(area: dict, raw: Path, row: dict, cover_ready: bool, clc2018: Path | None = None) -> None:
     """Add to ``row`` the 4 km window that the repository would use for this area and what the criteria need to know."""
     key, product = f"{area['code']}_{area['aoi']}", area["product"]
     archive = raw / f"{key}.zip"
     if not archive.exists():
         atomic_write(archive, get(product["downloadPath"], whole_zip))
-    west, south, east, north = bounds_of(archive)
-    zone = utm_zone_from_lon((west + east) / 2)
-    entry = catalog._rapid_mapping_incident(key, area["code"], area["aoi"], area["place"], "", "", zone,
-                                            (west - 0.01, south - 0.01, east + 0.01, north + 0.01), "",
-                                            sha256(archive.read_bytes()).hexdigest(), 0.0, "")
-    entry["default_split"] = "unassigned"
+    entry = incident(area, archive)
+    zone = entry["utm_zone"]
     cover = raw / f"{key}_clc2018.geojson"
     catalog.ACTIVATIONS[key] = entry
     try:
