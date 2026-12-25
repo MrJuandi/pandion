@@ -83,6 +83,7 @@ def main() -> None:
     parser.add_argument("--activations", nargs="+", required=True)
     parser.add_argument("--growing", type=Path, help="JSON list of scenario ids; the others are skipped")
     parser.add_argument("--tries", type=int, default=300)
+    parser.add_argument("--fleet", type=int, default=2, help="aircraft that fly, all from the usual start")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--every", type=int, default=1)
     parser.add_argument("--workers", type=int, default=3)
@@ -95,7 +96,7 @@ def main() -> None:
     wanted = set(json.loads(args.growing.read_text())) if args.growing else None
     scenarios = [s for split in ("development", "validation") for s in load_geographic_split(split, args.family)
                  if s["activation_id"].startswith(tuple(args.activations)) and (wanted is None or s["scenario_id"] in wanted)]
-    scenarios = with_water_model(with_fleet(scenarios, 2), {"burning_cells": True, "max_stacked_drops": None})
+    scenarios = with_water_model(with_fleet(scenarios, args.fleet), {"burning_cells": True, "max_stacked_drops": None})
     scenarios = sorted(scenarios, key=lambda s: s["scenario_id"])[::args.every]
     rows = []
     with get_context("spawn").Pool(args.workers) as pool:
