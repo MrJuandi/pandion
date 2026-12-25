@@ -52,6 +52,20 @@ def native_dem_url(xs: np.ndarray, ys: np.ndarray) -> str:
         ('COVERAGEID',NATIVE_COVERAGE),('FORMAT','application/asc'),subset('x',xs),subset('y',ys)])
 
 
+def dsm_tiles(grid) -> list[str]:
+    """Names of the one-degree GLO-30 tiles that the grid touches, the one of its centre first."""
+    rows,cols,size,x0,y0,crs=grid
+    zone=int(crs[-2:])
+    found=[]
+    for across,up in ((.5,.5),(0,0),(0,1),(1,0),(1,1)):
+        lon,lat=utm_to_wgs84(x0+across*cols*size,y0+up*rows*size,zone=zone)
+        tx,ty=math.floor(lon),math.floor(lat)
+        tile=f'Copernicus_DSM_COG_10_{"N" if ty>=0 else "S"}{abs(ty):02d}_00_{"E" if tx>=0 else "W"}{abs(tx):03d}_00_DEM'
+        if tile not in found:
+            found.append(tile)
+    return found
+
+
 def _write_aligned(path: Path, grid, heights: np.ndarray) -> None:
     rows,cols,size,x0,y0,_=grid
     lines=[f'ncols {cols}',f'nrows {rows}',f'xllcorner {x0}',f'yllcorner {y0}',f'cellsize {size}']
@@ -112,24 +126,25 @@ def _acquire_crops(groups, output_dir: Path) -> dict:
             from rasterio.vrt import WarpedVRT
             from rasterio.enums import Resampling
             from rasterio.transform import Affine
-            lon,lat=utm_to_wgs84(x0+cols*size/2,y0+rows*size/2,zone=group[0]['crs']['utm_zone'])
-            tx,ty=math.floor(lon),math.floor(lat)
-            tile=f'Copernicus_DSM_COG_10_{"N" if ty>=0 else "S"}{abs(ty):02d}_00_{"E" if tx>=0 else "W"}{abs(tx):03d}_00_DEM'
-            url=f'https://copernicus-dem-30m.s3.amazonaws.com/{tile}/{tile}.tif'
+            tiles=dsm_tiles(grid)
+            urls=[f'https://copernicus-dem-30m.s3.amazonaws.com/{tile}/{tile}.tif' for tile in tiles]
+            values=np.ma.masked_all((rows,cols),dtype='float32')
             with rasterio.Env(GDAL_HTTP_TIMEOUT='50'):
-                with rasterio.open(url) as ds:
-                    with WarpedVRT(ds,crs=crs,transform=Affine(size,0,x0,0,-size,y0+rows*size),
-                                   width=cols,height=rows,resampling=Resampling.nearest,
-                                   nodata=-9999,src_nodata=ds.nodata) as vrt:
-                        values=vrt.read(1,masked=True)
-                    if values.mask.any() or not __import__('numpy').isfinite(values).all():
-                        raise ValueError('Copernicus DSM crop has uncovered or invalid cells')
-                    lines=[f'ncols {cols}',f'nrows {rows}',f'xllcorner {x0}',f'yllcorner {y0}',f'cellsize {size}']
-                    lines.extend(' '.join(f'{v:.6f}' for v in row) for row in values)
-                    path.write_text('\n'.join(lines)+'\n',encoding='ascii')
+                for url in urls:
+                    with rasterio.open(url) as ds:
+                        with WarpedVRT(ds,crs=crs,transform=Affine(size,0,x0,0,-size,y0+rows*size),
+                                       width=cols,height=rows,resampling=Resampling.nearest,
+                                       nodata=-9999,src_nodata=ds.nodata) as vrt:
+                            part=vrt.read(1,masked=True)
+                    values=np.ma.where(np.ma.getmaskarray(values),part,values)
+            if np.ma.getmaskarray(values).any() or not np.isfinite(values).all():
+                raise ValueError(f'{activation}: Copernicus DSM crop has uncovered or invalid cells')
+            lines=[f'ncols {cols}',f'nrows {rows}',f'xllcorner {x0}',f'yllcorner {y0}',f'cellsize {size}']
+            lines.extend(' '.join(f'{v:.6f}' for v in row) for row in values)
+            path.write_text('\n'.join(lines)+'\n',encoding='ascii')
             source={'provider':'Copernicus DEM','dataset':'GLO-30 Public DSM','native_resolution_m':30,
                     'vertical_reference':'EGM2008 orthometric','acquisition_epoch':'2011–2015 main acquisition; edited dataset',
-                    'url':url,'tile':tile,'source_footprint':'complete crop checked by raster mask',
+                    'url':' '.join(urls),'tile':' '.join(tiles),'source_footprint':'complete crop checked by raster mask',
                     'resampling':'nearest-neighbor','surface':'DSM includes vegetation and buildings',
                     'license_url':'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM',
                     'attribution':'produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved'}

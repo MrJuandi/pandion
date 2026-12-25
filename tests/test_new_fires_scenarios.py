@@ -39,5 +39,18 @@ class DrawTests(unittest.TestCase):
         self.assertEqual(self.scenarios.draw(areas[::-1])["test"][0][:3], result["test"][0][:3])  # the order of the file does not matter
 
 
+class TileTests(unittest.TestCase):
+    def test_a_window_between_two_tiles_asks_for_both(self):
+        from pandion.geodesy import wgs84_to_utm
+        from pandion.terrain_acquire import dsm_tiles
+
+        def names(lon, lat):
+            x, y = wgs84_to_utm(lon, lat, zone=35)
+            return dsm_tiles((40, 40, 100.0, x - 2000, y - 2000, "EPSG:25835"))
+        self.assertEqual(names(24.5, 38.5), ["Copernicus_DSM_COG_10_N38_00_E024_00_DEM"])
+        self.assertEqual(len(names(24.5, 38.001)), 2)
+        self.assertEqual(len(names(24.999, 38.001)), 4)
+
+
 if __name__ == "__main__":
     unittest.main()
