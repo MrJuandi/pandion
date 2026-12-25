@@ -47,6 +47,7 @@ SPLIT_BASE_SEEDS = {
     "reserved": 300000,
 }
 OTHER_SPLIT_BASE_SEED = 400000
+FINAL_TEST_BASE_SEED = 500000  # D-153; the cases that chose those areas used the band above
 DEVELOPMENT_SEED_STRIDE = 1000
 
 # Plausible synoptic midflame wind regimes for summer Iberian heatwaves (east, north in m/s)
@@ -216,7 +217,7 @@ def generate_geographic_scenario(
     seed_offset: int = 0,
 ) -> dict[str, Any]:
     """Generate a single deterministic decision scenario from a CEMS base scenario."""
-    base_seed = SPLIT_BASE_SEEDS.get(split, OTHER_SPLIT_BASE_SEED)
+    base_seed = FINAL_TEST_BASE_SEED if split == "final_test" else SPLIT_BASE_SEEDS.get(split, OTHER_SPLIT_BASE_SEED)
     seed = base_seed + seed_offset + index
     rng = random.Random(seed)
 

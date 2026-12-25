@@ -43,7 +43,7 @@ Limits: TCI is a display product and not radiometrically calibrated reflectance.
 
 ## Multi-focus, shifting-wind family (D-60)
 
-`python3 -m pandion.multi_ignition_family --scenarios-dir PARENT --output-dir OUT` derives, for each parent scenario, scenarios with 2–4 separated foci inside the CEMS burned area and synthetic wind that shifts every 900 s. The wind is stored as `weather_mode: "synthetic_intervals"` forcing, validated to be continuous, to cover the horizon and to be known at each interval's start. Parents with measured station intervals keep them. The viewer labels the mode "Variable synthetic wind".
+`python3 -m pandion.multi_ignition_family --scenarios-dir PARENT --output-dir OUT` derives, for each parent scenario, scenarios with 2–4 separated foci inside the CEMS burned area and synthetic wind that shifts every 900 s. The wind is stored as `weather_mode: "synthetic_intervals"` forcing, validated to be continuous, to cover the horizon and to be known at each interval's start. Parents with measured station intervals keep them. The viewer labels the mode "Variable synthetic wind". `--corrected` also writes `fire.spread_distance: "along_slope"` and `water_model.record_held_burning_drops: true` (D-129) without changing foci or wind.
 
 ## Physics and observation separation
 

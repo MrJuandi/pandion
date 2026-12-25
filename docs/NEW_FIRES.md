@@ -1,6 +1,6 @@
 # New fires: which ones could Pandion use?
 
-Criteria written on 2026-12-24, before looking at any candidate. **Status: 12 new difficult areas are ready: [10 for the final test and 2 for training](#simulation-without-aircraft-and-draw-2026-12-25). No rule or network has flown over them. The [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel.**
+Criteria written on 2026-12-24, before looking at any candidate. **Status: 12 new difficult areas are ready: [10 for the final test and 2 for training](#simulation-without-aircraft-and-draw-2026-12-25). Their [cases with the corrected physics](#cases-of-the-corrected-family-2026-12-25) are built. No rule or network has flown over them. The [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel.**
 
 ## Why
 
@@ -150,7 +150,7 @@ The 14 likely difficult areas, with 16 cases each: eight draws of wind and moist
 - **Two areas add little to training.** More variety has to come from easier areas of the inventory or from [other sources](#if-the-catalogue-is-not-enough-2026-12-25).
 - EMSR673 passes with exactly 8 cases and EMSR689 AOI02 stays out with 7: with 16 cases, areas near the limit could change side with other draws. The rule is applied as written.
 - With the spread distance along the slope (D-129), which the next family will use, the same 12 areas are difficult.
-- The final test will need cases of the corrected family. These 224 are for choosing areas. The [satellite images](#satellite-images-2026-12-25) are ready.
+- These 224 cases only chose the areas. The final test uses [others](#cases-of-the-corrected-family-2026-12-25). The [satellite images](#satellite-images-2026-12-25) are ready.
 - **Heights:** IGN for EMSR812 and EMSR817; Copernicus GLO-30 for the rest, also EMSR908, on the border with Portugal. GLO-30 is a surface model and includes trees and buildings, so slopes in woodland are less certain.
 
 **Checked:** the recipe gives the same foci, wind and maps as 24 recorded cases of the current family when it is given their old seeds. One case of each area was flown again on another computer, with the same area burned in the 14. Records: `runs/new-fires-20261224/cases-20261225`.
@@ -170,6 +170,44 @@ The 12 difficult areas have their Sentinel-2 image from before the fire, made wi
 - Each image fits the grid of the 16 cases of its area, at both resolutions. Looked at one by one, none shows large clouds or an obvious earlier burn; small or old scars could go unseen.
 
 Records: `runs/new-fires-20261224/images-20261225` (`px8` and `px4`).
+
+## Cases of the corrected family (2026-12-25)
+
+The 12 areas are in the catalogue (`pandion.cems_catalog`): ten in the split `final_test` and two, EMSR678 and EMSR812, in `development`. Their cases have the three corrections of D-129: spread distance along the slope, at least 100 cells where the fire can start (the areas have 288 to 510), and drops on cells that water already holds listed among the known ones.
+
+- **32 cases per area,** eight draws of wind and moisture by four of foci, as in the development areas of the current family: 320 for the test and 64 for training. That is twice the 16 of the estimate of [how many areas are needed](NEXT_TRAINING.md#what-a-next-training-has-to-show), which only makes each area more certain.
+- **New draws.** The test cases do not repeat the seeds of the 224 that chose the areas, so an area is not judged with the draws that let it in. The training ones have the seeds that `pandion.geographic_family` gives them together with every development area.
+- **Nothing loads the test.** `load_geographic_split`, which every training and evaluation command uses, refuses `final_test`. The program that opens it once is not written yet.
+
+Growth without aircraft, in one hour:
+
+| Area | Use | Cases over 10 ha, of 32 | Median | Largest |
+|---|---|---:|---:|---:|
+| EMSR889 AOI01 | **Test** | 31 | 96 | 420 |
+| EMSR832 AOI01 | **Test** | 28 | 92 | 366 |
+| EMSR743 AOI01 | **Test** | 25 | 83 | 441 |
+| EMSR679 AOI01 | **Test** | 24 | 65 | 390 |
+| EMSR673 AOI01 | **Test** | 22 | 43 | 277 |
+| EMSR817 AOI01 | **Test** | 21 | 38 | 260 |
+| EMSR823 AOI01 | **Test** | 20 | 26 | 503 |
+| EMSR688 AOI01 | **Test** | 19 | 30 | 311 |
+| EMSR908 AOI01 | **Test** | 16 | 10 | 171 |
+| EMSR730 AOI01 | **Test** | 13 | 8 | 307 |
+| EMSR812 AOI01 | Training | 24 | 85 | 338 |
+| EMSR678 AOI01 | Training | 23 | 39 | 311 |
+
+- **219 of the 320 test cases grow more than 10 ha,** and by rule 4 they are the ones that decide. Every area has at least 13.
+- EMSR730 is under half with these draws (13 of 32) and had 10 of 16 before. It stays in the test: areas were chosen once, and changing them now would be choosing again.
+
+**Checked:** the maps, heights, aircraft and water point are those of the cases that chose the areas; the only difference is 0.02 ha of rounding in the surface of a reservoir that is not used. Every case fits its satellite image. One case per area was flown again on another computer, with the same growth in the 12. Records: `runs/new-fires-20261224/corrected-20261225`.
+
+```sh
+PYTHONPATH=. python experiments/new-fires/corrected.py build --raw data/raw/cems --terrain runs/new-fires-cases/terrain --out runs/new-fires-corrected
+PYTHONPATH=. python experiments/new-fires/corrected.py fly --out runs/new-fires-corrected   # without aircraft
+PYTHONPATH=. python experiments/new-fires/corrected.py report --out runs/new-fires-corrected
+```
+
+The CORINE extracts of these areas cover the tactical window and are the ones that `inventory.py` writes; copy them and the packages to `data/raw/cems` with the names of the catalogue. Now that the 12 areas count as used, a new inventory leaves them out: commit 31c665c repeats the recorded one.
 
 ## Command
 

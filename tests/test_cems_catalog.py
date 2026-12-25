@@ -93,7 +93,11 @@ class TestCemsCatalog(unittest.TestCase):
                                                 "EMSR365", "EMSR375", "EMSR457", "EMSR458", "EMSR522",
                                                 "EMSR538", "EMSR545", "EMSR581", "EMSR597", "EMSR599_AOI01",
                                                 "EMSR599_AOI02", "EMSR620", "EMSR623", "EMSR632"}
-                         | RAPID_MAPPING_INCIDENTS)
+                         | RAPID_MAPPING_INCIDENTS | {"EMSR678_AOI01", "EMSR812_AOI01"})
+        self.assertEqual(development[-2:], ("EMSR678_AOI01", "EMSR812_AOI01"))  # last, so that the others keep their seeds
+        self.assertEqual(len(incidents_for_split("final_test")), 10)
+        self.assertFalse({a[:7] for a in incidents_for_split("final_test")} & {a[:7] for a in ACTIVATIONS
+                                                                               if ACTIVATIONS[a]["default_split"] != "final_test"})
         self.assertEqual(incidents_for_split("validation"), ("EMSR590",))
         self.assertEqual(incidents_for_split("reserved"), ("EMSR592", "EMSR600"))
         self.assertEqual(raw_package_name("EMSR578"), "emsr578_del.zip")

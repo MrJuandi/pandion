@@ -38,7 +38,7 @@ from .pilot_emsr578 import (
 
 SCHEMA_VERSION = "nightjar-cems-scenario-0.1"
 BASE_URL_TEMPLATE = "https://cems-mapping-website.s3.eu-west-1.amazonaws.com/static/activations/{activation}/"
-RAPID_MAPPING_URL_TEMPLATE = "https://rapidmapping.emergency.copernicus.eu/backend/{activation}/{aoi}/DEL_PRODUCT/{activation}_{aoi}_DEL_PRODUCT_{version}.zip"
+RAPID_MAPPING_URL_TEMPLATE = "https://rapidmapping.emergency.copernicus.eu/backend/{activation}/{aoi}/{product}_PRODUCT/{activation}_{aoi}_{product}_PRODUCT_{version}.zip"
 # Rapid Mapping packages (2023 on) carry no land use or hydrography; their fuel and
 # water bodies come from CORINE Land Cover 2018 (D-75), queried from the EEA service.
 CLC2018_QUERY_URL = "https://image.discomap.eea.europa.eu/arcgis/rest/services/Corine/CLC2018_WM/MapServer/0/query"
@@ -357,14 +357,16 @@ ACTIVATIONS.update({
 def _rapid_mapping_incident(key: str, cems_activation: str, aoi: str, name: str, province: str, region: str,
                             utm_zone: int, bounds: tuple[float, float, float, float], delivered_at_utc: str,
                             sha256_digest: str, burnt_area_ha: float, landcover_sha256: str,
-                            version: str = "v1") -> dict[str, Any]:
-    """Development incident from a Rapid Mapping DEL package, with CORINE 2018 fuel (D-75)."""
+                            version: str = "v1", product: str = "DEL", country: str = "Spain",
+                            default_split: str = "development") -> dict[str, Any]:
+    """Incident from a Rapid Mapping package, with CORINE 2018 fuel (D-75). ``product`` is DEL or GRA (grading)."""
     entry = _development_incident(key, cems_activation, aoi, name, province, region, utm_zone, bounds,
                                   delivered_at_utc, sha256_digest, burnt_area_ha)
+    entry.update(country=country, default_split=default_split)
     entry["source_page"] = f"https://rapidmapping.emergency.copernicus.eu/{cems_activation}/"
     entry["products"]["del"].update({
-        "vector_filename": f"{cems_activation}_{aoi}_DEL_PRODUCT_{version}.zip",
-        "download_url": RAPID_MAPPING_URL_TEMPLATE.format(activation=cems_activation, aoi=aoi, version=version),
+        "vector_filename": f"{cems_activation}_{aoi}_{product}_PRODUCT_{version}.zip",
+        "download_url": RAPID_MAPPING_URL_TEMPLATE.format(activation=cems_activation, aoi=aoi, version=version, product=product),
         "fuel_source": "clc2018",
         "landcover_sha256": landcover_sha256,
     })
@@ -497,11 +499,94 @@ ACTIVATIONS.update({
         landcover_sha256="7b1d75255208f7a834fe418077364b869fb2c1682325cf84cc418fd143cc1bf5"),
 })
 
-FIXED_SPLIT_INCIDENTS = {"validation": ("EMSR590",), "reserved": ("EMSR592", "EMSR600")}
+# New difficult fires (D-149 to D-152, docs/NEW_FIRES.md): ten areas for the final test and two for training.
+# GRA is a grading, used when there is no finished delineation. The CORINE extracts come from the local GeoPackage and
+# cover the tactical window, not the whole AOI: experiments/new-fires/inventory.py writes them, fetch-landcover does not.
+# Province and region are not recorded. Burnt area and delivery time as above.
+ACTIVATIONS.update({
+    "EMSR673_AOI01": _rapid_mapping_incident(
+        "EMSR673_AOI01", "EMSR673", "AOI01", "Panakto", "", "", 34,
+        (23.4, 38.0, 23.6, 38.3), "2023-07-20T01:01:00Z",
+        "d2609b8ada819affa986fc370eca87c83a55b35e35357525e49cea67d6bfdfb9", 9408.0,
+        landcover_sha256="1461b92ec50c55571bd51332ce2774799266d7afc9874c08dae7ae60903da435",
+        country="Greece", default_split="final_test"),
+    "EMSR678_AOI01": _rapid_mapping_incident(
+        "EMSR678_AOI01", "EMSR678", "AOI01", "Karistos", "", "", 35,
+        (24.4, 37.9, 24.7, 38.2), "2023-07-25T22:20:00Z",
+        "dcb438f1bcfc0ca0a25c6e0cb4374ad87d598abaa3ab52e7597240279a9011c7", 1704.1,
+        landcover_sha256="21fb83b2dae4f68706e160a2e96514ef567148984cfa73321caaa6b7b4016404",
+        country="Greece"),
+    "EMSR679_AOI01": _rapid_mapping_incident(
+        "EMSR679_AOI01", "EMSR679", "AOI01", "Agios Georgios Feron", "", "", 34,
+        (22.6, 39.2, 23.0, 39.5), "2023-07-28T18:27:00Z",
+        "0e8e7aabfdef72fb5681494307ebd5d7aa1a2e9f29406e380b1579fe1f67ae06", 8264.2,
+        landcover_sha256="71b2b8361e8fee8cade6a084e82b09ca5d0e39b422f2c1a70648088f33220b7a",
+        country="Greece", default_split="final_test"),
+    "EMSR688_AOI01": _rapid_mapping_incident(
+        "EMSR688_AOI01", "EMSR688", "AOI01", "Pissonas", "", "", 34,
+        (23.5, 38.4, 23.8, 38.6), "2023-08-24T15:40:00Z",
+        "1241b58b733986a4a6a0c9f180c29e79a1b44fe5e6a417bff8b7573784a52a42", 529.6,
+        landcover_sha256="3d129d58f024a823e7e94735d8b888c7c3fedfd22e5ada81a44b3746b5fd4751",
+        version="v2", country="Greece", default_split="final_test"),
+    "EMSR730_AOI01": _rapid_mapping_incident(
+        "EMSR730_AOI01", "EMSR730", "AOI01", "Latas", "", "", 34,
+        (21.4, 37.8, 21.8, 38.1), "2024-06-24T03:19:32Z",
+        "f67a127a1a9172180502ce15151301854e6c4050c115e682022241d9ca419dd6", 3866.3,
+        landcover_sha256="fbdac24ecfb34816369e3b7d561aa44b10ae430c768de6cf8c4c628d52bbfded",
+        product="GRA", country="Greece", default_split="final_test"),
+    "EMSR743_AOI01": _rapid_mapping_incident(
+        "EMSR743_AOI01", "EMSR743", "AOI01", "Petries", "", "", 35,
+        (24.0, 38.3, 24.3, 38.5), "2024-08-01T11:18:19Z",
+        "1bb2067ab5d7fb0bbf0d6080c8dd4d37c5155c1263e06a3f06af0decb2f9b566", 784.4,
+        landcover_sha256="50d1de30548dc67324348ec923bb51563dae6aa7e4b7551d13ed718d87c64dd7",
+        version="v2", product="GRA", country="Greece", default_split="final_test"),
+    "EMSR812_AOI01": _rapid_mapping_incident(
+        "EMSR812_AOI01", "EMSR812", "AOI01", "Pauls", "", "", 31,
+        (0.3, 40.8, 0.7, 41.0), "2025-07-13T19:08:52Z",
+        "59187c392f32f5f513e8e50a8aa8fba34eea680cb67119a2e98c6a0ba97b9a6e", 2033.9,
+        landcover_sha256="2a3dc157e0518c5fb469897e9a60840b18187a59d1c650e2f87710a29347ca8c",
+        product="GRA"),
+    "EMSR817_AOI01": _rapid_mapping_incident(
+        "EMSR817_AOI01", "EMSR817", "AOI01", "Navaluenga", "", "", 30,
+        (-4.8, 40.3, -4.6, 40.5), "2025-07-26T13:53:29Z",
+        "7fa000a5fab543d1e7edb51fdc61a9e739a4a1f9d3004096dd352cf234175911", 1351.0,
+        landcover_sha256="104c19f0a4b59c7f3e34f0bb88347851d519903e411bd657cc2afccf0c0570be",
+        version="v2", product="GRA", default_split="final_test"),
+    "EMSR823_AOI01": _rapid_mapping_incident(
+        "EMSR823_AOI01", "EMSR823", "AOI01", "Strati", "", "", 34,
+        (23.6, 35.2, 23.9, 35.4), "2025-07-28T16:03:43Z",
+        "5c29170284f1a769770e8cc4957905a79fa73c1d8372267db6c037f1d7826fd3", 707.8,
+        landcover_sha256="ccedc6d01624b5c5813f552b29dc2d60271059067ed5dbf6599a891397b2a9c4",
+        country="Greece", default_split="final_test"),
+    "EMSR832_AOI01": _rapid_mapping_incident(
+        "EMSR832_AOI01", "EMSR832", "AOI01", "Zakynthos Island", "", "", 34,
+        (20.6, 37.6, 20.9, 37.9), "2025-08-13T15:53:28Z",
+        "327892cfc3a8fbc2523486996435e3e7d2488f2a498b5b6ca8c8b82353003e5e", 2294.1,
+        landcover_sha256="6b6320598628224317debed60737d28c9ffc85d7efd7369f6beb8a5803ae581f",
+        country="Greece", default_split="final_test"),
+    "EMSR889_AOI01": _rapid_mapping_incident(
+        "EMSR889_AOI01", "EMSR889", "AOI01", "Trevillach", "", "", 31,
+        (2.4, 42.5, 2.8, 42.8), "2026-07-08T21:20:23Z",
+        "c2dfcf26ecacfbe0bf108fc6b9f764fb2dbbae58899b012c59904d45e16873a2", 3262.7,
+        landcover_sha256="6a352db0bc983e9870eb052bfded48b8a73677aaa330374fb186fc43593bf250",
+        product="GRA", country="France", default_split="final_test"),
+    "EMSR908_AOI01": _rapid_mapping_incident(
+        "EMSR908_AOI01", "EMSR908", "AOI01", "Fermoselle", "", "", 29,
+        (-6.5, 41.2, -6.1, 41.6), "2026-07-31T20:11:30Z",
+        "467976c418a02e0fd3d0163af73c7c3dae9f13335cdbe1778cd10481b53674db", 9578.6,
+        landcover_sha256="4a99cef116f03fad04e946beede2dfad0a5d97a25a812efb0fa558ddad9fbab0",
+        product="GRA", country="Spain and Portugal", default_split="final_test"),
+})
+
+FIXED_SPLIT_INCIDENTS = {
+    "validation": ("EMSR590",), "reserved": ("EMSR592", "EMSR600"),
+    # D-152. No loader accepts this split: nothing flies here until the recipe and the weights are fixed.
+    "final_test": tuple(key for key, info in ACTIVATIONS.items() if info["default_split"] == "final_test"),
+}
 
 
 def incidents_for_split(split: str) -> tuple[str, ...]:
-    """Registered incidents designated for a split; validation and reserved stay fixed."""
+    """Registered incidents designated for a split; only development grows."""
     if split in FIXED_SPLIT_INCIDENTS:
         return FIXED_SPLIT_INCIDENTS[split]
     if split != "development":
@@ -762,6 +847,13 @@ def _osm_source(name: str, easting_m: float, northing_m: float, area_ha: float, 
             "reference": f"osm {osm_id}, retrieved {OSM_RETRIEVED_UTC}"}
 
 
+def _sea_source(easting_m: float, northing_m: float, shore_clearance_m: float) -> dict[str, Any]:
+    """Closest point of open sea to the window, as ``nearest_sea_point`` gives it (D-151)."""
+    return {"name": "Sea", "utm_easting_m": easting_m, "utm_northing_m": northing_m, "area_ha": None, "extent_m": 1300.0,
+            "shore_clearance_m": shore_clearance_m, "source": "CORINE Land Cover 2018",
+            "reference": "class 523, closest point with 650 m of open water around"}
+
+
 SCOOPING_SOURCES: dict[str, list[dict[str, Any]]] = {
     "EMSR578": [
         _osm_source("Pantà de Camarasa", 322486.15, 4643939.15, 551.08, 14160.5, 285.8, "relation/5598197"),
@@ -814,6 +906,15 @@ SCOOPING_SOURCES: dict[str, list[dict[str, Any]]] = {
         _osm_source("Embalse del Val", 600420.21, 4636730.16, 97.39, 3151.2, 179.5, "way/243010131"),
         _osm_source("La Loteta", 638785.82, 4630443.69, 1051.66, 6664.8, 1206.0, "relation/20353654"),
     ],
+    # New difficult fires whose closest water is the sea (D-151).
+    "EMSR673_AOI01": [_sea_source(721372.68, 4212696.59, 687.5)],
+    "EMSR678_AOI01": [_sea_source(287320.4, 4209509.61, 674.2)],
+    "EMSR679_AOI01": [_sea_source(658768.09, 4349062.37, 650.6)],
+    "EMSR688_AOI01": [_sea_source(728136.91, 4268826.29, 677.8)],
+    "EMSR743_AOI01": [_sea_source(255173.24, 4253437.78, 708.8)],
+    "EMSR812_AOI01": [_sea_source(306682.98, 4519176.91, 683.2)],
+    "EMSR823_AOI01": [_sea_source(748639.1, 3902323.24, 692.9)],
+    "EMSR832_AOI01": [_sea_source(479040.96, 4171165.32, 696.5)],
 }
 
 
