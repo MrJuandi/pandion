@@ -68,22 +68,22 @@ fires or field performance.
 
 ## Results
 
-Flown on 2026-12-25 with 2,000 tries per case, on cases that grow over 10 ha without aircraft: the 85 of the selection fires and
+Flown on 2026-12-25 with 2,000 tries per case, on cases that grow over 10 ha without aircraft: about one of every six of the training fires (83), the 85 of the selection fires and
 one of every two of the unseen ones (66). Mean hectares; intervals resample mapped areas.
 
-| Two aircraft | Selection (85) | Unseen (66) |
-|---|---|---|
-| No aircraft | 144.3 | 106.2 |
-| Fair rule | 118.4 | 92.3 |
-| Direct attack | 109.9 | 85.1 |
-| Finishing rule | 106.3 | 86.1 |
-| Three D-107 networks (mean) | 105.3 | 85.0 |
-| Best plan found | 93.3 | 77.9 |
-| **Best plan − finishing rule** | **−13.1 [−18.3, −9.0]** | **−8.2 [−14.5, −2.6]** |
+| Two aircraft | Training (83) | Selection (85) | Unseen (66) |
+|---|---|---|---|
+| No aircraft | 113.0 | 144.3 | 106.2 |
+| Fair rule | 90.6 | 118.4 | 92.3 |
+| Direct attack | 86.1 | 109.9 | 85.1 |
+| Finishing rule | 82.5 | 106.3 | 86.1 |
+| Three D-107 networks (mean) | 82.2 | 105.3 | 85.0 |
+| Best plan found | 71.9 | 93.3 | 77.9 |
+| **Best plan − finishing rule** | **−10.7 [−13.9, −7.7]** | **−13.1 [−18.3, −9.0]** | **−8.2 [−14.5, −2.6]** |
 
 - **All the good controllers are close together and far from the best plans.** The networks and the two strong rules differ by a few
-  hectares at most. With the same aircraft and the same water, the best plans burn 10 to 12 % less.
-- **The search has not converged.** With 400 tries it had reached 96.9 and 79.7 ha, and the last 500 still lowered the mean by 0.4. In 4 of the 85 selection cases
+  hectares at most, on the fires that trained the networks too. With the same aircraft and the same water, the best plans burn 10 to 13 % less.
+- **The search has not converged.** With 400 tries it had reached 75.1, 96.9 and 79.7 ha, and the last 500 still lowered the mean by 0.4. In 3 of the 83 training cases, 4 of the 85 selection ones
   and 1 of the 66 unseen ones, one of the networks burned less than the best plan.
 - **Better orders are worth about two aircraft.** On 29 of the selection cases, flown with one to four aircraft:
 
@@ -94,26 +94,40 @@ one of every two of the unseen ones (66). Mean hectares; intervals resample mapp
 | 3 | 102.9 | 92.5 |
 | 4 | 98.7 | 87.5 |
 
+### In which fires is there room?
+
+In the easy ones, none: the rule already stops them where they start. Exploratory, the three sets together, with the groups of [FIRE_TYPES](../../docs/FIRE_TYPES.md):
+
+| Difficulty | Cases | Finishing rule | Best plan − rule | In % | Three networks − rule |
+|---|---|---|---|---|---|
+| Easy | 31 | 2.7 | 0.0 | 0 % | +0.2 [0.0, +0.4] |
+| Medium | 68 | 39.9 | −7.2 [−10.4, −3.9] | −18 % | −0.2 [−1.1, +0.6] |
+| Difficult | 135 | 139.1 | −15.2 [−18.8, −11.9] | −11 % | −1.3 [−3.0, +0.4] |
+
+By kind of fire the plans gain 14 to 27 % in every group that grows, except in extreme dry shrub (C5e), where they gain 7 % but that is 23 ha.
+So a test with easy fires cannot separate two controllers, whatever they are: the reserved test was of that kind.
+
 ### Is it luck with the exact future?
 
 Partly. The criterion was written before these flights: the main measure is the share of the gain that the plans of the training fires keep in the changed hours; the selection and unseen fires come second. The plans keep part of their gain when the hour is a little different from the one they were searched in, and nothing in them is adjusted:
 
-| Hectares gained over the finishing rule | Selection (71 plans) | Unseen (44 plans) |
-|---|---|---|
-| In the hour of the search | 15.6 | 12.3 |
-| Wind 10 % weaker | 9.5 | 4.6 |
-| Wind 10 % stronger | 9.0 | 3.7 |
-| Wind turned 10° to the left | 5.3 | 7.3 |
-| Wind turned 10° to the right | 4.2 | 3.9 |
-| Dead fuel 10 % drier | 8.0 | 5.0 |
-| Dead fuel 10 % moister | 10.4 | 6.2 |
-| **Share kept (mean of the six)** | **49 % [42, 61]** | **41 % [36, 52]** |
+| Hectares gained over the finishing rule | Training (61 plans) | Selection (71 plans) | Unseen (44 plans) |
+|---|---|---|---|
+| In the hour of the search | 14.5 | 15.6 | 12.3 |
+| Wind 10 % weaker | 8.9 | 9.5 | 4.6 |
+| Wind 10 % stronger | 7.1 | 9.0 | 3.7 |
+| Wind turned 10° to the left | 6.1 | 5.3 | 7.3 |
+| Wind turned 10° to the right | 6.0 | 4.2 | 3.9 |
+| Dead fuel 10 % drier | 8.4 | 8.0 | 5.0 |
+| Dead fuel 10 % moister | 9.3 | 10.4 | 6.2 |
+| **Share kept (mean of the six)** | **52 % [44, 61]** | **49 % [42, 61]** | **41 % [36, 52]** |
+
+The training fires are the main set. The criterion called the gain mostly independent of the exact future if the lower limit was over 50 %, and mostly fitted to it if the upper one was under 25 %.
+It is neither: about half.
 
 Only plans that beat the rule are counted, so the means are larger than in the first table. A fixed plan cannot look at the fire and correct, and it still burns 5 to 8 ha less than a rule that
 can. So there are better orders than those of the rule that do not depend on knowing the exact future. This does not show that they can be
 recognised from what the aircraft sees; that is a separate question.
-
-Being measured: the training fires, which are the main set of the criterion.
 
 ### Can fixed orders gain without the exact weather?
 

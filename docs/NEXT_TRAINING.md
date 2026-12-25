@@ -7,8 +7,8 @@
 
 - **The networks are not shown to beat a two-line rule.** Mean of the three D-107 networks minus `finish_urgent_heuristic`: −0.29 ha [−0.77, +0.06] on the
   unseen fires, −0.64 [−1.48, +0.20] on the selection ones and −0.19 [−0.58, +0.20] on their own training ones ([EVALUATION](EVALUATION.md#the-networks-against-the-best-written-rule-d-131-2026-12-25)).
-- **There is room.** With the same aircraft and water, the best plans found burn 13.1 ha less than that rule on the selection fires that grow and 8.2 less on the unseen ones.
-  Almost half of that remains when the wind and the moisture are a little different from those of the search ([experiments/ceiling](../experiments/ceiling/README.md)).
+- **There is room.** With the same aircraft and water, the best plans found burn 10.7 ha less than that rule on the training fires that grow, 13.1 on the selection ones and 8.2 on the unseen ones.
+  About half of that remains when the wind and the moisture are a little different from those of the search ([experiments/ceiling](../experiments/ceiling/README.md)).
 - **Part of that room does not need the exact weather.** Orders fixed in advance for several possible hours burn 4.2 ha less than the rule [2.6, 6.2] in hours that were not used to find them, on 40 training cases
   ([result](../experiments/ceiling/README.md#can-fixed-orders-gain-without-the-exact-weather)). A network that looks at the fire could aim for that; whether it can learn it is not known.
 - **The training may have stopped too soon,** although the last network finished says otherwise ([below](#had-the-training-finished)).

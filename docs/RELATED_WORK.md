@@ -261,8 +261,8 @@ what it observes.
 ### What this means for Pandion
 
 - The structure is the same: in our simulator the only thing outside the control of the aircraft is the weather, and a training hour can be solved again.
-- The bias can be measured before training anything. Flown in hours with another wind or moisture, our plans keep 40 to 50 % of their gain
-  ([results](../experiments/ceiling/README.md#is-it-luck-with-the-exact-future)). So half or more of it is hindsight. Plans
+- The bias can be measured before training anything. Flown in hours with another wind or moisture, our plans keep 41 to 52 % of their gain
+  ([results](../experiments/ceiling/README.md#is-it-luck-with-the-exact-future)). So about half of it is hindsight. Plans
   searched over five possible hours at once still burn 4.2 ha less than the rule [2.6, 6.2] in hours that the search did not see
   ([results](../experiments/ceiling/README.md#can-fixed-orders-gain-without-the-exact-weather)); those would be the examples to use.
 - It would be a change of rules for this project. D-139 keeps the plans as a measurement, and the owner does not want a policy that starts from a written rule,

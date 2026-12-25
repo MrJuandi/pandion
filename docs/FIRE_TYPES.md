@@ -90,6 +90,8 @@ Negative numbers mean that the networks burn less.
 - **Only the intensity tells something beforehand:** the more intense the fire, the more the networks gain. It is the only characteristic with the
   same sign and at least 0.25 of rank correlation in the three sets (−0.25 to −0.33).
 
+How much better the best orders found are in each kind of fire is in [experiments/ceiling](../experiments/ceiling/README.md#in-which-fires-is-there-room): nothing in the easy ones, 18 % in the medium ones and 11 % in the difficult ones.
+
 ## Networks against the finishing rule
 
 Against the better rule there is no established difference, and its sign depends on how "difficult" is defined. The same number of cases, the
