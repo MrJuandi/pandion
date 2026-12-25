@@ -128,7 +128,8 @@ def _evaluate_row(item: tuple) -> dict:
                 scenario, action_mode=config["action_mode"], recurrent=config["recurrent"],
                 slot_features=bool(config["slot_features"]), drop_distances=tuple(config["drop_distances"]),
                 action_features=bool(config.get("action_features", False)),
-                action_skip=bool(config.get("action_skip", False)), **shared,
+                action_skip=bool(config.get("action_skip", False)),
+                **{key: config[key] for key in ("team", "blind_team") if key in config}, **shared,
             )
             model.load_state_dict(torch.load(path, weights_only=True, map_location="cpu"))
             _MODELS[path] = model.eval()

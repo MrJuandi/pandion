@@ -30,6 +30,7 @@ from .geographic_family import canonical_hash
 from .cems_catalog import ACTIVATIONS, incidents_for_split
 from .geographic_training_env import REWARD_REFERENCES, GeographicTrainingEnv
 from .parametric_actions import MAX_BURNING_FRONTIER
+from .team_model import TEAMS, TeamActorCritic, check_team, networks_of, team_env
 from .vine import allocate_vine_states, choose_vine_decisions, remaining_time_weights, vine_episode
 from .model import (
     HAS_TORCH,
@@ -69,11 +70,14 @@ def make_input_tensorizer(
     action_features: bool = False,
     drop_distances: Any = (0,),
     frontier: bool = False,
+    blind_team: bool = False,
+    aircraft_number: bool = False,
 ) -> Any:
     """Tensorizer for a scenario: legacy rasters, D-49 image inputs, or the no-image
     ablation ``cells`` (same per-cell/vector inputs, fire state as explicit channels).
     Fleet features are added when the scenario has more than one aircraft.
-    ``action_features`` (D-82) and ``drop_distances`` apply to image and cells inputs only."""
+    ``action_features`` (D-82) and ``drop_distances`` apply to image and cells inputs only,
+    and so do ``blind_team`` and ``aircraft_number`` (``pandion.team_model``)."""
     fleet_features = int(scenario.get("aircraft", {}).get("fleet_size", 1)) > 1
     if input_mode == "legacy":
         return GeographicTrainingEnv(scenario).observation_tensorizer()
@@ -83,7 +87,7 @@ def make_input_tensorizer(
                                          focus_slots=focus_slots, fleet_features=fleet_features,
                                          action_features=action_features, drop_distances=tuple(drop_distances),
                                          measured_intensity=measured_intensity, learned_speed=learned_speed, learned_hold=learned_hold, learned_burn=learned_burn,
-                                         frontier=frontier)
+                                         frontier=frontier, blind_team=blind_team, aircraft_number=aircraft_number)
     if input_mode != "image":
         raise ValueError(f"Unknown input_mode: {input_mode}")
     if imagery_dir is None:
@@ -104,7 +108,7 @@ def make_input_tensorizer(
                                      fleet_features=fleet_features, action_features=action_features,
                                      drop_distances=tuple(drop_distances),
                                      measured_intensity=measured_intensity, learned_speed=learned_speed, learned_hold=learned_hold, learned_burn=learned_burn,
-                                     frontier=frontier)
+                                     frontier=frontier, blind_team=blind_team, aircraft_number=aircraft_number)
 
 
 def build_policy_model(
@@ -124,9 +128,16 @@ def build_policy_model(
     drop_distances: Any = (0,),
     action_features: bool = False,
     action_skip: bool = False,
+    team: str = "one",
+    blind_team: bool = False,
 ) -> Any:
-    """Construct the actor-critic matching an input/action configuration."""
+    """Construct the actor-critic matching an input/action configuration.
+
+    ``team="separate"`` builds one network per aircraft, one after the other from the same random stream.
+    The model remembers in ``team_inputs`` which inputs it needs, so whoever flies it need not say so."""
     _require_torch()
+    fleet_size = int(scenario.get("aircraft", {}).get("fleet_size", 1))
+    check_team(team, blind_team, fleet_size=fleet_size, input_mode=input_mode, action_mode=action_mode, recurrent=recurrent)
     grid = scenario["grid"]
     rows, cols = int(grid["rows"]), int(grid["cols"])
     if input_mode == "legacy":
@@ -142,16 +153,23 @@ def build_policy_model(
                                        focus_slots=action_mode in TARGET_MODES, frontier=action_mode == "frontier",
                                        action_features=action_features and action_mode in TARGET_MODES,
                                        drop_distances=drop_distances)
-    return ImageActorCritic(cell_channels=tensorizer.num_cell_channels,
-                            vector_dim=tensorizer.num_vector_features,
-                            px_per_cell=max(tensorizer.px_per_cell, 1), grid_rows=rows, grid_cols=cols,
-                            action_mode=action_mode, recurrent=recurrent,
-                            use_image=input_mode == "image",
-                            image_channels=getattr(tensorizer, "image_channels", 3),
-                            slot_raw_features=slot_features and action_mode == "parametric",
-                            drop_distances=tuple(drop_distances) if action_mode in TARGET_MODES else (0,),
-                            action_feature_dim=tensorizer.num_action_features, action_skip=action_skip,
-                            frontier_ceiling=tensorizer.frontier_ceiling)
+    networks = [ImageActorCritic(cell_channels=tensorizer.num_cell_channels,
+                                 vector_dim=tensorizer.num_vector_features,
+                                 px_per_cell=max(tensorizer.px_per_cell, 1), grid_rows=rows, grid_cols=cols,
+                                 action_mode=action_mode, recurrent=recurrent,
+                                 use_image=input_mode == "image",
+                                 image_channels=getattr(tensorizer, "image_channels", 3),
+                                 slot_raw_features=slot_features and action_mode == "parametric",
+                                 drop_distances=tuple(drop_distances) if action_mode in TARGET_MODES else (0,),
+                                 action_feature_dim=tensorizer.num_action_features, action_skip=action_skip,
+                                 frontier_ceiling=tensorizer.frontier_ceiling)
+                for _ in range(fleet_size if team == "separate" else 1)]
+    model = TeamActorCritic(networks) if team == "separate" else networks[0]
+    model.team_inputs = {**({"blind_team": True} if blind_team else {}), **({"aircraft_number": True} if team == "separate" else {})}
+    if blind_team:
+        # The shapes do not tell a blind network from one that sees: a loader that forgets the option must fail.
+        model.register_buffer("blind_team", torch.tensor(True))
+    return model
 
 
 def save_checkpoint(state: dict, path: Path | str) -> None:
@@ -466,10 +484,11 @@ def rollout_geographic(
     water_model = getattr(model, "_pandion_inference", {}).get("water_model")
     if water_model and scenario.get("provenance", {}).get("water_model_override", {}).get("water_model") != water_model:
         scenario = with_water_model([scenario], water_model)[0]
-    env = GeographicTrainingEnv(scenario, drop_bonus_per_cell=drop_bonus_per_cell, action_mode=action_mode,
-                                drop_distances=getattr(model, "drop_distances", (0,)),
-                                reward_reference=reward_reference,
-                                record_observations=replay_out is not None)
+    team_inputs = getattr(model, "team_inputs", {})
+    env = team_env(team_inputs.get("blind_team", False))(
+        scenario, drop_bonus_per_cell=drop_bonus_per_cell, action_mode=action_mode,
+        drop_distances=getattr(model, "drop_distances", (0,)), reward_reference=reward_reference,
+        record_observations=replay_out is not None)
     observation = env.reset(seed=scenario.get("seed"))
     mapper = env.action_mapper()
     tensorizer = make_input_tensorizer(scenario, input_mode=input_mode, imagery_dir=imagery_dir,
@@ -477,7 +496,7 @@ def rollout_geographic(
                                        measured_intensity=measured_intensity, learned_speed=learned_speed, learned_hold=learned_hold, learned_burn=learned_burn,
                                        focus_slots=action_mode in TARGET_MODES, frontier=action_mode == "frontier",
                                        action_features=getattr(model, "action_feature_dim", 0) > 0,
-                                       drop_distances=getattr(model, "drop_distances", (0,)))
+                                       drop_distances=getattr(model, "drop_distances", (0,)), **team_inputs)
 
     records: list[dict] = []
     rewards: list[float] = []
@@ -610,6 +629,7 @@ def ppo_update_geographic(
     samples of an epoch exceeds 1.5 × target. ``diagnostics`` receives the last
     epoch's KL and sample count, epochs run, and whether training stopped early.
     The defaults (1 epoch, 1 minibatch) are the original single-step update.
+    Gradients are clipped to norm 0.5, for each network of a team on its own.
     Returns the mean loss over optimizer steps.
 
     Branched mode (D-85): when any record carries ``"vine"`` (sampled actions, their
@@ -685,7 +705,8 @@ def ppo_update_geographic(
                         raise FloatingPointError(f"Non-finite PPO KL divergence: {sample_kl}")
                     kl_sum += sample_kl * samples
                     kl_samples += samples
-            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=0.5, error_if_nonfinite=validate_finite)
+            for network in networks_of(model):
+                torch.nn.utils.clip_grad_norm_(network.parameters(), max_norm=0.5, error_if_nonfinite=validate_finite)
             optimizer.step()
             losses.append(group_loss)
         approx_kl = kl_sum / kl_samples if kl_samples else None
@@ -852,6 +873,8 @@ def train_geographic_ppo(
     reward_reference: str | None = None,
     action_features: bool = False,
     action_skip: bool = False,
+    team: str = "one",
+    blind_team: bool = False,
     vine_states: int = 0,
     vine_actions: int = 4,
     vine_allocation: str = "uniform",
@@ -891,6 +914,7 @@ def train_geographic_ppo(
     fire grew (final minus initial burned area), so branching goes to fires a decision can change.
     ``vine_weighting="remaining"`` (D-88) draws the branched decisions of an episode with
     probability proportional to the simulated time left instead of uniformly.
+    ``team`` and ``blind_team`` (``pandion.team_model``) give each aircraft its own network and hide the other aircraft.
     """
     _require_torch()
     if rollout_envs < 1 or rollout_workers < 0:
@@ -918,14 +942,16 @@ def train_geographic_ppo(
                      "learned_speed": learned_speed, "learned_hold": learned_hold, "learned_burn": learned_burn}
     build_kwargs = {"action_mode": action_mode, "recurrent": recurrent, "slot_features": slot_features,
                     "drop_distances": tuple(drop_distances), "action_features": action_features,
-                    **({"action_skip": True} if action_skip else {}), **input_options}
+                    **({"action_skip": True} if action_skip else {}), **({"team": team} if team != "one" else {}),
+                    **({"blind_team": True} if blind_team else {}), **input_options}
     augmented: dict[tuple[str, int], dict[str, Any]] = {}
     model = build_policy_model(dev_scenarios[0], **build_kwargs).to(device)
     burning_frontier = action_mode == "frontier" and dev_scenarios[0].get("water_model", {}).get("burning_cells")
     if burning_frontier:
         model.training_frontier_truncated_decisions = 0
-    if hasattr(model, "IMAGE_CHUNK"):
-        model.IMAGE_CHUNK = image_checkpoint_chunk
+    for network in networks_of(model):
+        if hasattr(network, "IMAGE_CHUNK"):
+            network.IMAGE_CHUNK = image_checkpoint_chunk
     pool = None
 
     if resume_checkpoint is not None and (training_state is None or training_state.active is None):
@@ -1031,7 +1057,7 @@ def train_geographic_ppo(
         backend = None
         if start_update < updates and rollout_envs > 1:
             backend = resources.enter_context(RolloutBackend(
-                action_mode=action_mode, input_options=input_options,
+                action_mode=action_mode, input_options={**input_options, **getattr(model, "team_inputs", {})},
                 workers=min(rollout_workers, rollout_envs, episodes_per_update),
                 skip_forced=skip_forced, drop_bonus_per_cell=drop_bonus_per_cell,
                 drop_distances=tuple(drop_distances),
@@ -1208,6 +1234,12 @@ def main() -> None:
     parser.add_argument("--resume", type=Path, help="Path to checkpoint to resume weights from")
     parser.add_argument("--fleet-size", type=int, default=1,
                         help="number of identical aircraft (D-62); extra aircraft start at the water source")
+    parser.add_argument("--team", choices=TEAMS, default="one",
+                        help="one network flies every aircraft, or each aircraft has a network of its own; "
+                             "separate needs --fleet-size of two or more")
+    parser.add_argument("--blind-team", action="store_true",
+                        help="the inputs do not show the other aircraft; the simulator still refuses a drop that overlaps "
+                             "the one another aircraft is flying to; with --team one it also needs --feedforward")
     parser.add_argument("--water-on-burning", action="store_true", help="enable direct drops on burning cells")
     parser.add_argument("--drop-cap", type=parse_drop_cap, default=argparse.SUPPRESS, metavar="N|none",
                         help="override stacked drops per cell; none allows unlimited drops")
@@ -1277,6 +1309,11 @@ def main() -> None:
     args = parser.parse_args()
     if args.rollout_envs < 1 or args.rollout_workers < 0:
         parser.error("--rollout-envs must be positive and --rollout-workers nonnegative")
+    try:
+        check_team(args.team, args.blind_team, fleet_size=args.fleet_size, input_mode=args.input_mode,
+                   action_mode=args.action_mode, recurrent=not args.feedforward)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.state is None and (args.continue_state or args.state_every is not None):
         parser.error("--continue-state and --state-every require --state")
     if args.state_every is not None and args.state_every < 1:
@@ -1315,9 +1352,10 @@ def main() -> None:
     input_options = {"input_mode": args.input_mode, "imagery_dir": args.imagery_dir, "include_ros": args.ros,
                      "include_thermal": args.thermal, "measured_intensity": args.measured_intensity,
                      "learned_speed": args.learned_speed, "learned_hold": args.learned_hold, "learned_burn": args.learned_burn}
+    team_options = {**({"team": args.team} if args.team != "one" else {}), **({"blind_team": True} if args.blind_team else {})}
     model_options = {"action_mode": args.action_mode, "slot_features": args.slot_features,
                      "drop_distances": tuple(args.drop_distances), "action_features": args.action_features,
-                     **({"action_skip": True} if args.action_skip else {}), **input_options}
+                     **({"action_skip": True} if args.action_skip else {}), **team_options, **input_options}
     holdout_scenarios = []
     if args.holdout_activation:
         dev_scenarios, holdout_scenarios = partition_holdout(dev_scenarios, args.holdout_activation)
@@ -1353,7 +1391,7 @@ def main() -> None:
                              "vine_allocation": args.vine_allocation, "vine_weighting": args.vine_weighting,
                              "scenario_weights": str(args.scenario_weights) if args.scenario_weights else None}, "input_mode": args.input_mode, "action_mode": args.action_mode, "include_ros": args.ros, "include_thermal": args.thermal, "measured_intensity": args.measured_intensity, "learned_speed": str(args.learned_speed) if args.learned_speed else None, "learned_hold": str(args.learned_hold) if args.learned_hold else None, "learned_burn": str(args.learned_burn) if args.learned_burn else None, "fleet_size": args.fleet_size, "holdout_activation": args.holdout_activation,
                      "drop_distances": list(args.drop_distances), "action_features": args.action_features, "action_skip": args.action_skip,
-                     "selection_activations": args.selection_activations,
+                     "selection_activations": args.selection_activations, **team_options,
                      **({"excluded_activations": args.exclude_activations} if args.exclude_activations else {}),
                      "imagery_dir": str(args.imagery_dir) if args.imagery_dir else None,
                      "collection": {"rollout_envs": args.rollout_envs, "rollout_workers": args.rollout_workers},
@@ -1643,11 +1681,11 @@ def main() -> None:
             "drop_distances": list(getattr(model, "drop_distances", (0,))),
             "slot_features": getattr(model, "slot_raw_features", False),
             "action_features": getattr(model, "action_feature_dim", 0) > 0,
-            "action_skip": hasattr(model, "target_skip"),
+            "action_skip": hasattr(networks_of(model)[0], "target_skip"),
         }
         if artifact_info is not None:
             evaluation_config["training_artifact"] = artifact_info
-        for key in ("water_model", "frontier_ceiling"):
+        for key in ("water_model", "frontier_ceiling", "team", "blind_team"):
             if config.get(key):
                 evaluation_config[key] = config[key]
 

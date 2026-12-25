@@ -34,15 +34,14 @@ def rollout_metrics(scenario: dict, replay: dict, rewards: list[float]) -> dict:
 class _Episode:
     def __init__(self, scenario: dict, options: dict):
         from .geographic_ppo import make_input_tensorizer
-        from .geographic_training_env import GeographicTrainingEnv
+        from .team_model import team_env
 
         self.options = options
         self.scenario = scenario
         drop_distances = options.get("drop_distances", (0,))
-        self.env = GeographicTrainingEnv(scenario, action_mode=options["action_mode"],
-                                         drop_bonus_per_cell=options["drop_bonus_per_cell"],
-                                         drop_distances=drop_distances,
-                                         reward_reference=options.get("reward_reference"))
+        self.env = team_env(options["inputs"].get("blind_team", False))(
+            scenario, action_mode=options["action_mode"], drop_bonus_per_cell=options["drop_bonus_per_cell"],
+            drop_distances=drop_distances, reward_reference=options.get("reward_reference"))
         self.mapper = self.env.action_mapper()
         self.tensorizer = make_input_tensorizer(
             scenario, **options["inputs"], focus_slots=options["action_mode"] in ("parametric", "frontier"),
@@ -246,7 +245,8 @@ def rollout_geographic_batch(
         return [], []
     options = {"input_mode": input_mode, "imagery_dir": imagery_dir,
                "include_ros": include_ros, "include_thermal": include_thermal,
-               "measured_intensity": measured_intensity, "learned_speed": learned_speed, "learned_hold": learned_hold, "learned_burn": learned_burn}
+               "measured_intensity": measured_intensity, "learned_speed": learned_speed, "learned_hold": learned_hold, "learned_burn": learned_burn,
+               **getattr(model, "team_inputs", {})}
     context = (nullcontext(backend) if backend is not None else RolloutBackend(
         action_mode=getattr(model, "action_mode", "tactical"), input_options=options,
         workers=min(rollout_workers, rollout_envs, len(scenarios)),
