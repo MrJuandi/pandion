@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from .environment import DEFAULT_MOISTURE, DEFAULT_WIND_TO_M_S
 from .geographic_family import canonical_hash
 
 _FAILURES = {"drops_fail_10": 0.1, "drops_fail_20": 0.2, "drops_fail_30": 0.3}
@@ -33,8 +34,15 @@ def with_stress(scenarios: list[dict], name: str) -> list[dict]:
         if name in _FAILURES:
             copy.setdefault("water_model", {})["drop_failure"] = {"rate": _FAILURES[name], "seed": 0}
         else:
-            _scale(copy["fire"], "wind_to_m_s", wind, dead)
-            for interval in copy.get("environment", {}).get("forcing") or []:
+            fire = copy.get("fire", copy)
+            forcing = (copy.get("environment") or {}).get("forcing") or []
+            if not forcing:
+                if wind != 1.0:
+                    fire.setdefault("wind_to_m_s", DEFAULT_WIND_TO_M_S)
+                if dead != 1.0:
+                    fire.setdefault("moisture", DEFAULT_MOISTURE)
+            _scale(fire, "wind_to_m_s", wind if "wind_to_m_s" in fire else 1.0, dead if "moisture" in fire else 1.0)
+            for interval in forcing:
                 _scale(interval, "midflame_wind_to_m_s", wind, dead)
         copy.setdefault("provenance", {})["stress_variant"] = {"name": name, "original_scenario_hash": scenario.get("scenario_hash")}
         copy.pop("scenario_hash", None)

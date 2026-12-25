@@ -51,7 +51,11 @@ def with_variant(scenarios: list[dict], name: str) -> list[dict]:
             extra_starts = aircraft.get("fleet_initial_positions_utm") or []
             aircraft["fleet_initial_positions_utm"] = [_base_utm(copy, aircraft), *extra_starts[1:]]
         elif name == "both_from_water":
-            aircraft["initial_position_utm"] = _water_utm(copy, aircraft)
+            water = _water_utm(copy, aircraft)
+            aircraft["initial_position_utm"] = water
+            extra_starts = aircraft.get("fleet_initial_positions_utm") or []
+            if extra_starts and extra_starts[0] != water:
+                aircraft["fleet_initial_positions_utm"] = [list(water), *extra_starts[1:]]
         elif name in _LOSS_TIMES:
             loss = _LOSS_TIMES[name]
             horizon = float(copy.get("fire", copy).get("horizon_s", copy.get("horizon_s", 3600.0)))

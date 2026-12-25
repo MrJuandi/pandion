@@ -12,6 +12,8 @@ from typing import Callable
 
 SCHEMA_VERSION = 'nightjar-environment-0.1'
 MOISTURE_KEYS = ('dead_1h', 'dead_10h', 'dead_100h', 'dead_herbaceous', 'live_herbaceous', 'live_woody')
+DEFAULT_WIND_TO_M_S = (1.5, 1.5)
+DEFAULT_MOISTURE = dict(zip(MOISTURE_KEYS, (0.04, 0.05, 0.07, 0.04, 0.30, 0.60), strict=True))
 VARIABLES = {
     'air_temperature': ('air_temperature_c', '°C', -80, 70),
     'relative_humidity': ('relative_humidity_pct', '%', 0, 100),

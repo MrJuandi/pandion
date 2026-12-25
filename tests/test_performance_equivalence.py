@@ -6,6 +6,7 @@ from pathlib import Path
 import pickle
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -55,6 +56,19 @@ def random_burn_net(path):
 
 
 class EnvironmentShortcuts(unittest.TestCase):
+    def test_valid_orders_are_computed_once_per_observation(self):
+        env = GeographicTrainingEnv(flight_scenario(), action_mode="frontier")
+        with patch.object(env, "_mask", wraps=env._mask) as compute:
+            observation = env.reset()
+            orders = env.action_mask
+            self.assertEqual(env.action_mask, orders)
+            drop = next(i for i, ok in enumerate(env.action_mapper().compute_mask(observation)) if i >= 2 and ok)
+            _, _, done, info = env.step_discrete(drop)
+            self.assertFalse(done)
+            self.assertEqual(env.action_mask, info["action_mask"])
+            self.assertEqual(compute.call_count, 2)
+            self.assertIsNot(compute.call_args_list[0].args[0], compute.call_args_list[1].args[0])
+
     def test_the_observation_copy_is_equal_and_independent(self):
         for env, observation in flight(flight_scenario()):
             private = env._observation
