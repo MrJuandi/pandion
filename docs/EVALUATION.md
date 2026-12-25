@@ -237,6 +237,22 @@ The networks and the finishing rule burn the same on average, which leaves open 
 - **They agree less as the fire grows:** with 2 to 4 burning cells two networks choose the same one 71 % of the times, and with more than 15, 35 %. The areas are almost the same, so many of those choices are worth the same.
 - **Two of the three often wait** with water on board and a burning cell to attack, which the rule never does: 2,951 and 1,909 times in the 219 scenarios, against 73 for the third. The next section measures what it costs.
 
+### Do the networks lose area by waiting? (2026-12-25)
+
+A network can wait with water on board while cells burn. In one unseen scenario v1 waits the whole hour and 18 ha burn, against 3 with the other two. One cause is the way of choosing: waiting is one action and dropping is split among many cells, so the most likely single action can be waiting although dropping, all cells together, is more likely. Two other ways of choosing were flown with the same weights and a criterion written before (`runs/waits-20261225`; `python -m experiments.what-networks-do.waits`).
+
+| Mean of the three networks, ha | Training, design (160) | Unseen (312) | Selection (128) |
+|---|---|---|---|
+| As published: the most likely action | 78.40 | 35.02 | 70.90 |
+| Wait only if waiting is more likely than everything else together | 78.32 | 34.96 | 70.82 |
+| Never wait with a burning cell to attack | 78.57 | not flown | not flown |
+| **Second row minus the first** | −0.08 [−0.17, +0.01] | **−0.06 [−0.13, +0.004]** | −0.08 [−0.16, −0.01] |
+
+- **Not confirmed.** The criterion asked for an upper limit below zero on the unseen fires, and it is just above. If there is a gain, it is under 0.15 ha, so the published way of choosing stays.
+- **Waiting is mostly harmless.** The second way takes away half of the waits of v1 and four fifths of those of v2, and their means move by about 0.1 ha. Forbidding them makes v2 1.0 ha worse on the training fires [+0.3, +1.7]: some waits are good. The rare bad ones cost a lot (15 and 19 ha in one unseen scenario each).
+- **It does not explain the tie with the finishing rule:** −0.36 [−0.88, +0.02] on the unseen fires, instead of −0.30 as published with the same code.
+- **For a next network:** decide first whether to drop and then where, so that the number of cells does not count against dropping.
+
 ### Displaced elevations (D-113, 2026-12-22)
 
 The heights of the 43 areas with IGN terrain do not belong to the centres of their cells. Compared with the same IGN model on its native 25 m grid:

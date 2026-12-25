@@ -116,6 +116,29 @@ class Crews(unittest.TestCase):
         self.assertTrue(any(x[1][0, fleet].any() for x in seen[False]))
         self.assertFalse(any(x[1][0, fleet].any() for x in seen[True]))
 
+    def test_a_network_waits_only_when_waiting_beats_everything_else_together(self):
+        import torch
+        waits = import_module("experiments.what-networks-do.waits")
+        mask, split = torch.tensor([True, False, True, True, True]), torch.tensor([0.4, 0.9, 0.1, 0.3, 0.2]).log()
+        self.assertEqual([waits.choose(split, mask, way, True) for way in waits.WAYS], [0, 3, 3])
+        self.assertEqual([waits.choose(split, mask, way, False) for way in waits.WAYS], [0, 3, 0])
+        sure = torch.tensor([0.7, 0.9, 0.05, 0.15, 0.1]).log()
+        self.assertEqual([waits.choose(sure, mask, way, True) for way in waits.WAYS], [0, 0, 3])
+        only = torch.tensor([True, False, False, False, False])
+        self.assertEqual([waits.choose(sure, only, way, True) for way in waits.WAYS], [0, 0, 0])
+
+    def test_the_way_of_choosing_changes_the_flight_only_where_it_should(self):
+        import torch
+        waits = import_module("experiments.what-networks-do.waits")
+        idle = self.build(5, wait=1e3)
+        with patch.dict(waits._MODELS, {"v1": self.models["v1"], "v2": idle}), torch.no_grad():
+            flown = {(name, way): waits.fly(self.scenario, name, way, self.shared) for name in ("v1", "v2") for way in waits.WAYS}
+        self.assertEqual(flown["v1", "published"]["ha"], self.fly(("v1", "v1"))["ha"])
+        self.assertEqual([flown["v2", way]["drops"] for way in ("published", "majority")], [0, 0])
+        self.assertGreater(flown["v2", "published"]["waits"], 0)
+        self.assertGreater(flown["v2", "never"]["drops"], 0)
+        self.assertEqual(flown["v2", "never"]["waits"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

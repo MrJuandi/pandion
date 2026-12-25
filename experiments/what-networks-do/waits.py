@@ -23,12 +23,13 @@ WAIT = 0  # first action of the frontier mapper
 
 def choose(logits: torch.Tensor, mask: torch.Tensor, way: str, can_attack: bool) -> int:
     """Index of the action flown. ``logits`` and ``mask`` are one-dimensional."""
-    odds = torch.where(mask, logits, torch.tensor(-torch.inf)).softmax(0)
-    best = int(odds.argmax())
-    if best != WAIT or int(mask.sum()) == 1 or way == "published" or (way == "majority" and odds[WAIT] > 0.5) or (way == "never" and not can_attack):
+    valid = torch.where(mask, logits, torch.tensor(-torch.inf))
+    best = int(valid.argmax())
+    if best != WAIT or int(mask.sum()) == 1 or way == "published" or (way == "majority" and valid.softmax(0)[WAIT] > 0.5) \
+            or (way == "never" and not can_attack):
         return best
-    others = odds.clone()
-    others[WAIT] = -1.0
+    others = valid.clone()  # not the probabilities, which can all round to zero
+    others[WAIT] = -torch.inf
     return int(others.argmax())
 
 
