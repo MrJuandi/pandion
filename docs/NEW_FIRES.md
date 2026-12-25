@@ -38,6 +38,23 @@ Of the 83, 43 are in Greece, 8 in Spain, 8 in Portugal and 1 in both Spain and P
 
 Not checked by this inventory: terrain, satellite images, weather and the real growth without aircraft.
 
+## If the catalogue is not enough (2026-12-25)
+
+Other sources of real burnt areas were compared on paper. Nothing was built or flown, and their fuel was not checked.
+
+| Source | What it gives | Licence | What to know |
+|---|---|---|---|
+| [PT-FireSprd v1](https://zenodo.org/records/7495506) | 80 Portuguese fires of 2015–2021 with their progression | CC BY 4.0 | 79 are at least 300 ha, leave room for two ignitions and are 10 km from every used fire; 63 are also 10 km apart, 31 of them from 2019 on |
+| [PT-FireSprd v2](https://zenodo.org/records/16279793) | 155 fires, 2015–2024 | CC BY 4.0 | Its authors ask to wait for their paper |
+| [FireSpread_MedEU](https://zenodo.org/records/18200075) | 103 Mediterranean fires, 2017–2023 | CC BY 4.0 | Only 9 areas 10 km apart are at least 30 % shrub in its own land cover |
+| [ICNF](https://geocatalogo.icnf.pt/metadados/area_ardida.html) and [EFFIS](https://forest-fire.emergency.copernicus.eu/applications/data-and-services) | Perimeters for Portugal and for Europe | Open, with credit | They need the filter against used fires |
+
+United States, Chile, Australia and South Africa have no CORINE. Their fuel would come from another system, and the results would not be comparable.
+
+**Expected yield, a guess:** about 20 likely difficult areas from the 83 above (10–30) and about 5 from PT-FireSprd (0–10), because Portuguese heath is another fuel model. Fires before 2018 have one more problem: CORINE 2018 may already show their scar.
+
+**To decide before reading any fuel map:** what counts as difficult, whether a simulation without aircraft may choose areas, which areas are for testing and which for training, and the success criterion.
+
 ## Command
 
 ```sh
