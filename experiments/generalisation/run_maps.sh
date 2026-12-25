@@ -38,6 +38,8 @@ for FOLD in "$@"; do
   if [ -f "$OUT/maps-fold$FOLD/maps.json" ]; then
     echo "fold $FOLD: already fitted"; continue
   fi
-  # shellcheck disable=SC2046
-  "$PYTHON" "$HERE/fit_maps.py" fit --data "$DATA" --out "$OUT/maps-fold$FOLD" ${TURNS:+"$TURNS"} --exclude $("$PYTHON" "$HERE/generalisation.py" fires "$FOLD")
+  FIRES=$("$PYTHON" "$HERE/generalisation.py" fires "$FOLD")
+  # The lookup prints a space-separated list of incident IDs.
+  # shellcheck disable=SC2086
+  "$PYTHON" "$HERE/fit_maps.py" fit --data "$DATA" --out "$OUT/maps-fold$FOLD" ${TURNS:+"$TURNS"} --exclude $FIRES
 done
