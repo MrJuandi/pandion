@@ -1,6 +1,6 @@
 # Related work, and what Pandion should learn from it
 
-Written on 2026-12-24; section 6 on 2026-12-25. Forty-six sources, all opened for this document. It is a targeted search, not a systematic review.
+Written on 2026-12-24; sections 6 and 7 on 2026-12-25. Forty-eight sources, all opened for this document. It is a targeted search, not a systematic review.
 
 **How to read it.** Numbers in brackets point to the [source list](#sources), which says for each one whether the text or only the abstract was
 available and whether it is a preprint. "Text" means that the full text was open and that the parts used here were read, not every page.
@@ -240,6 +240,33 @@ came from the owner; only the abstracts of these papers were read.
   [six trainings](../experiments/teams/README.md) that are waiting.
 - Separate networks would make sense with aircraft that do different work, such as a coordinator or a retardant aircraft beside the two skimmers.
 
+## 7. Teaching a network with plans made by someone who knows the future
+
+Our [ceiling search](../experiments/ceiling/README.md) finds plans that burn far less than any controller, because it knows the weather of the whole
+hour. No controller may do that. The question here is only whether such plans can be used **while training**, for a network that then decides with
+what it observes.
+
+### What was found
+
+- **There is a method for problems like this one.** When the rules of the world are known and the only uncertainty comes from outside, such as demand
+  or weather, past episodes can be solved again knowing how they went, and the solutions teach the policy. It beat rules written for the problem and
+  standard reinforcement learning in assigning machines in a data centre [47].
+- **It works when the "hindsight bias" is small:** when the best order knowing the future is also a good order without knowing it. The authors find it small in
+  many resource problems and say that combining it with ordinary reinforcement learning can help when it is not [47].
+- **The danger has a name too.** If the teacher decides with something the student cannot see, the student learns an average of the teacher's orders
+  that can be poor, the "imitation gap". Mixing the teacher with the ordinary reward, more or less of each depending on the moment, did better than either [48].
+- **Fixed plans are fragile.** The closest study in wildfires optimises whole schedules of drops with a fire model and finds them sensitive to small changes
+  in the place and the effect of each drop [4].
+
+### What this means for Pandion
+
+- The structure is the same: in our simulator the only thing outside the control of the aircraft is the weather, and a training hour can be solved again.
+- The bias can be measured before training anything. Flown in hours with another wind or moisture, our plans keep 40 to 50 % of their gain
+  ([results](../experiments/ceiling/README.md#is-it-luck-with-the-exact-future)). So half or more of it is hindsight, and a plan would have to be
+  searched over several possible hours at once, not over the exact one, before using it as an example.
+- It would be a change of rules for this project. D-139 keeps the plans as a measurement, and the owner does not want a policy that starts from a written rule,
+  which is where the search starts. It needs a decision, not only a test.
+
 ## Ranked actions
 
 Costs are estimates from times recorded in this repository: about 2.4 hours to train one network, minutes to fly the rules. Action 3 is done. The options for 2 and 4 are ready and the written rules have flown them ([results](EVALUATION.md#does-the-finishing-rule-survive-other-conditions-d-130-and-d-132-2026-12-25)); the networks have not.
@@ -260,7 +287,7 @@ help training, although new test fires are still needed.
 
 ## Sources
 
-"Text": full text open, relevant parts read. "Abstract": only the abstract was available to us. Consulted on 2026-12-24; sources 41 to 46 on 2026-12-25.
+"Text": full text open, relevant parts read. "Abstract": only the abstract was available to us. Consulted on 2026-12-24; sources 41 to 48 on 2026-12-25.
 
 Every link was checked that day. Some sites block automated requests: CSIRO, Wiley, MIT Press, Nature, IEEE, Elsevier, Zenodo, the US Forest
 Service, Natural Hazards Research Australia and the Canadian government. For those, title and authors were matched with the Crossref or DataCite
@@ -380,3 +407,10 @@ record of the DOI, or with the Internet Archive copy, instead of the page itself
     <https://arxiv.org/abs/2209.10113>. **Abstract.**
 45. Kuba, J. G. et al. (2021). *Trust Region Policy Optimisation in Multi-Agent Reinforcement Learning*. <https://arxiv.org/abs/2109.11251>. **Abstract.**
 46. Wen, M. et al. (2022). *Multi-Agent Reinforcement Learning is a Sequence Modeling Problem*. <https://arxiv.org/abs/2205.14953>. **Abstract.**
+
+**Teachers that know the future**
+
+47. Sinclair, S. R., Frujeri, F., Cheng, C.-A., Marshall, L., Barbalho, H., Li, J. et al. (2023). *Hindsight Learning for MDPs with Exogenous Inputs*.
+    ICML 2023. <https://proceedings.mlr.press/v202/sinclair23a.html>. Text.
+48. Weihs, L., Jain, U., Liu, I.-J., Salvador, J., Lazebnik, S. and Kembhavi, A. (2020). *Bridging the Imitation Gap by Adaptive Insubordination*.
+    <https://arxiv.org/abs/2007.12173>. **Abstract.**
