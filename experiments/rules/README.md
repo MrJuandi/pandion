@@ -26,7 +26,111 @@ Written on 2026-12-24, before any flight of a new rule.
 
 **What was known before.** The audit had tried 11 variants of direct attack on training scenarios and had flown two of them ("finish a started cell", up to three drops and until it goes out) on the selection and unseen scenarios. Those results were read before writing this protocol: finishing gained on selection and nothing on the unseen fires. The selection result of any rule that finishes started cells is therefore not a blind test.
 
-## Variants taken to the confirmation half
+## Second round
+
+Protocol recorded on 2026-12-25 before flying the second round. The ceiling search uses the future to measure room for improvement. On most selection fires its plans burn 8 to 10 % less. Compared with random alternatives, the useful changed drops tended to go to older cells (mean rank 0.69), towards the rear or flanks (rank along the wind 0.33), and to cells with fewer burning neighbours within two cells (rank 0.37). The first three or four drops mattered most. The search needed to change 1 to 15 drops over the hour. These clues come from selection fires, so selection is no longer a blind test for the second round. The rules themselves will use observed information only.
+
+1. Repeat `finish_urgent_heuristic` with the current simulator on the same 480 design scenarios and check every final area against the first-round record. Use two aircraft and the same water settings as in the first round. All new variants attack burning cells only.
+2. Try variants only on the design half and record every flight. Sort the 480 scenarios by growth without aircraft, breaking ties by scenario ID. Screen the third scenario of each successive block of four (120 scenarios). Fly the six variants with the lowest paired means among those that beat the reference on the screen. If fewer than three beat the reference, fly the three with the lowest means anyway. Break ties by variant name.
+3. Compare mean area in hectares with `finish_urgent_heuristic` on the same scenarios. Report the paired mean difference and the 95 % interval from resampling whole activations (10,000 draws, seed 0). To show how the design winner varies within the design half, sort each activation by growth and scenario ID and alternate its scenarios between two groups of 240. This split is fixed before the flights; both groups still contribute to choosing that winner.
+   These two groups share the same fires, so they agree more than new fires would. A second split, added after a single variant had flown the screen, therefore keeps each activation whole: ordered by mean growth, positions 1, 4, 5, 8, 9 and 12 against the rest (224 and 256 scenarios). On it, the best variant of one side is also measured on the other, which it did not help to choose.
+4. Take at most three rules to the 448-scenario confirmation half and fly each once. Propose a rule only if it burns at least 0.5 ha less than `finish_urgent_heuristic` on both halves and the upper end of its confirmation interval is below zero. Six first-round variants already flew the confirmation half once. This investigation stops after the design half, before any confirmation, selection, unseen or reserved flight.
+
+The second-round terms use the current burning cells. Each focus is a group of touching front cells, as in the first round.
+
+- `isolated` counts other burning cells within a Euclidean radius of two cells. `sparseN` adds N brightness levels per such neighbour to `score0_1_0`.
+- `focusrear` and `firerear` start at the upstream end of the focus or the whole burning fire. Both place a cell between 0 and 1 along the observed wind, with 0.5 for a group without an along-wind extent. `rearN` adds N levels times `firerear` to `score0_1_0`. `farhead` prefers cells farthest from the nearest foremost burning cell, with every cell tied in calm winds.
+- `earlyN_TERM` applies `TERM` only until N direct drops have been observed across the fleet. Terms after it then determine the finishing order.
+- `focusgain` chooses the focus with the most open spread edges per estimated remaining drop, counting edges from different source cells separately. It sums the first-round `need` estimates over the focus. `most+score0_1_0` then sets the finishing order within that focus. `elsewhere` tries a focus the other aircraft is not already flying to, and `together` tries that same focus first.
+
+In a name, terms before `most` can interrupt a started cell, and terms after it only choose among cells with the same number of drops, mainly which new cell to start.
+
+### Second round: results on the design half
+
+**No variant comes near the 0.5 ha that the protocol asks for.** 44 variants were screened, 42 of them with different flights, and six flew the 480 scenarios. The best burns 0.20 ha less than `finish_urgent_heuristic`, and it uses none of the new ideas. The confirmation half was not flown.
+
+With the present code `finish_urgent_heuristic` repeats its 480 recorded rows, and so do `most+score0_1_0` and `small+most+dim+near` flown as variants.
+
+The first 34 variants were listed before seeing any result but that of `most+isolated+score0_1_0`. The last ten (`rear10`, `rear30`, `rear40`, the two `early4_rearN` and the five that join `elsewhere`, `leftover` or `learnquit2` to others) were chosen after seeing most of the first screen, around the only variant that was then ahead.
+
+All 480 scenarios, against `finish_urgent_heuristic` (40.33 ha). The first two groups alternate the scenarios of each activation; the last two keep activations whole.
+
+| Rule | Mean ha | Difference | 95 % | Better / equal / worse | Group 1 | Group 2 | Activations A | Activations B |
+|---|---|---|---|---|---|---|---|---|
+| `learnquit2+leftover+most+score0_1_0` | 40.12 | −0.20 | [−0.43, −0.04] | 41 / 422 / 17 | −0.18 | −0.22 | −0.25 | −0.16 |
+| `learnquit2+leftover+most+rear20` | 40.18 | −0.14 | [−0.56, 0.2] | 85 / 324 / 71 | −0.11 | −0.17 | 0.00 | −0.26 |
+| `learnquit2+most+rear20` | 40.22 | −0.11 | [−0.55, 0.3] | 77 / 335 / 68 | −0.08 | −0.13 | +0.05 | −0.25 |
+| `leftover+most+rear20` | 40.30 | −0.03 | [−0.34, 0.27] | 78 / 328 / 74 | −0.01 | −0.04 | +0.13 | −0.17 |
+| `most+elsewhere+rear20` | 40.31 | −0.02 | [−0.38, 0.34] | 71 / 337 / 72 | −0.03 | −0.01 | +0.16 | −0.17 |
+| `most+rear20` | 40.34 | +0.01 | [−0.33, 0.38] | 70 / 339 / 71 | +0.01 | +0.01 | +0.19 | −0.14 |
+
+**How much of this is chance.** The best of the 480 gains 0.18 and 0.22 ha on the two alternating groups, and 0.25 and 0.16 on the two sets of whole activations. The screen shows the danger: the best variant on activations B, `learnquit2+most+rear20`, gains 1.14 ha there and loses 0.51 on activations A. Its gain of 0.36 ha on the 120 screened scenarios fell to 0.11 on the 480. The intervals do not correct for having tried 44 variants, so the one below zero is weaker evidence than it looks.
+
+**If three had to fly the confirmation half** they would be the first three of the table: they have the lowest means, and they separate giving up on resistant cells from preferring the rear. The advice is to fly none. The rule must gain 0.5 ha on both halves and all of them already fail on this one, and a close relative of the first, `learnquit2+leftover+most+score5_1_0`, gained only 0.09 ha over `most+score0_1_0` on the confirmation half in the first round.
+
+**What was learned**
+
+- *Isolated cells first* does not help. Used for every new cell it costs 0.62 ha on the screen, and during the first four drops 0.17. As a small weight (`sparse1`, `sparse2`) it changes almost no flight.
+- *Rear of the fire first* costs 1.05 ha as a strict order. As a weight of 20 levels it changes 141 of the 480 areas, 70 for the better and 71 for the worse, and the mean stays the same.
+- *Only during the first drops*, a strict order costs less than during the whole hour, but it is never better than the reference. Oldest cells first during four drops costs 0.71 ha.
+- *Most open edges per expected drop* costs 0.57 ha when it chooses the focus and 1.07 when it only chooses the new cell.
+- *Sharing foci*: going to another focus changes 2 of 120 areas after finishing started cells.
+- *Giving up on cells that resist* is the only gain, and the first round had already found it.
+
+The hints of the search describe the drops that helped once the future was known. Turned into a fixed order they do not say which isolated or rear cell is worth the water, at least with the terms tried here.
+
+Screen, 120 scenarios, against `finish_urgent_heuristic` (40.13 ha):
+
+| Rule | Mean ha | Difference | 95 % | Better / equal / worse |
+|---|---|---|---|---|
+| `learnquit2+most+rear20` | 39.77 | −0.36 | [−1.51, 0.73] | 22 / 81 / 17 |
+| `learnquit2+leftover+most+rear20` | 39.81 | −0.33 | [−1.48, 0.79] | 21 / 80 / 19 |
+| `learnquit2+leftover+most+score0_1_0` | 39.81 | −0.33 | [−0.92, 0.07] | 10 / 104 / 6 |
+| `most+elsewhere+rear20` | 40.06 | −0.07 | [−1.13, 0.96] | 19 / 82 / 19 |
+| `leftover+most+rear20` | 40.08 | −0.06 | [−1.12, 1.02] | 19 / 80 / 21 |
+| `most+rear20` | 40.08 | −0.06 | [−1.11, 1.0] | 19 / 82 / 19 |
+| `most+sparse1` | 40.08 | −0.05 | [−0.11, −0.01] | 4 / 115 / 1 |
+| `most+sparse2` | 40.13 | +0.00 | [−0.08, 0.09] | 4 / 113 / 3 |
+| `elsewhere+most+score0_1_0` | 40.15 | +0.02 | [0.0, 0.04] | 0 / 118 / 2 |
+| `most+elsewhere+score0_1_0` | 40.15 | +0.02 | [0.0, 0.04] | 0 / 118 / 2 |
+| `most+rear30` | 40.19 | +0.06 | [−0.75, 0.98] | 20 / 80 / 20 |
+| `most+sparse6` | 40.25 | +0.12 | [−0.16, 0.52] | 10 / 99 / 11 |
+| `most+rear60` | 40.26 | +0.12 | [−0.67, 0.94] | 19 / 80 / 21 |
+| `most+rear40` | 40.29 | +0.16 | [−0.58, 0.95] | 16 / 83 / 21 |
+| `early4_isolated+most+score0_1_0` | 40.31 | +0.17 | [0.0, 0.52] | 0 / 116 / 4 |
+| `most+early4_isolated+score0_1_0` | 40.31 | +0.17 | [0.0, 0.52] | 0 / 116 / 4 |
+| `early4_focusgain+most+score0_1_0` | 40.33 | +0.20 | [−0.46, 0.89] | 18 / 84 / 18 |
+| `most+early4_rear60+score0_1_0` | 40.33 | +0.20 | [−0.46, 1.12] | 15 / 90 / 15 |
+| `most+early4_rear20+score0_1_0` | 40.35 | +0.22 | [−0.37, 1.09] | 14 / 92 / 14 |
+| `most+rear5` | 40.35 | +0.22 | [−0.46, 1.13] | 13 / 96 / 11 |
+| `most+rear10` | 40.38 | +0.24 | [−0.68, 1.34] | 18 / 86 / 16 |
+| `most+early4_focusgain+score0_1_0` | 40.49 | +0.36 | [−0.3, 1.21] | 18 / 83 / 19 |
+| `most+focusrear+score0_1_0` | 40.53 | +0.40 | [−0.18, 1.28] | 12 / 94 / 14 |
+| `elsewhere+focusgain+most+score0_1_0` | 40.58 | +0.44 | [−0.07, 1.03] | 18 / 80 / 22 |
+| `most+early4_isolated+early4_firerear+score0_1_0` | 40.59 | +0.46 | [−0.25, 1.43] | 17 / 87 / 16 |
+| `early4_firerear+most+score0_1_0` | 40.61 | +0.47 | [−0.34, 1.55] | 17 / 86 / 17 |
+| `most+early4_firerear+score0_1_0` | 40.62 | +0.48 | [−0.33, 1.56] | 17 / 86 / 17 |
+| `early4_isolated+early4_firerear+most+score0_1_0` | 40.65 | +0.52 | [−0.31, 1.68] | 17 / 87 / 16 |
+| `most+early8_isolated+score0_1_0` | 40.69 | +0.56 | [0.15, 1.25] | 6 / 97 / 17 |
+| `focusgain+most+score0_1_0` | 40.70 | +0.57 | [−0.03, 1.24] | 17 / 80 / 23 |
+| `most+isolated+score0_1_0` | 40.75 | +0.62 | [0.17, 1.28] | 6 / 91 / 23 |
+| `together+focusgain+most+score0_1_0` | 40.77 | +0.63 | [−0.01, 1.34] | 17 / 79 / 24 |
+| `early4_old+most+score0_1_0` | 40.84 | +0.71 | [0.0, 1.81] | 0 / 113 / 7 |
+| `most+early4_old+score0_1_0` | 40.84 | +0.71 | [0.0, 1.81] | 0 / 113 / 7 |
+| `most+early4_farhead+score0_1_0` | 40.88 | +0.75 | [−0.82, 3.02] | 18 / 84 / 18 |
+| `early4_farhead+most+score0_1_0` | 40.97 | +0.83 | [−0.81, 3.23] | 18 / 83 / 19 |
+| `most+elsewhere+focusgain+score0_1_0` | 41.17 | +1.03 | [0.37, 1.89] | 16 / 79 / 25 |
+| `most+firerear+score0_1_0` | 41.18 | +1.05 | [−0.33, 2.66] | 17 / 76 / 27 |
+| `most+focusgain+score0_1_0` | 41.20 | +1.07 | [0.4, 1.87] | 16 / 78 / 26 |
+| `most+small+firerear+score0_1_0` | 41.23 | +1.10 | [0.27, 2.22] | 15 / 75 / 30 |
+| `early8_isolated+early8_firerear+most+score0_1_0` | 41.38 | +1.24 | [0.09, 2.8] | 16 / 76 / 28 |
+| `most+farhead+score0_1_0` | 41.54 | +1.41 | [−0.82, 4.2] | 18 / 76 / 26 |
+| `most+isolated+firerear+score0_1_0` | 41.58 | +1.45 | [0.44, 2.81] | 13 / 75 / 32 |
+| `most+isolated+old` | 42.94 | +2.81 | [0.61, 5.59] | 17 / 75 / 28 |
+
+The rows, the lists of variants, the splits and the script that flew them are in `runs/rules-round2-20261225/`, outside Git; `flight-commands.sh` there has the commands in order.
+
+## First round: variants taken to the confirmation half
 
 Fixed on 2026-12-24 after the design flights and before any flight of them on the confirmation half. All attack burning cells only. The names are the ranking terms of `variants.py`, in order.
 
