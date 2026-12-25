@@ -888,22 +888,16 @@ def nearest_sea_point(features: list[dict], centre_utm: tuple[float, float], utm
     cx, cy = centre_utm
     clearance = SCOOPING_MIN_EXTENT_M / 2
     limit = reach_m + clearance
-    lats = [utm_to_wgs84(cx + a * limit, cy + b * limit, zone=utm_zone)[1] for a in (-1, 0, 1) for b in (-1, 1)]
-    south, north = min(lats) - 0.01, max(lats) + 0.01
-    starts, ends = [], []
+    rings_utm = []  # every vertex, also the far ones: a row of constant northing can cross the coast at another latitude
     for feature in features:
         geometry = feature["geometry"]
         for rings in [geometry["coordinates"]] if geometry["type"] == "Polygon" else geometry["coordinates"]:
             for ring in rings:
-                points = np.array(ring, dtype=float)[:, :2]
-                after = np.roll(points, -1, axis=0)
-                near = (np.minimum(points[:, 1], after[:, 1]) <= north) & (np.maximum(points[:, 1], after[:, 1]) >= south)
-                starts.append(points[near])
-                ends.append(after[near])
-    if not sum(map(len, starts)):
+                rings_utm.append(np.array([wgs84_to_utm(point[0], point[1], zone=utm_zone) for point in ring]))
+    if not rings_utm:
         return None
-    a, b = (np.array([wgs84_to_utm(lon, lat, zone=utm_zone) for lon, lat in np.concatenate(part).tolist()])
-            for part in (starts, ends))
+    a = np.concatenate(rings_utm)
+    b = np.concatenate([np.roll(ring, -1, axis=0) for ring in rings_utm])
     offsets = np.arange(-int(reach_m // step_m), int(reach_m // step_m) + 1) * step_m
     found = []
     for y in cy + offsets:  # even-odd rule along each row; the classes of CORINE do not overlap

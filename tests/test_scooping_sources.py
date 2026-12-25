@@ -15,7 +15,7 @@ from pandion.cems_catalog import (
     nearest_sea_point,
     scooping_point,
 )
-from pandion.geodesy import utm_to_wgs84
+from pandion.geodesy import utm_to_wgs84, wgs84_to_utm
 from pandion.geographic_family import (
     build_synthetic_cems_fixture,
     generate_geographic_scenario,
@@ -95,6 +95,17 @@ class ScoopingSourceTests(unittest.TestCase):
         self.assertLessEqual(SOURCE_FIELDS, set(point))
         self.assertIsNone(nearest_sea_point([sea], centre, ZONE, 5600.0))
         self.assertIsNone(nearest_sea_point([], centre, ZONE, 30000.0))
+
+    def test_a_sea_many_degrees_wide_does_not_reach_the_land(self):
+        # Constant northing is not constant latitude: far to the east its rows cross the coast well to the south.
+        lat = utm_to_wgs84(X0, Y0, zone=ZONE)[1]
+        steps = [lat - 2 + 0.02 * i for i in range(201)]
+        ring = [[-2.9, y] for y in reversed(steps)] + [[7.0, y] for y in steps]
+        sea = {"properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring + [ring[0]]]}}
+        point = nearest_sea_point([sea], (X0, Y0), ZONE, 30000.0)  # the centre is on land, 8.6 km west of the coast
+        coast = wgs84_to_utm(-2.9, lat, zone=ZONE)[0]
+        self.assertGreaterEqual(point["utm_easting_m"], coast + 640)
+        self.assertLess(point["utm_easting_m"], coast + 800)
 
     def test_nearest_eligible_source_is_chosen_and_recorded(self):
         fixture = build_synthetic_cems_fixture("EMSR578", utm_zone=31, rows=50, cols=50)
