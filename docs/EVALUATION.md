@@ -221,6 +221,22 @@ Today one network gives the orders of both aircraft. Before training separate on
 
 Check: of the 657 flights with the same network in both aircraft, 656 repeat the recorded area. The other is the one that the fixes of D-116 change by 3 ha.
 
+### What the networks have learned to do (2026-12-25)
+
+The networks and the finishing rule burn the same on average, which leaves open whether they do the same thing. Each D-107 network was flown again as published, and at every drop the script wrote down which cell the other two networks and the two rules would have chosen in that situation (`python -m experiments.what-networks-do.describe`, records in `runs/what-networks-do-20261225`). The scenarios are those that grow over 10 ha without aircraft on the unseen and selection fires, and 160 of the training ones. All the flights repeat the recorded areas. It describes these flights, without a criterion written before.
+
+| When there are several burning cells to choose from | Unseen and selection (219) | Training (160) |
+|---|---|---|
+| Same cell as another network | 52 % [46, 61] | 54 % [50, 60] |
+| Same cell as the finishing rule | 46 % [41, 54] | 49 % [45, 53] |
+| Same cell as direct attack | 17 % [12, 26] | 9 % [7, 10] |
+| Same cell as choosing at random | 17 % | 18 % |
+
+- **They found the finishing rule on their own.** 92 to 94 % of their drops fall on burning cells, and a network agrees with the rule almost as often as with another network. Nobody showed them that rule, which was written a month later. With direct attack they agree no more than by chance.
+- **Where they differ, they choose isolated cells.** Among more than four burning cells, 0 being the one with fewest burning neighbours within two cells and 1 the one with most, the networks choose at 0.23 and the rule at 0.39 (0.25 and 0.37 in training). They also insist less on the cell that has burned longest (0.56 against 0.81). Written as a rule, preferring isolated cells gains nothing ([second round of rules](../experiments/rules/README.md#second-round)).
+- **They agree less as the fire grows:** with 2 to 4 burning cells two networks choose the same one 71 % of the times, and with more than 15, 35 %. The areas are almost the same, so many of those choices are worth the same.
+- **Two of the three often wait** with water on board and a burning cell to attack, which the rule never does: 2,951 and 1,909 times in the 219 scenarios, against 73 for the third. The next section measures what it costs.
+
 ### Displaced elevations (D-113, 2026-12-22)
 
 The heights of the 43 areas with IGN terrain do not belong to the centres of their cells. Compared with the same IGN model on its native 25 m grid:

@@ -43,7 +43,7 @@ def rank(values: np.ndarray, chosen: int) -> list[float]:
 
 def fly(scenario: dict, pilot: str, shared: dict) -> dict:
     env = GeographicTrainingEnv(scenario, drop_bonus_per_cell=0.0, action_mode="frontier")
-    observation, done, memory, drops, waits = env.reset(seed=scenario.get("seed")), False, {}, [], 0
+    observation, done, memory, drops, waits = env.reset(seed=scenario.get("seed")), False, {}, [], []
     mapper, size = env.action_mapper(), float(scenario["grid"]["cell_size_m"])
     tensorizer = make_input_tensorizer(scenario, focus_slots=True, frontier=True, action_features=True, **shared)
 
@@ -65,7 +65,8 @@ def fly(scenario: dict, pilot: str, shared: dict) -> dict:
         cells = [tuple(cell) for cell in candidate_cells(observation)] if observation["aircraft"]["water_l"] > 0 else []
         burning = [(r, c) for r, c in cells if _observed_burning(observation["fire"]["cells"][r][c])]
         mine = chosen[pilot]
-        waits += bool(cells) and mine is None
+        if burning and mine is None:  # the finishing rule never waits here
+            waits.append({"minute": round(observation["time_s"] / 60, 2), "options": len(burning), **{f"as {name}": chosen[name] is None for name in NAMES if name != pilot}})
         if mine is not None:
             row = {"minute": round(observation["time_s"] / 60, 2), "burning": mine in burning, "options": len(burning),
                    **{f"as {name}": chosen[name] == mine for name in NAMES if name != pilot}}
@@ -91,8 +92,10 @@ def task(item: tuple) -> dict:
 
 def summarize(rows: list[dict]) -> None:
     drops = [{**drop, "n": n, "pilot": name, "area": row["activation_id"]} for row in rows for name in NAMES for n, drop in enumerate(row[name]["drops"])]
+    waits = [wait for row in rows for name in NAMES for wait in row[name]["waits"]]
+    also = np.mean([wait[key] for wait in waits for key in wait if key.startswith("as ")]) if waits else 0.0
     print(f"{len(rows)} scenarios, {len(drops)} drops, {100 * np.mean([d['burning'] for d in drops]):.1f} % on burning cells; "
-          f"{sum(row[name]['waits'] for row in rows for name in NAMES)} waits with something to attack")
+          f"{len(waits)} waits with a burning cell available, {100 * also:.0f} % of them shared by another network")
 
     def line(label: str, part: list[dict]) -> None:
         part = [d for d in part if d["options"] > 1]
