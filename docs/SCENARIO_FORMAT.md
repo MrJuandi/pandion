@@ -24,6 +24,8 @@ The files under `examples/` belong to earlier, simpler simulators; [ARCHITECTURE
 
 Current files say `nightjar-geographic-scenario-0.1` (flat ground) or `0.2` (real heights). The simulator does not check the version.
 
+Before the flight, `pandion.scenario_check` refuses a scenario with a required field missing, a grid of another size, a value out of range or a fuel code that does not exist. It raises a `ValueError` that names the scenario and the field, such as `my-fire: aircraft.cruise_speed_m_s must be a positive number`. Numbers must be finite, and true or false cannot be written as text or as 0 and 1. Fields marked "not read" are not checked.
+
 ### Identity
 
 | Field | Type | Unit | Default | Meaning | D |
@@ -57,7 +59,7 @@ If `fire` is missing, the simulator looks for these fields at the top level, as 
 
 | Field | Type | Unit | Default | Meaning | D |
 |---|---|---|---|---|---|
-| `fire.fuel_grid` | grid of integers | code | required | Vegetation as Scott and Burgan codes. 0 does not burn: water, bare ground or no data | D-32 |
+| `fire.fuel_grid` | grid of integers | code | required | Vegetation as Scott and Burgan codes. 0 does not burn: water, bare ground or no data. Other codes must be in the fuel table of Pyretechnics, which includes 91, 92, 93, 98 and 99 (not burnable) | D-32 |
 | `fire.burn_mask` | grid of booleans | — | required | Cells already reached at time 0. `initial_burn_mask` is accepted too | D-34 |
 | `fire.water_mask` | grid of booleans | — | all false | Water on the map. Only copied to the replay for drawing | D-39 |
 | `fire.elevation_m` | grid of numbers | m | flat | Height of each cell. It sets the slope. If present, no gaps are allowed | D-45 |
@@ -69,7 +71,7 @@ If `fire` is missing, the simulator looks for these fields at the top level, as 
 | `fire.moisture.dead_herbaceous` | number | fraction | 0.04 | Cured grass | D-74 |
 | `fire.moisture.live_herbaceous` | number | fraction | 0.30 | Green grass | D-74 |
 | `fire.moisture.live_woody` | number | fraction | 0.60 | Live shrubs | D-74 |
-| `fire.horizon_s` | number | s | 3600 | Length of the episode | D-35 |
+| `fire.horizon_s` | number | s | 3600 | Length of the episode, above 0 | D-35 |
 | `fire.spread_distance` | text | — | `horizontal` | How far the fire must travel to cross a cell: `horizontal` uses the map distance and `along_slope` the longer one over the ground. Every published result uses `horizontal`; the effect is in D-128 | D-129 |
 
 The moisture defaults apply only if the whole object is missing; an incomplete one is an error.
@@ -111,7 +113,7 @@ All aircraft are identical. They always start with a full tank.
 | Field | Type | Unit | Default | Meaning | D |
 |---|---|---|---|---|---|
 | `aircraft.tank_capacity_l` | integer | L | 6137 | One drop empties the tank. A drop treats one cell whatever the capacity; more water only delays a strong front longer | D-74 |
-| `aircraft.cruise_speed_m_s` | number | m/s | 80 | Speed in every flight, loaded or empty | D-35 |
+| `aircraft.cruise_speed_m_s` | number | m/s | 80 | Speed in every flight, loaded or empty; above 0 | D-35 |
 | `aircraft.refill_service_time_s` | number | s | 180 | Time to approach, scoop and climb, after flying to the water. Must be above 0 if drops are unlimited | D-107 |
 | `aircraft.water_scooping_utm` | two numbers | m | first of `water_waypoints`; else the origin | Where aircraft refill. It may be outside the grid | D-70 |
 | `aircraft.water_waypoints` | list | — | empty | Water bodies near the fire. Only the first is read, and only without `water_scooping_utm` | D-70 |
@@ -141,7 +143,7 @@ Each water body also carries a description for people: name, type, latitude and 
 | `water_model.drop_failure.rate` | number | fraction | required | Share of the drops that fail, from 0 to 1 | D-130 |
 | `water_model.drop_failure.seed` | integer | — | required | Fixes which ones fail: the n-th drop of each aircraft has the same luck under every controller | D-130 |
 
-How much fire a drop stops is not in the file. It is fixed in the code: 1,000 kW/m with one drop on the cell and 3,200 kW/m with three (D-74, D-76). A stronger front crosses after the time it needs to boil the water away (D-78).
+How much fire a drop stops is not in the file. It is fixed in the code: 1,000 kW/m with one drop on the cell and 3,200 kW/m with three (D-74, D-76). A stronger front crosses after the time it needs to boil the water away (D-78). A drop that only delays a front can deliver it into a later, stronger wind, so one more drop can make a cell burn earlier. In 1,595 drops removed one at a time from flights over small random scenarios, this happened in 2 and never increased the burned area.
 
 ### observation_schedule
 
