@@ -235,7 +235,7 @@ class ForcedStepTests(unittest.TestCase):
         one = torch.tensor([1])
         model = SimpleNamespace(get_action=lambda *_, **__: (one, one * -0.5, one * 0.0, one * 0.0))
         tensorizer = SimpleNamespace(to_torch=lambda observation, device=None: (torch.zeros(1, 1),))
-        with patch.object(ppo, "GeographicTrainingEnv", ForcedGame), patch.object(ppo, "make_input_tensorizer", return_value=tensorizer):
+        with patch.object(ppo, "team_env", return_value=ForcedGame), patch.object(ppo, "make_input_tensorizer", return_value=tensorizer):
             records, metrics = ppo.rollout_geographic(model, {}, skip_forced=True, gamma=0.5, reward_scale=2.0, normalize_advantages=False)
         self.assertEqual([r["time_s"] for r in records], [120.0, 240.0])
         self.assertEqual([r["reward"] for r in records], [1111.0, 110000.0])

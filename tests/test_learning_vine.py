@@ -165,20 +165,24 @@ class BranchTests(unittest.TestCase):
         """Same environment and same inputs, whatever the options."""
         class Built(Exception):
             pass
-        model = MagicMock(action_mode="frontier", drop_distances=(0,), action_feature_dim=5, _pandion_inference={})
         options = {"drop_bonus_per_cell": 0.4, "reward_reference": "heuristic", "input_mode": "image", "imagery_dir": "images",
                    "include_ros": "ros", "include_thermal": "thermal", "measured_intensity": "measured",
                    "learned_speed": "speed", "learned_hold": "hold", "learned_burn": "burn"}
-        built = []
-        for run in (lambda: geographic_ppo.rollout_geographic(model, {}, **options),
-                    lambda: vine.vine_episode(model, {}, [0], [0], branch_actions=1, seed=0, skip_forced=True, **options)):
-            with (patch("pandion.geographic_training_env.GeographicTrainingEnv") as env, patch.object(geographic_ppo, "GeographicTrainingEnv", env),
-                  patch.object(geographic_ppo, "make_input_tensorizer", side_effect=Built) as tensorizer):
-                with self.assertRaises(Built):
-                    run()
-            env.call_args.kwargs.pop("record_observations", None)
-            built.append((env.call_args, tensorizer.call_args))
-        self.assertEqual(built[0], built[1])
+        for team in ({}, {"blind_team": True, "aircraft_number": True}):
+            model = MagicMock(action_mode="frontier", drop_distances=(0,), action_feature_dim=5, _pandion_inference={}, team_inputs=team)
+            built = []
+            for run in (lambda: geographic_ppo.rollout_geographic(model, {}, **options),
+                        lambda: vine.vine_episode(model, {}, [0], [0], branch_actions=1, seed=0, skip_forced=True, **options)):
+                with (patch("pandion.team_model.team_env") as team_env, patch.object(geographic_ppo, "team_env", team_env),
+                      patch.object(geographic_ppo, "make_input_tensorizer", side_effect=Built) as tensorizer):
+                    with self.assertRaises(Built):
+                        run()
+                env = team_env.return_value
+                env.call_args.kwargs.pop("record_observations", None)
+                built.append((team_env.call_args, env.call_args, tensorizer.call_args))
+            self.assertEqual(built[0], built[1])
+            self.assertEqual(built[0][0].args, (bool(team),))
+            self.assertLessEqual(team.items(), built[0][2].kwargs.items())
 
 
 class AllocationTests(unittest.TestCase):
