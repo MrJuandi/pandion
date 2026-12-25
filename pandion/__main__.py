@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from .aircraft import run_episode
+from .policy_artifact import protect_cli_inputs
 
 
 def main() -> None:
@@ -13,6 +14,7 @@ def main() -> None:
     parser.add_argument("orders", type=Path)
     parser.add_argument("--output", type=Path, help="Write replay JSON; default: stdout")
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenario, args.orders)
     replay = run_episode(json.loads(args.scenario.read_text()), json.loads(args.orders.read_text()))
     rendered = json.dumps(replay, indent=2, sort_keys=True) + "\n"
     if args.output:

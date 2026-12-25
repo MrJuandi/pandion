@@ -22,6 +22,7 @@ from .environment import DEFAULT_MOISTURE, DEFAULT_WIND_TO_M_S, MOISTURE_KEYS, d
 from .fire_standard import spread_distance_mode
 from .observation import build_reports, observe
 from .policies import MAX_STACKED_DROPS, candidate_cells, choose_order
+from .policy_artifact import protect_cli_inputs
 
 REPLAY_SCHEMA_VERSION = "nightjar-geographic-replay-0.4"
 OBSERVATION_MODES = ("realtime", "scheduled")
@@ -1054,6 +1055,7 @@ def main() -> None:
     parser.add_argument("--observation-mode", choices=OBSERVATION_MODES)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenario)
 
     scenario_data = json.loads(args.scenario.read_text())
     result = run_geographic_integrated(scenario_data, policy=args.policy, policy_seed=args.seed,

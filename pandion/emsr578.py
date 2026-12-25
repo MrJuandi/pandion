@@ -14,6 +14,8 @@ from pathlib import Path
 from urllib.request import urlopen
 from zipfile import ZipFile
 
+from .policy_artifact import protect_cli_inputs
+
 
 BASE = "https://cems-mapping-website.s3.eu-west-1.amazonaws.com/static/activations/EMSR578/"
 PRODUCTS = (
@@ -100,6 +102,7 @@ def main() -> None:
     if args.action == "fetch":
         fetch(args.directory)
         return
+    protect_cli_inputs(parser, args.output, *(args.directory / f"{name}.zip" for name, *_ in PRODUCTS))
     rendered = json.dumps(report(args.directory), indent=2, sort_keys=True) + "\n"
     if args.output:
         args.output.write_text(rendered)

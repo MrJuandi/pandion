@@ -85,6 +85,31 @@ def atomic_write(path: Path, payload: str | bytes) -> None:
             stage.write_text(payload, encoding="utf-8")
 
 
+class OutputAliasError(ValueError):
+    """The destination names an input file."""
+
+
+def protect_inputs(output: Path | None, *inputs: Path | str | None) -> None:
+    """Reject an output that names the same file as an input."""
+    if output is None:
+        return
+    target = output.resolve()
+    existing = target.exists()
+    for source in inputs:
+        if source is not None:
+            path = Path(source).resolve()
+            if target == path or (existing and path.exists() and target.samefile(path)):
+                raise OutputAliasError(f"{output}: output would overwrite input {source}")
+
+
+def protect_cli_inputs(parser, output: Path | None, *inputs: Path | str | None) -> None:
+    """``protect_inputs`` as a command-line error."""
+    try:
+        protect_inputs(output, *inputs)
+    except OutputAliasError as exc:
+        parser.error(str(exc))
+
+
 def write_with_companion(primary: Path, payload: str | bytes, companion: Path, content: str) -> None:
     """Publish the primary last and restore the companion if publication raises."""
     companion = companion.resolve()
@@ -221,14 +246,34 @@ def write_report(report: dict, report_path: Path, checkpoint: Path | None = None
         atomic_write(report_path, payload)
         return
     sidecar_path = Path(str(checkpoint) + ".artifact.json")
-    if report_path.resolve() in (checkpoint.resolve(), sidecar_path.resolve()):
-        raise ValueError(f"{report_path}: report would overwrite its checkpoint or sidecar")
+    protect_inputs(report_path, checkpoint, sidecar_path, *_auxiliary_paths(report).values())
     if not attach_sidecar:
         atomic_write(report_path, payload)
         return
     sidecar = {**report["artifact"], "checkpoint": str(checkpoint.resolve()),
                "report": str(report_path.resolve()), "report_sha256": sha256(payload).hexdigest()}
-    write_with_companion(report_path, payload, sidecar_path, json.dumps(sidecar, indent=2, allow_nan=False) + "\n")
+    _publish_report(report_path, payload, sidecar_path, sidecar)
+
+
+def _publish_report(path: Path, payload: bytes, sidecar_path: Path, binding: dict) -> None:
+    """Replace a report and its sidecar so that a process killed at any point leaves a pair that verifies.
+
+    While the report is replaced, the sidecar holds the old binding and, under ``pending``, the new one."""
+    if sidecar_path.is_dir():
+        raise ValueError(f"{sidecar_path}: expected an output file")
+    try:
+        previous = read_json_object(sidecar_path)
+    except (FileNotFoundError, ValueError):
+        previous = None
+    if previous is not None:
+        pending = previous.pop("pending", None)
+        if isinstance(pending, dict) and isinstance(pending.get("report"), str):
+            candidate = Path(pending["report"])  # an earlier writer was killed after replacing it
+            if candidate.is_file() and file_hash(candidate) == pending.get("report_sha256"):
+                previous = pending
+        atomic_write(sidecar_path, json.dumps({**previous, "pending": binding}, indent=2, allow_nan=False) + "\n")
+    atomic_write(path, payload)
+    atomic_write(sidecar_path, json.dumps(binding, indent=2, allow_nan=False) + "\n")
 
 
 def verify_binding(checkpoint: Path, report_path: Path, report: dict) -> bool:
@@ -258,11 +303,13 @@ def verify_binding(checkpoint: Path, report_path: Path, report: dict) -> bool:
     sidecar_path = Path(str(checkpoint) + ".artifact.json")
     if sidecar_path.exists():
         sidecar = read_json_object(sidecar_path)
-        if sidecar.get("checkpoint_sha256") != digest:
-            raise ValueError(f"{sidecar_path}: checkpoint sidecar/report binding mismatch for {report_path}")
         # Evaluation reports are separate consumers of the training artifact;
         # writing/reading them must not replace its original report binding.
-        if report.get("schema_version") != "nightjar-geographic-ppo-eval-0.1" and sidecar.get("report_sha256") != file_hash(report_path):
+        evaluation = report.get("schema_version") == "nightjar-geographic-ppo-eval-0.1"
+        report_digest = None if evaluation else file_hash(report_path)
+        if not any(isinstance(binding, dict) and binding.get("checkpoint_sha256") == digest
+                   and (evaluation or binding.get("report_sha256") == report_digest)
+                   for binding in (sidecar, sidecar.get("pending"))):
             raise ValueError(f"{sidecar_path}: checkpoint sidecar/report binding mismatch for {report_path}")
     return bool(artifact)
 

@@ -24,6 +24,7 @@ import numpy as np
 # Geodetic Projection: WGS84 (EPSG:4326) <-> ETRS89 / UTM Zone 31N (EPSG:25831)
 # ---------------------------------------------------------------------------
 from .geodesy import utm31n_to_wgs84, wgs84_to_utm31n
+from .policy_artifact import protect_cli_inputs
 
 
 
@@ -625,6 +626,7 @@ def main() -> None:
             print(content, end="")
 
     elif args.command == "manifest":
+        protect_cli_inputs(parser_mf, args.output, args.directory / "del.zip")
         manifest = build_emsr578_scenario(args.directory, cell_size_m=args.cell_size)
         content = json.dumps(manifest, indent=2) + "\n"
         if args.output:
@@ -634,6 +636,7 @@ def main() -> None:
             print(f"Generated scenario manifest: {manifest['grid']['rows']}x{manifest['grid']['cols']} cells, {manifest['grid']['total_area_ha']} ha")
 
     elif args.command == "compare-perimeters":
+        protect_cli_inputs(parser_cp, args.output, args.scenario, args.comparison_zip)
         scenario = json.loads(args.scenario.read_text())
         pred_mask = np.array(scenario["initial_burn_mask"], dtype=bool)
         bounds = scenario["spatial_reference"]["bounds_utm31n"]

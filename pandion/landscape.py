@@ -190,6 +190,16 @@ def _photo_dates(crs: str, box: Sequence[float]) -> list[str]:
     return sorted(found)
 
 
+def landscape_inputs(directory: Path) -> list[Path]:
+    """Files that the viewer reads from a landscape folder."""
+    manifest_path = directory / "landscape.json"
+    manifest = read_json_object(manifest_path)
+    files = manifest.get("files", {})
+    if not isinstance(files, dict):
+        raise ValueError(f"{manifest_path}: expected a mapping of landscape files")
+    return [manifest_path, *(directory / local_filename(name, manifest_path) for name in files.values())]
+
+
 def acquire_landscape(scenario: dict, output: Path, name: str, photo_note: str = "") -> dict:
     """Download the files for one scenario grid and write the manifest."""
     local_filename(name, "landscape name")

@@ -13,6 +13,7 @@ import argparse
 from collections import Counter
 from datetime import datetime, timezone
 from hashlib import sha256
+from http.client import HTTPException
 import json
 from math import cos, hypot, radians
 from pathlib import Path
@@ -20,6 +21,7 @@ import random
 import sys
 import time
 import types
+from urllib.error import HTTPError
 from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile
 
@@ -39,6 +41,11 @@ from pandion.multi_ignition_family import FOCI_RANGE, sample_foci
 
 API = "https://rapidmapping.emergency.copernicus.eu/backend/dashboard-api"
 EUROPE = (-10.0, 34.0, 30.0, 72.0)  # west, south, east, north: UTM 29 to 35, inside CORINE 2018
+EUROPEAN_COUNTRIES = {  # as the catalogue names them; the box alone also holds North Africa
+    "Albania", "Austria", "Belgium", "Bosnia and Herzegovina", "Bulgaria", "Croatia", "Czech Republic", "Czechia", "Denmark", "Estonia",
+    "Finland", "France", "Germany", "Greece", "Hungary", "Iceland", "Ireland", "Italy", "Kosovo", "Latvia", "Liechtenstein", "Lithuania",
+    "Luxembourg", "Malta", "Montenegro", "Netherlands", "North Macedonia", "Norway", "Poland", "Portugal", "Romania", "Serbia", "Slovakia",
+    "Slovenia", "Spain", "Sweden", "Switzerland", "United Kingdom"}
 REVIEWED = {"EMSR667", "EMSR682", "EMSR887", "EMSR905"}  # rejected in D-75
 WINDOW, CELL_M = 40, 100.0
 MIN_BURNT_HA, MIN_WINDOW_BURNT, MIN_BURNABLE, MIN_DISTANCE_KM, MAX_WATER_KM = 300.0, 100, 0.5, 10.0, 30.0
@@ -154,9 +161,9 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool) -> None:
         width, height = window["cols"] * CELL_M, window["rows"] * CELL_M
         centre = utm_to_wgs84(x + width / 2, y + height / 2, zone=zone)
         nearest = min((distance_km(centre, point), name) for name, point in KNOWN.items())
-        row.update({"centre_lon_lat": [round(v, 4) for v in centre], "utm_zone": zone,
+        row.update({"centre_lon_lat": list(centre), "utm_zone": zone,
                     "burnt_ha": first["initial_perimeter"]["rasterized_area_ha"], "window_shape": [window["rows"], window["cols"]],
-                    "window_burnt_cells": int(np.sum(window["burn_mask"])), "nearest_km": round(nearest[0], 1), "nearest_used": nearest[1],
+                    "window_burnt_cells": int(np.sum(window["burn_mask"])), "nearest_km": nearest[0], "nearest_used": nearest[1],
                     "package_sha256": sha256(archive.read_bytes()).hexdigest()})
         if reasons(row):
             return
@@ -168,8 +175,14 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool) -> None:
             dlat = MAX_WATER_KM / 110.9
             dlon = dlat / cos(radians(centre[1]))
             near = (centre[0] - dlon, centre[1] - dlat, centre[0] + dlon, centre[1] + dlat)
-            cover.write_bytes(catalog.landcover_bytes(catalog._clc2018_query(box, "1=1"),
-                                                      catalog._clc2018_query(near, f"Code_18='{catalog.CLC_WATER_BODY_CODE}'")))
+            try:
+                land = catalog._clc2018_query(box, "1=1")
+                water_bodies = catalog._clc2018_query(near, f"Code_18='{catalog.CLC_WATER_BODY_CODE}'")
+            except (OSError, HTTPException, ValueError) as exc:
+                if isinstance(exc, HTTPError) and exc.code < 500 and exc.code not in (403, 408, 429):
+                    raise  # the request itself is wrong: trying again would not help
+                raise CoverPending from exc
+            cover.write_bytes(catalog.landcover_bytes(land, water_bodies))
         entry["products"]["del"]["landcover_sha256"] = sha256(cover.read_bytes()).hexdigest()
         if not json.loads(cover.read_text())["features"]:
             raise ValueError("no CORINE 2018 cover")
@@ -177,8 +190,9 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool) -> None:
         window = slice_tactical_aoi(full, window_rows=WINDOW, window_cols=WINDOW)
         try:
             water = select_scooping_source(full, (x + width / 2, y + height / 2))
+            water_km = hypot(water["utm_easting_m"] - x - width / 2, water["utm_northing_m"] - y - height / 2) / 1000
         except ValueError:
-            water = None
+            water_km = None
     finally:
         del catalog.ACTIVATIONS[key]
     fuel = np.array(window["fuel_grid"])
@@ -186,7 +200,7 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool) -> None:
     row.update({"burnable_share": round(float((fuel > 0).mean()), 3), "dry_shrub_share": round(float((fuel == DRY_SHRUB).mean()), 3),
                 "main_fuels": dict(Counter(map(str, fuel.ravel().tolist())).most_common(3)),
                 "two_foci": any(len(sample_foci(cells, FOCI_RANGE[0], random.Random(k))) == FOCI_RANGE[0] for k in range(20)),
-                "water_km": None if water is None else water["distance_km"], "landcover_sha256": sha256(cover.read_bytes()).hexdigest()})
+                "water_km": water_km, "landcover_sha256": sha256(cover.read_bytes()).hexdigest()})
 
 
 def main() -> None:
@@ -206,7 +220,8 @@ def main() -> None:
         lon, lat = map(float, item["centroid"].replace("POINT", "").strip(" ()").split())
         if item["category"] != "Wildfire":
             continue
-        if not (EUROPE[0] <= lon <= EUROPE[2] and EUROPE[1] <= lat <= EUROPE[3]):
+        inside = EUROPE[0] <= lon <= EUROPE[2] and EUROPE[1] <= lat <= EUROPE[3]
+        if not inside or not EUROPEAN_COUNTRIES.intersection(item["countries"]):
             skipped["outside Europe"] += 1
         elif item["code"] in used | REVIEWED:
             skipped["used or reviewed before"] += 1

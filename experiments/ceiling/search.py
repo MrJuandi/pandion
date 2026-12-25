@@ -90,7 +90,9 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     from pandion.geographic_ppo import load_geographic_split, with_fleet, with_water_model
+    from pandion.policy_artifact import protect_cli_inputs
 
+    protect_cli_inputs(parser, args.output, args.growing)
     if any(name.startswith(RESERVED) for name in args.activations):
         parser.error("the reserved fires are not flown")
     wanted = set(json.loads(args.growing.read_text())) if args.growing else None

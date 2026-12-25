@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from .training_state import TrainingState
 
 from .identity import scenario_entry, partition_holdout
-from .policy_artifact import write_report
+from .policy_artifact import protect_inputs, read_json_object, write_report
 from .geographic_benchmark import run_geographic_benchmark
 from .geographic_family import canonical_hash
 from .cems_catalog import ACTIVATIONS, incidents_for_split
@@ -271,6 +271,11 @@ def resolve_device(name: str = "cpu") -> str:
 def _require_torch() -> None:
     if not HAS_TORCH:
         raise ImportError("PyTorch is required for Geographic PPO; install requirements-rl.txt (torch>=2.6).")
+
+
+def scenario_inputs(directory: Path, *splits: str) -> list[Path]:
+    """Files that a command reads from a scenario family."""
+    return [directory / "manifest.json", *(path for split in splits for path in (directory / split).glob("*.json"))]
 
 
 def load_geographic_split(
@@ -1318,19 +1323,28 @@ def main() -> None:
         parser.error("--continue-state and --state-every require --state")
     if args.state_every is not None and args.state_every < 1:
         parser.error("--state-every must be positive")
+    inputs = [args.training_report, args.resume, args.scenario_weights, args.learned_speed, args.learned_hold, args.learned_burn]
+    weights = []
+    if args.checkpoint is not None:
+        candidates = [candidate_checkpoint(args.checkpoint, args.seed + i, args.candidates) for i in range(args.candidates)] if args.select else []
+        weights = [Path(f"{path}{suffix}") for path in (args.checkpoint, *candidates) for suffix in ("", ".partial", ".best", ".artifact.json")]
+    try:
+        protect_inputs(args.state, args.output, *inputs, *weights)
+        if args.output is not None:
+            from .imagery_acquire import imagery_inputs
+
+            trained = read_json_object(args.training_report) if args.eval and args.training_report else {}
+            splits = ("development", args.split if args.eval else "validation")
+            protect_inputs(args.output, *inputs, *weights, *scenario_inputs(args.scenarios_dir, *splits),
+                           *(trained.get(key) for key in ("learned_speed", "learned_hold", "learned_burn")),
+                           *imagery_inputs(args.imagery_dir or trained.get("imagery_dir")))
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     if args.state is not None:
         import numpy as np
 
         if args.eval or sum((args.smoke, args.train, args.select)) > 1:
             parser.error("--state needs a single training mode")
-        paths = [args.output, args.resume, args.scenario_weights, args.learned_speed, args.learned_hold, args.learned_burn]
-        if args.checkpoint is not None:
-            candidates = [candidate_checkpoint(args.checkpoint, args.seed + i, args.candidates)
-                          for i in range(args.candidates)] if args.select else []
-            for path in [args.checkpoint, *candidates]:
-                paths.extend([path, *(Path(f"{path}{suffix}") for suffix in (".partial", ".best", ".artifact.json"))])
-        if any(path is not None and path.resolve() == args.state.resolve() for path in paths):
-            parser.error("--state must use a separate path from other inputs and outputs")
 
     _require_torch()
     device = torch.device(resolve_device(args.device))

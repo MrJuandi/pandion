@@ -14,6 +14,8 @@ from math import isfinite
 from pathlib import Path
 from typing import Any
 
+from .policy_artifact import protect_cli_inputs
+
 SCHEMA_VERSION = "nightjar-pilot-weather-audit-0.1"
 DATA_BASE = "https://analisi.transparenciacatalunya.cat/resource/"
 VARIABLES = {
@@ -148,6 +150,7 @@ def main() -> None:
     parser.add_argument("--station-code", default="X6")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenario, args.stations, args.variables, args.measurements)
     result = audit_weather(json.loads(args.scenario.read_text()), args.stations, args.variables, args.measurements, args.station_code)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")

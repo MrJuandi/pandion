@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .fire import NEIGHBORS
 from .rothermel import FM1_MOISTURE_EXTINCTION, fm1_directional_rate
+from .policy_artifact import protect_cli_inputs
 
 
 def validate_scenario(scenario: dict) -> dict:
@@ -122,6 +123,7 @@ def main() -> None:
     parser.add_argument("scenario", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenario)
     result = run_fire_rothermel(json.loads(args.scenario.read_text()))
     rendered = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.output:

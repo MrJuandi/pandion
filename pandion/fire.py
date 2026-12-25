@@ -13,6 +13,8 @@ import json
 from math import exp, hypot, isfinite
 from pathlib import Path
 
+from .policy_artifact import protect_cli_inputs
+
 
 NEIGHBORS = tuple((dr, dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if dr or dc)
 
@@ -140,6 +142,7 @@ def main() -> None:
     parser.add_argument("scenario", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenario)
     result = run_fire(json.loads(args.scenario.read_text()))
     rendered = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.output:

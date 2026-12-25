@@ -13,7 +13,7 @@ import tomllib
 import numpy as np
 
 from .identity import partition_holdout
-from .policy_artifact import file_hash, inference_config
+from .policy_artifact import OutputAliasError, file_hash, inference_config, protect_cli_inputs, protect_inputs
 from .viewer import strip_local_paths
 
 SETS = ("holdout", "development_sample")
@@ -147,7 +147,8 @@ def _file_info(path: Path) -> dict:
 
 
 def _evaluate(args: argparse.Namespace) -> None:
-    from .geographic_ppo import load_geographic_split, with_fleet, with_water_model
+    from .geographic_ppo import load_geographic_split, scenario_inputs, with_fleet, with_water_model
+    from .imagery_acquire import imagery_inputs
 
     checkpoints = {label: Path(path) for label, path in args.checkpoint.items()}
     report = json.loads(args.report.read_text(encoding="utf-8"))
@@ -156,6 +157,9 @@ def _evaluate(args: argparse.Namespace) -> None:
         report.update({key: str(learned_dir / Path(report[key]).name)
                        for key in ("learned_speed", "learned_hold", "learned_burn") if report.get(key)})
     config = inference_config(report)
+    splits = ("development", "validation") if getattr(args, "validation_activation", None) else ("development",)
+    protect_inputs(args.output, args.report, *checkpoints.values(), *scenario_inputs(args.scenarios_dir, *splits),
+                   *imagery_inputs(args.imagery_dir), *(config.get(key) for key in ("learned_speed", "learned_hold", "learned_burn")))
     references = getattr(args, "reference", None) or {}
     if any(candidates for _, candidates in references.values()) and not config.get("water_model", {}).get("burning_cells"):
         raise ValueError("burning_only references need a report with water on burning cells")
@@ -365,8 +369,12 @@ def main(argv: list[str] | None = None) -> None:
                 raise ValueError("a reference and a checkpoint share a label")
         except ValueError as exc:
             evaluate.error(str(exc))
-        _evaluate(args)
+        try:
+            _evaluate(args)
+        except OutputAliasError as exc:
+            evaluate.error(str(exc))
     else:
+        protect_cli_inputs(summarize, args.output, *args.evaluation)
         try:
             args.policy = _named_values(args.policy, ("n",))
         except ValueError as exc:

@@ -407,6 +407,17 @@ def read_imagery_manifest(directory: Path) -> dict:
     return manifest
 
 
+def imagery_inputs(directory: Path | str | None) -> list[Path]:
+    """Files that a command reads from an imagery folder."""
+    if not directory:
+        return []
+    directory = Path(directory)
+    manifest = directory / "sources.json"
+    if not manifest.is_file():
+        return [manifest]
+    return [manifest, *(directory / source["array"] for source in read_imagery_manifest(directory)["activations"].values())]
+
+
 def downsample_imagery(source_dir: Path | str, output_dir: Path | str, factor: int = 2) -> dict:
     """Write a copy of an imagery directory with ``factor`` x ``factor`` mean-pooled pixels.
 
