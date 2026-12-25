@@ -1,5 +1,5 @@
 """Interruption and recovery tests on small CPU geographic runs."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from importlib.util import find_spec
 import io
 import json
@@ -231,6 +231,24 @@ class TestTrainingState(unittest.TestCase):
         continuations = [{"candidate_index": 0, "update": 2}, {"candidate_index": 0, "update": 3}]
         self.assertEqual(json.loads(self.report.read_text())["continued_from"], continuations)
         self.assertEqual(self.read_state()["continued_from"], continuations)
+
+    def test_the_weights_cannot_replace_what_the_training_reads(self):
+        self.weights.write_bytes(b"trained before")
+        errors = io.StringIO()
+        with redirect_stderr(errors), self.assertRaises(SystemExit) as stop:
+            self.run_cli("--train", "--resume", str(self.weights))
+        self.assertEqual(stop.exception.code, 2)
+        self.assertIn("would overwrite", errors.getvalue())
+        self.assertEqual(self.weights.read_bytes(), b"trained before")
+
+    def test_the_smoke_run_uses_the_learning_rate_it_reports(self):
+        weights = []
+        for rate in ("0.0003", "0.01"):
+            self.state.unlink(missing_ok=True)
+            self.run_cli("--smoke", "--lr", rate)
+            self.assertEqual(json.loads(self.report.read_text())["training_settings"]["learning_rate"], float(rate))
+            weights.append(torch.load(self.weights, weights_only=True))
+        self.assertFalse(all(torch.equal(a, b) for a, b in zip(weights[0].values(), weights[1].values(), strict=True)))
 
     def test_rng_round_trip_includes_numpy_gaussian_cache(self):
         device = torch.device("cpu")

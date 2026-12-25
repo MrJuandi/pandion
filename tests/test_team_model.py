@@ -425,6 +425,12 @@ class TestTraining(unittest.TestCase):
         self.assertEqual({key: evaluation[key] for key in ("team", "blind_team", "action_skip")},
                          {"team": "separate", "blind_team": True, "action_skip": True})
 
+        for option in (["--fleet-size", "2"], ["--fleet-size", "2", "--blind-team", "--team", "separate"]):  # what it was trained with
+            self.assertEqual(self.evaluate(case, *option)[0], 0, option)
+        code, message = self.evaluate(case, "--fleet-size", "3")
+        self.assertEqual(code, 2)
+        self.assertIn("--fleet-size 3 conflicts with the training report (2)", message)
+
         for wrong in ({"blind_team": False}, {"team": "one"}):
             case.report.write_text(json.dumps({**report, **wrong}))
             with self.subTest(wrong), self.assertRaisesRegex(ValueError, "binding mismatch"):
@@ -432,6 +438,31 @@ class TestTraining(unittest.TestCase):
         for wrong in ({"team": "separate"}, {"blind_team": True, "recurrent": False}, {}):
             with self.subTest(wrong), self.assertRaises(RuntimeError):  # a loader that forgets an option cannot fly the weights
                 ppo.build_policy_model(flown, **MODEL, **wrong).load_state_dict(torch.load(case.weights, weights_only=True))
+
+    def evaluate(self, case, *options):
+        errors = io.StringIO()
+        with patch("sys.argv", ["geographic_ppo", "--synthetic", "--scenarios-dir", str(case.root / "family"), "--eval", "--checkpoint", str(case.weights),
+                                "--training-report", str(case.report), "--eval-scenarios", "1", "--input-mode", "cells", "--action-mode", "frontier",
+                                *options]), \
+                test_training_state.redirect_stdout(io.StringIO()), redirect_stderr(errors):
+            try:
+                ppo.main()
+            except SystemExit as stop:
+                return stop.code, errors.getvalue()
+        return 0, ""
+
+    def test_options_that_contradict_a_report_of_one_network_are_refused(self):
+        case = self.case()
+        case.args.remove("--team"), case.args.remove("separate")
+        case.args[case.args.index("--updates") + 1] = "1"
+        case.run_cli("--train")
+        for option, message in ((["--team", "separate", "--fleet-size", "2"], "--team separate conflicts"),
+                                (["--team", "separate", "--blind-team", "--fleet-size", "2"], "--team separate conflicts"),
+                                (["--blind-team", "--feedforward", "--fleet-size", "2"], "--blind-team True conflicts")):
+            with self.subTest(option):
+                code, error = self.evaluate(case, *option)
+                self.assertEqual(code, 2)
+                self.assertIn(message, error)
 
     def test_batched_training_moves_both_networks(self):
         random.seed(0)

@@ -1329,6 +1329,9 @@ def main() -> None:
         candidates = [candidate_checkpoint(args.checkpoint, args.seed + i, args.candidates) for i in range(args.candidates)] if args.select else []
         weights = [Path(f"{path}{suffix}") for path in (args.checkpoint, *candidates) for suffix in ("", ".partial", ".best", ".artifact.json")]
     try:
+        if not args.eval:  # training writes the weights: they cannot land on what it reads
+            for path in weights:
+                protect_inputs(path, *inputs)
         protect_inputs(args.state, args.output, *inputs, *weights)
         if args.output is not None:
             from .imagery_acquire import imagery_inputs
@@ -1444,6 +1447,7 @@ def main() -> None:
             smoke_scenarios,
             updates=1,
             episodes_per_update=1,
+            lr=args.lr,
             recurrent=recurrent,
             device=device,
             resume_checkpoint=args.resume,
@@ -1669,6 +1673,11 @@ def main() -> None:
             configured_water = config.get("water_model", {})
             if any(key not in configured_water or configured_water[key] != value for key, value in water_model.items()):
                 parser.error("water model flags conflict with the training report")
+            asked = {"--team": (args.team, "one", config.get("team") or "one"), "--blind-team": (args.blind_team, False, bool(config.get("blind_team"))),
+                     "--fleet-size": (args.fleet_size, 1, config["fleet_size"])}
+            for option, (value, default, trained_with) in asked.items():
+                if value not in (default, trained_with):
+                    parser.error(f"{option} {value} conflicts with the training report ({trained_with})")
         target_scenarios = load_split(args.split, config["fleet_size"], config.get("water_model", {}))
         if args.eval_scenarios is not None:
             target_scenarios = target_scenarios[:args.eval_scenarios]
