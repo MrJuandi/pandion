@@ -125,6 +125,14 @@ class TestDecisions(unittest.TestCase):
                     self.assertEqual({a == 0 for a in branch["actions"]}, {numbers[branch["decision"]] == 0})
                 if hasattr(os, "fork"):
                     self.assertEqual(vine_episode(model, self.scenario, actions, chosen, snapshot=True, **options), branches)
+                    trail = []
+                    torch.manual_seed(0)
+                    with torch.no_grad():
+                        again, _ = ppo.rollout_geographic(model, self.scenario, trail=trail, **FLIGHT)
+                    actions = [int(r["action"]) for r in again]
+                    chosen = [0, len(again) - 1]
+                    self.assertEqual(vine_episode(model, self.scenario, actions, chosen, snapshot=True, trail=trail, **options),
+                                     vine_episode(model, self.scenario, actions, chosen, **options))
 
     def test_batched_and_worker_collection_give_the_serial_records(self):
         for options in ({"team": "separate"}, {"team": "separate", "blind_team": True}, {"team": "separate", "recurrent": False},

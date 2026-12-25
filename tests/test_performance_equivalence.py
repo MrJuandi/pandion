@@ -83,6 +83,26 @@ class EnvironmentShortcuts(unittest.TestCase):
             self.assertEqual(private, reference)
         self.assertIsNone(_copy(None))
 
+    def test_a_shared_observation_is_the_usual_one_and_its_candidates_are_worked_out_once(self):
+        from pandion import policies
+        for burning in (True, False):
+            plain = GeographicTrainingEnv(flight_scenario(burning), action_mode="frontier")
+            shared = GeographicTrainingEnv(flight_scenario(burning), action_mode="frontier", share_observations=True)
+            expected, seen, done, step = plain.reset(), shared.reset(), False, 0
+            while not done:
+                self.assertEqual(seen, expected)
+                before = deepcopy(seen)
+                with patch.object(policies, "_candidate_cells", wraps=policies._candidate_cells) as compute:
+                    mask = shared.action_mapper().compute_mask(seen)
+                    self.assertEqual(mask, plain.action_mapper().compute_mask(before))
+                    self.assertEqual(sum(call.args[0] is seen for call in compute.call_args_list), 0 if step else 1)
+                action = [i for i, ok in enumerate(mask) if ok][-1 - step % sum(mask)]
+                (expected, reward, done, _), (following, other, finished, _) = plain.step_discrete(action), shared.step_discrete(action)
+                self.assertEqual((reward, done), (other, finished))
+                self.assertEqual(seen, before)  # the simulator does not touch what it has delivered
+                seen, step = following, step + 1
+            self.assertEqual(shared.replay, plain.replay)
+
     def test_orders_worked_out_once_match_the_mapper_and_the_current_observation(self):
         for burning in (True, False):
             drops = 0
@@ -119,7 +139,7 @@ class InputShortcuts(unittest.TestCase):
 class LearnedMapShortcuts(unittest.TestCase):
     def test_the_burn_map_is_the_one_of_the_plain_network(self):
         import torch
-        from pandion.learned_burn import _patch_product, _product_is_exact, burn_channels, burn_outputs, load_net
+        from pandion.learned_burn import burn_channels, burn_outputs, load_net
         with tempfile.TemporaryDirectory() as folder:
             path = str(Path(folder) / "arrival.npz")
             random_burn_net(path)
@@ -128,17 +148,27 @@ class LearnedMapShortcuts(unittest.TestCase):
                 x = burn_channels(observation, 3600.0)
                 with torch.no_grad():
                     h = torch.nn.functional.silu(net.inp(torch.from_numpy(x)[None]))
-                    for block in net.blocks[1:-1]:
-                        product, plain = _patch_product(block[0], h), block[0](h)
-                        # Right on every build; the same bits wherever burn_outputs uses it.
-                        torch.testing.assert_close(product, plain, rtol=1e-4, atol=1e-4)
-                        self.assertTrue(torch.equal(product, plain) or not _product_is_exact(path, *x.shape[1:]))
                     for block in net.blocks:
                         h = torch.nn.functional.silu(h + block(h))
                     probs = 1.0 / (1.0 + np.exp(-np.clip(net.out(h)[0].numpy(), -30, 30)))
                 expected = np.where(x[0] > 0, 1.0, np.where(x[24] > 0, probs, 0.0))
                 expected = np.maximum.accumulate(expected, axis=0).astype(np.float32)
                 np.testing.assert_array_equal(burn_outputs(observation, 3600.0, path)[0], expected)
+
+    def test_the_speed_maps_worked_out_ahead_are_those_the_flight_asks_for(self):
+        from pandion import learned_spread
+        scenario, asked = flight_scenario(), {}
+        with patch.object(learned_spread, "_SPEED_CACHE", {}) as cache, patch.object(
+                learned_spread, "learned_head_speed", lambda seen, path: np.full((2, 2), seen["midflame_wind_to_m_s"][0])):
+            for _, observation in flight(scenario):
+                learned_spread.cached_head_speed(observation, "speed.npz")
+            asked.update(cache)
+            cache.clear()
+            learned_spread.keep_scenario_speeds(scenario, "speed.npz")
+            self.assertTrue(asked)
+            self.assertLessEqual(set(asked), set(cache))
+            for key, speeds in asked.items():
+                np.testing.assert_array_equal(cache[key], speeds)
 
     def test_the_fixed_burn_channels_follow_the_terrain_and_fuel(self):
         from pandion import learned_burn
@@ -169,6 +199,83 @@ class LearnedMapShortcuts(unittest.TestCase):
         self.addCleanup(learned_spread._SPEED_CACHE.pop, "test-key", None)
         self.assertEqual(_forked_return(branch), 1.5)
         np.testing.assert_array_equal(learned_spread._SPEED_CACHE["test-key"], speeds)
+
+
+@unittest.skipUnless(HAS_TORCH, "torch not installed")
+class NetworkShortcuts(unittest.TestCase):
+    def test_convolutions_by_strips_have_the_bits_of_torch(self):
+        import torch
+        from pandion.cpu_convolution import _by_strips, _exact_way, convolve
+        for filters, image, stride, padding, dilation in (
+                ((16, 4, 3, 3), (1, 4, 160, 160), 1, 1, 1), ((16, 16, 3, 3), (1, 16, 160, 160), 1, 1, 1),
+                ((32, 16, 4, 4), (1, 16, 160, 160), 4, 0, 1), ((32, 32, 3, 3), (1, 32, 40, 40), 1, 8, 8),
+                ((8, 3, 3, 3), (1, 3, 7, 5), 1, 1, 1)):
+            for scale in (0.1, 30.0):
+                x, w, b = torch.randn(image) * scale, torch.randn(filters), torch.randn(filters[0])
+                expected = torch.nn.functional.conv2d(x, w, b, stride, padding, dilation)
+                self.assertTrue(torch.equal(convolve(x, w, b, stride, padding, dilation), expected))
+                turned = x.to(memory_format=torch.channels_last)  # the same image in another order in memory
+                self.assertTrue(torch.equal(convolve(turned, w, b, stride, padding, dilation),
+                                            torch.nn.functional.conv2d(turned, w, b, stride, padding, dilation)))
+                # Right on every build, also where the bits differ and convolve leaves it to torch.
+                strips = _by_strips(x, w, b, stride, padding, dilation, bool(_exact_way(filters, image, stride, padding, dilation)))
+                torch.testing.assert_close(strips, expected, rtol=1e-4, atol=1e-3)
+
+    def test_the_gradients_of_the_convolution_are_those_of_torch(self):
+        import torch
+        from pandion.image_model import _ConvWithFastBias
+        x, w, b = (torch.randn(shape, dtype=torch.float64, requires_grad=True) for shape in ((3, 4, 12, 12), (5, 4, 4, 4), (5,)))
+        for stride, padding in ((4, 0), (1, 1)):
+            plain, fast = (f(x, w, b, (stride,) * 2, (padding,) * 2) for f in (torch.nn.functional.conv2d, _ConvWithFastBias.apply))
+            self.assertTrue(torch.equal(plain, fast))
+            seed = torch.randn_like(plain)
+            for one, other in zip(torch.autograd.grad(plain, (x, w, b), seed), torch.autograd.grad(fast, (x, w, b), seed)):
+                torch.testing.assert_close(one, other)
+
+    def test_an_episode_on_an_apple_gpu_matches_the_cpu(self):
+        import torch
+        from pandion.image_model import ImageActorCritic
+        if not torch.backends.mps.is_available():
+            self.skipTest("needs an Apple GPU")
+        torch.manual_seed(0)
+        model = ImageActorCritic(cell_channels=6, vector_dim=5, px_per_cell=4, grid_rows=8, grid_cols=8)
+        inputs = torch.rand(7, 3, 32, 32), torch.rand(7, 6, 8, 8), torch.rand(7, 5)
+        found = []
+        for device in ("cpu", "mps"):
+            model.to(device).zero_grad()
+            log_probs, entropy, values = model.evaluate_log_probs(*(t.to(device) for t in inputs),
+                                                                  torch.ones(7, model.action_dim, dtype=torch.bool, device=device))
+            (log_probs[:, 0].sum() + values.square().sum() + entropy.sum()).backward()
+            found.append([log_probs.detach().cpu(), values.detach().cpu(), *[p.grad.cpu().clone() for p in model.parameters()]])
+        for one, other in zip(*found):
+            torch.testing.assert_close(one, other, rtol=1e-3, atol=1e-4)
+
+    def test_records_and_kept_answers_survive_the_trip_between_processes(self):
+        import torch
+        from pandion.geographic_ppo import _pack_records, _pack_trail, _unpack_records, _unpack_trail
+        records = [{"time_s": 60.0 * i, "inputs": (torch.randint(0, 256, (4, 8, 8), dtype=torch.uint8), torch.rand(3)),
+                    "mask": torch.tensor([True, i > 0]), "action": torch.tensor(i), "return": torch.rand(()), "value": 0.1 * i}
+                   for i in range(3)]
+        trail = [(torch.rand(5), (torch.rand(1, 4), torch.rand(1, 4))) for _ in range(3)]
+
+        def same(one, other):
+            if torch.is_tensor(one):
+                self.assertEqual(one.dtype, other.dtype)
+                self.assertTrue(torch.equal(one, other))
+            elif isinstance(one, (list, tuple)):
+                self.assertEqual(len(one), len(other))
+                for pair in zip(one, other):
+                    same(*pair)
+            elif isinstance(one, dict):
+                self.assertEqual(list(one), list(other))
+                same(list(one.values()), list(other.values()))
+            else:
+                self.assertEqual(one, other)
+
+        same(records, _unpack_records(pickle.loads(pickle.dumps(_pack_records(records)))))
+        same(trail, _unpack_trail(pickle.loads(pickle.dumps(_pack_trail(trail)))))
+        same([(row, None) for row, _ in trail], _unpack_trail(_pack_trail([(row, None) for row, _ in trail])))
+        self.assertEqual((_unpack_records(_pack_records([])), _unpack_trail(_pack_trail([]))), ([], []))
 
 
 if __name__ == "__main__":

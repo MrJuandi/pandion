@@ -38,7 +38,23 @@ Training fires only, in hectares, with intervals by activation:
 | Confirmation half (448) | 46.66 | 46.36 | −0.17 [−0.79, +0.51] | +0.13 [−0.62, +0.81] |
 | Growth over 50 ha (277) | 132.32 | 131.58 | +0.30 [−0.90, +1.63] | +1.04 [−0.22, +2.31] |
 
-It burns 0.27 ha less than the finishing rule [−0.46, −0.09]: better in 41 scenarios, equal in 885, worse in 2. It says nothing about the selection or unseen fires, where it has not flown. The next step is to freeze it in `pandion/policies.py` and fly it there once. Script and output: `runs/rules-three-drops-20261225`.
+It burns 0.27 ha less than the finishing rule [−0.46, −0.09]: better in 41 scenarios, equal in 885, worse in 2. Script and output: `runs/rules-three-drops-20261225`.
+
+### Flown once on the selection and unseen fires
+
+Frozen as `finish_limited_heuristic` in `pandion/policies.py`, which repeats the 928 areas of the variant. The criterion was written before these flights, and the finishing rule flew beside it and repeated its recorded areas. Hectares, with intervals by activation (selection) or mapped area (unseen):
+
+| Scenarios | With the limit | Finishing rule | Networks | With the limit − finishing rule | Better / equal / worse | Networks − rule with the limit |
+|---|---|---|---|---|---|---|
+| Selection (128) | 71.19 | 71.54 | 70.90 | −0.35 [−0.81, −0.03], t [−1.13, +0.43] | 9 / 118 / 1 | −0.29 [−1.31, +0.79] |
+| Unseen (312) | 35.29 | 35.31 | 35.02 | −0.02 [−0.03, −0.01], t [−0.03, 0.00] | 5 / 307 / 0 | −0.27 [−0.76, +0.08] |
+
+- **By the criterion it burns less on both sets, but the gain is tiny.** On the unseen fires it changes 5 flights of 312. On selection most of it comes from one fire, EMSR632 (−1.06 ha), and the t interval over the four activations includes zero.
+- **No difference is established between the networks and this rule** on either set.
+- **It becomes the reference of the next training** (D-146), because its mean is lower on both sets, as the criterion asked.
+- It is not a blind test: other rules and all the networks had flown these fires, and a similar rule of the audit the unseen ones.
+
+`python -m experiments.rules.limited {training,test,report} --runs RUNS --out FOLDER` repeats it; `test` refuses to fly twice into the same folder. Criterion, rows and tables: `runs/rules-limited-20261225`.
 
 ## Second round
 

@@ -92,29 +92,6 @@ def load_net(path: str) -> tuple[Any, Any, Any]:
         return net.eval(), data["mu"], data["sd"], minutes
 
 
-def _patch_product(conv: Any, x: Any) -> Any:
-    """``conv(x)`` for a 3x3 dilated convolution of one image: the matrix product torch does, with the
-    patches gathered by one strided copy instead of one element at a time."""
-    import torch
-    d, (channels, rows, cols) = conv.dilation[0], x.shape[1:]
-    padded = torch.nn.functional.pad(x, (d, d, d, d))
-    width = cols + 2 * d
-    patches = padded.as_strided((channels, 3, 3, rows, cols), ((rows + 2 * d) * width, d * width, d, width, 1))
-    product = torch.addmm(conv.bias[:, None], conv.weight.flatten(1), patches.reshape(9 * channels, rows * cols))
-    return product.reshape(1, -1, rows, cols)
-
-
-@lru_cache(maxsize=16)
-def _product_is_exact(path: str, rows: int, cols: int) -> bool:
-    """Whether ``_patch_product`` gives torch's own bits here; other builds may convolve another way."""
-    import torch
-    net = load_net(path)[0]
-    x = torch.randn((1, 32, rows, cols), generator=torch.Generator().manual_seed(0))
-    with torch.no_grad():
-        return all(torch.equal(_patch_product(conv, x), conv(x))
-                   for block in net.blocks for conv in (block[0], block[2]) if conv.dilation[0] > 1)
-
-
 def burn_outputs(observation: dict, horizon_s: float, path: str | Path) -> tuple[np.ndarray, np.ndarray]:
     """([K, rows, cols] probabilities, [K] minutes): reached within each number of minutes (1e9: by the end).
 
@@ -122,15 +99,16 @@ def burn_outputs(observation: dict, horizon_s: float, path: str | Path) -> tuple
     arrival file (D-102) has several, the last of them by the end.
     """
     import torch
+
+    from .cpu_convolution import convolve as product
     net, mu, sd, minutes = load_net(str(path))
     x = burn_channels(observation, horizon_s)
-    exact = _product_is_exact(str(path), *x.shape[1:])
 
     def convolve(conv: Any, h: Any) -> Any:
-        return _patch_product(conv, h) if exact and conv.dilation[0] > 1 else conv(h)
+        return product(h, conv.weight, conv.bias, 1, conv.padding[0], conv.dilation[0])
 
     with torch.no_grad():
-        h = torch.nn.functional.silu(net.inp(torch.from_numpy((x - mu[:, None, None]) / sd[:, None, None])[None].float()))
+        h = torch.nn.functional.silu(convolve(net.inp, torch.from_numpy((x - mu[:, None, None]) / sd[:, None, None])[None].float()))
         for block in net.blocks:
             h = torch.nn.functional.silu(h + convolve(block[2], torch.nn.functional.silu(convolve(block[0], h))))
         logit = net.out(h)[0].numpy()

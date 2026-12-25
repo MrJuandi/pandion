@@ -214,7 +214,7 @@ def fire_line(*heats, now=600.0, arrivals=None, drops=()):
 class FinishStartedTests(unittest.TestCase):
     """Rules that finish a started burning cell before a new one."""
 
-    NAMES = ("finish_dimmest_heuristic", "finish_urgent_heuristic")
+    NAMES = ("finish_dimmest_heuristic", "finish_urgent_heuristic", "finish_limited_heuristic")
 
     def target(self, policy, obs):
         """Index of the fire of ``fire_line`` that the rule attacks."""
@@ -249,6 +249,16 @@ class FinishStartedTests(unittest.TestCase):
         self.assertEqual(self.target("finish_urgent_heuristic", fire_line(150, 159, now=900.0, arrivals=[600.0, 0.0])), 1)
         self.assertEqual(self.target("finish_urgent_heuristic", fire_line(150, 161, now=900.0, arrivals=[600.0, 0.0])), 0)
         self.assertEqual(self.target("finish_dimmest_heuristic", fire_line(150, 159, now=900.0, arrivals=[600.0, 0.0])), 0)
+
+    def test_with_the_limit_a_cell_still_alight_after_three_drops_goes_last(self):
+        for spent in ((0, 0, 0), (0, 0, 0, 0)):
+            obs = fire_line(120, 150, 200, drops=spent)
+            self.assertEqual(self.target("finish_urgent_heuristic", obs), 0)
+            self.assertEqual(self.target("finish_limited_heuristic", obs), 1)
+        # Two drops are not the limit, a started cell still goes before a new one, and a spent cell before nothing.
+        self.assertEqual(self.target("finish_limited_heuristic", fire_line(150, 120, drops=(0, 0))), 0)
+        self.assertEqual(self.target("finish_limited_heuristic", fire_line(120, 150, 200, drops=(0, 0, 0, 2))), 2)
+        self.assertEqual(self.target("finish_limited_heuristic", fire_line(120, drops=(0, 0, 0))), 0)
 
     def test_unburned_cells_are_never_watered_and_with_nothing_burning_it_holds(self):
         obs = fire_line(230)

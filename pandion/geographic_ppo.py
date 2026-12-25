@@ -466,6 +466,7 @@ def rollout_geographic(
     inference_only: bool = False,
     replay_out: list[dict] | None = None,
     reward_reference: str | None = None,
+    trail: list | None = None,
 ) -> tuple[list[dict], dict[str, Any]]:
     """Execute a single rollout of the CL-415 in a geographic scenario.
 
@@ -482,7 +483,8 @@ def rollout_geographic(
     ``metrics["total_reward"]`` and each record's ``reward`` stay unscaled.
 
     The model's ``action_mode`` (tactical by default) selects the action mapper;
-    ``input_mode`` selects legacy rasters or D-49 image inputs.
+    ``input_mode`` selects legacy rasters or D-49 image inputs. ``trail`` receives, for each decision, what
+    ``vine_episode`` needs to branch there without asking the network again.
     """
     _require_torch()
     action_mode = getattr(model, "action_mode", "tactical")
@@ -493,7 +495,7 @@ def rollout_geographic(
     env = team_env(team_inputs.get("blind_team", False))(
         scenario, drop_bonus_per_cell=drop_bonus_per_cell, action_mode=action_mode,
         drop_distances=getattr(model, "drop_distances", (0,)), reward_reference=reward_reference,
-        record_observations=replay_out is not None)
+        record_observations=replay_out is not None, share_observations=True)
     observation = env.reset(seed=scenario.get("seed"))
     mapper = env.action_mapper()
     tensorizer = make_input_tensorizer(scenario, input_mode=input_mode, imagery_dir=imagery_dir,
@@ -511,6 +513,7 @@ def rollout_geographic(
     done = False
     state = None
     is_recurrent = getattr(model, "recurrent", False)
+    kept = {} if trail is None else {"trail": trail}
 
     while not done:
         if skip_forced:
@@ -529,12 +532,12 @@ def rollout_geographic(
         with torch.no_grad():
             if is_recurrent:
                 action, log_prob, _, value, next_state = model.get_action(
-                    *inputs, mask, deterministic=deterministic, state=state
+                    *inputs, mask, deterministic=deterministic, state=state, **kept
                 )
                 state = next_state
             else:
                 action, log_prob, _, value = model.get_action(
-                    *inputs, mask, deterministic=deterministic
+                    *inputs, mask, deterministic=deterministic, **kept
                 )
 
         decision_time_s = float(observation["time_s"])
@@ -776,35 +779,111 @@ def evaluate_geographic_policy(
 _WORKER_MODELS: dict[str, Any] = {}
 
 
-def _rollout_task(task: tuple) -> tuple[list[dict], dict[str, Any]]:
-    """Worker-process rollout on CPU with the current weights (D-64)."""
-    build_kwargs, state_dict, scenario, rollout_kwargs, seed = task
+def _worker_model(build_kwargs: dict, state_dict: dict, scenario: dict) -> Any:
+    """This worker's CPU model with the current weights."""
     torch.set_num_threads(1)
     key = repr((sorted(build_kwargs.items()), bool(scenario.get("water_model", {}).get("burning_cells"))))
     model = _WORKER_MODELS.get(key)
     if model is None:
         model = build_policy_model(scenario, **build_kwargs)
         _WORKER_MODELS[key] = model
-    model.load_state_dict(state_dict)
+    model.load_state_dict({key: torch.from_numpy(value) for key, value in state_dict.items()})
+    return model
+
+
+def _rollout_task(task: tuple) -> tuple[list[dict], dict[str, Any]]:
+    """Worker-process rollout on CPU with the current weights (D-64)."""
+    build_kwargs, state_dict, scenario, rollout_kwargs, seed = task
+    model = _worker_model(build_kwargs, state_dict, scenario)
     torch.manual_seed(seed)
     kwargs = {"deterministic": False, **rollout_kwargs}
     with torch.no_grad():
         return rollout_geographic(model, scenario, device=None, **kwargs)
 
 
+def _pack_records(records: list[dict]) -> dict[str, Any]:
+    """Decision records as one array per field: far cheaper to send to another process and to the GPU than one
+    tensor per field and decision (D-148)."""
+    return {key: (tuple(torch.stack(part).numpy() for part in zip(*(r[key] for r in records))) if key == "inputs"
+                  else torch.stack([r[key] for r in records]).numpy() if torch.is_tensor(value)
+                  else [r[key] for r in records])
+            for key, value in (records[0].items() if records else ())}
+
+
+def _unpack_records(packed: dict[str, Any], device: Any = None) -> list[dict]:
+    """The records of ``_pack_records``, as views of one tensor per field on ``device``."""
+    fields = {key: (list(zip(*(torch.from_numpy(part).to(device) for part in value))) if key == "inputs"
+                    else torch.from_numpy(value).to(device).unbind() if hasattr(value, "dtype") else value)
+              for key, value in packed.items()}
+    return [dict(zip(fields, values)) for values in zip(*fields.values())]
+
+
+def _pack_trail(trail: list) -> tuple:
+    """Log-probabilities and next recurrent states of an episode, as arrays."""
+    states = [state for _, state in trail]
+    return (torch.stack([log_probs for log_probs, _ in trail]).numpy() if trail else None,
+            tuple(torch.stack(part).numpy() for part in zip(*states)) if trail and states[0] is not None else None)
+
+
+def _unpack_trail(packed: tuple) -> list:
+    log_probs, states = packed
+    if log_probs is None:
+        return []
+    return list(zip(torch.from_numpy(log_probs).unbind(),
+                    [None] * len(log_probs) if states is None else zip(*(torch.from_numpy(part).unbind() for part in states))))
+
+
+def _prepare_task(task: tuple) -> dict[str, dict]:
+    """What an episode needs and does not depend on the weights: the flight of the reference rule and the learned speed
+    maps. The workers do it for the next update while the GPU learns (D-148)."""
+    from .geographic_training_env import _REFERENCE_CACHE, reference_area_curve
+    from .learned_spread import _SPEED_CACHE, keep_scenario_speeds
+
+    scenario, reward_reference, learned_speed = task
+    torch.set_num_threads(1)
+    _SPEED_CACHE.clear()
+    _REFERENCE_CACHE.clear()
+    if reward_reference:
+        reference_area_curve(scenario, reward_reference)
+    if learned_speed:
+        keep_scenario_speeds(scenario, learned_speed)
+    return {"speed_maps": dict(_SPEED_CACHE), "reference": dict(_REFERENCE_CACHE)}
+
+
+def _collect_task(task: tuple) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """``_rollout_task`` with packed records that also returns what the branches of the episode would compute again
+    (D-147): the network's answer at each decision, the learned speed maps and the reference curve, with the seconds
+    that the episode took. The task may bring what ``_prepare_task`` worked out."""
+    from .geographic_training_env import _REFERENCE_CACHE
+    from .learned_spread import _SPEED_CACHE
+
+    started = time.monotonic()
+    _SPEED_CACHE.clear()  # what is left afterwards belongs to this episode
+    _REFERENCE_CACHE.clear()
+    trail: list = []
+    build_kwargs, state_dict, scenario, rollout_kwargs, seed, prepared = task
+    if prepared:
+        _SPEED_CACHE.update(prepared["speed_maps"])
+        _REFERENCE_CACHE.update(prepared["reference"])
+    records, metrics = _rollout_task((build_kwargs, state_dict, scenario, {**rollout_kwargs, "trail": trail}, seed))
+    return _pack_records(records), metrics, {"trail": _pack_trail(trail), "speed_maps": dict(_SPEED_CACHE), "reference": dict(_REFERENCE_CACHE),
+                              "seconds": time.monotonic() - started}
+
+
 def _vine_task(task: tuple) -> list[dict[str, Any]]:
     """Worker-process branching of one collected episode on CPU (D-85)."""
-    build_kwargs, state_dict, scenario, decision_actions, chosen, vine_kwargs = task
-    torch.set_num_threads(1)
-    key = repr((sorted(build_kwargs.items()), bool(scenario.get("water_model", {}).get("burning_cells"))))
-    model = _WORKER_MODELS.get(key)
-    if model is None:
-        model = build_policy_model(scenario, **build_kwargs)
-        _WORKER_MODELS[key] = model
-    model.load_state_dict(state_dict)
+    from .geographic_training_env import _REFERENCE_CACHE
+    from .learned_spread import keep_speed_maps
+
+    build_kwargs, state_dict, scenario, decision_actions, chosen, vine_kwargs, known = task
+    model = _worker_model(build_kwargs, state_dict, scenario)
     model.eval()
+    keep_speed_maps(known["speed_maps"])
+    _REFERENCE_CACHE.update(known["reference"])
     # Workers run on CPU, so branches can be forked from one replay (D-90); results are identical.
-    return vine_episode(model, scenario, decision_actions, chosen, snapshot=hasattr(os, "fork"), **vine_kwargs)
+    snapshot = hasattr(os, "fork")
+    return vine_episode(model, scenario, decision_actions, chosen, snapshot=snapshot,
+                        trail=_unpack_trail(known["trail"]) if snapshot else None, **vine_kwargs)
 
 
 def attach_vine_samples(records: list[dict], branches: list[dict[str, Any]], device: Any = None) -> int:
@@ -982,7 +1061,7 @@ def train_geographic_ppo(
         eval_kwargs = {"deterministic": True, "skip_forced": skip_forced, "drop_bonus_per_cell": drop_bonus_per_cell,
                        **input_options}
         if pool is not None:
-            weights = {k: v.detach().cpu() for k, v in model.state_dict().items()}
+            weights = {k: v.detach().cpu().numpy() for k, v in model.state_dict().items()}
             tasks = [(build_kwargs, weights, scenario, eval_kwargs, 0) for scenario in selection_scenarios]
             results = [metrics for _, metrics in pool.map(_rollout_task, tasks)]
         else:
@@ -1073,12 +1152,9 @@ def train_geographic_ppo(
             from concurrent.futures import ProcessPoolExecutor
             pool = resources.enter_context(ProcessPoolExecutor(
                 rollout_workers, mp_context=multiprocessing.get_context("spawn")))
-        for update_idx in range(start_update, updates):
-            started = time.monotonic()
-            batch_records, batch_metrics = [], []
-            rollout_kwargs = {"gae_lambda": gae_lambda, "normalize_advantages": not batch_normalized, "gamma": gamma,
-                              "skip_forced": skip_forced, "drop_bonus_per_cell": drop_bonus_per_cell,
-                              "reward_reference": reward_reference, **input_options}
+
+        def draw_scenarios() -> list[dict]:
+            """The fires of an update, turned or mirrored with ``augment``."""
             if scenario_weights:  # D-103: oversample some training fires; unlisted ones weigh 1
                 chosen = random.choices(dev_scenarios, k=episodes_per_update, weights=[
                     float(scenario_weights.get(sc["scenario_id"], 1.0)) for sc in dev_scenarios])
@@ -1086,20 +1162,80 @@ def train_geographic_ppo(
                 chosen = [random.choice(dev_scenarios) for _ in range(episodes_per_update)]
             if augment:
                 from .augmentation import NUM_TRANSFORMS, augment_scenario
-                picks = [random.randrange(NUM_TRANSFORMS) for _ in chosen]
-                chosen = [augmented.setdefault((sc["scenario_id"], t), augment_scenario(sc, t))
-                          for sc, t in zip(chosen, picks)]
+                keys = [(sc["scenario_id"], random.randrange(NUM_TRANSFORMS)) for sc in chosen]
+                for sc, key in zip(chosen, keys):
+                    if key not in augmented:
+                        augmented[key] = augment_scenario(sc, key[1])
+                chosen = [augmented[key] for key in keys]
+            return chosen
+
+        ahead: dict[int, Any] = {}  # id of a scenario object: what the workers prepared for its episode
+        for update_idx in range(start_update, updates):
+            started = time.monotonic()
+            batch_records, batch_metrics = [], []
+            rollout_kwargs = {"gae_lambda": gae_lambda, "normalize_advantages": not batch_normalized, "gamma": gamma,
+                              "skip_forced": skip_forced, "drop_bonus_per_cell": drop_bonus_per_cell,
+                              "reward_reference": reward_reference, **input_options}
+            chosen = draw_scenarios()
+            vine_kwargs = {"branch_actions": vine_actions, "skip_forced": skip_forced,
+                           "drop_bonus_per_cell": drop_bonus_per_cell, "reward_reference": reward_reference,
+                           **input_options}
+
+            def vine_job(records: list[dict], scenario: dict, states: int) -> tuple:
+                """Actions of the episode, decisions to branch and seed; drawn in the order of the episodes."""
+                times = None if vine_weighting == "uniform" else remaining_time_weights(
+                    [r["time_s"] for r in records], scenario["fire"]["horizon_s"])
+                return ([int(r["action"]) for r in records], choose_vine_decisions(len(records), states, random, times),
+                        random.randrange(2 ** 31))
+
+            branching: dict[int, Any] = {}  # episode: its branches, asked of the workers
             if backend is not None:
                 batch_records, batch_metrics = rollout_geographic_batch(
                     model, chosen, device=device, rollout_envs=rollout_envs,
                     backend=backend, **rollout_kwargs)
             elif pool is not None:
-                state_dict = {k: v.detach().cpu() for k, v in model.state_dict().items()}
+                # Arrays travel to a worker as plain bytes; every tensor would open a shared file of its own.
+                state_dict = {k: v.detach().cpu().numpy() for k, v in model.state_dict().items()}
                 tasks = [(build_kwargs, state_dict, sc, rollout_kwargs, random.randrange(2**31))
                          for sc in chosen]
-                for records, metrics in pool.map(_rollout_task, tasks):
-                    batch_records.append(_to_device(records, device))
-                    batch_metrics.append(metrics)
+                if not vine_states:
+                    for records, metrics in pool.map(_rollout_task, tasks):
+                        batch_records.append(_to_device(records, device))
+                        batch_metrics.append(metrics)
+                else:
+                    waiting: dict[int, tuple] = {}  # episode: (expected seconds, task)
+
+                    def branch_longest() -> None:
+                        index = max(waiting, key=lambda i: waiting[i][0])
+                        branching[index] = pool.submit(_vine_task, waiting.pop(index)[1])
+
+                    def wait_for_worker(index: int, records: list[dict], known: dict, states: int) -> None:
+                        actions, picked, seed = vine_job(records, chosen[index], states)
+                        steps = sum(len(records) - decision for decision in picked)
+                        waiting[index] = (steps * known["seconds"] / max(len(records), 1),
+                                          (build_kwargs, state_dict, chosen[index], actions, picked,
+                                           {**vine_kwargs, "seed": seed}, known))
+
+                    all_known = []
+                    for index, collected in enumerate([
+                            pool.submit(_collect_task, (*task, ahead[id(task[2])].result() if id(task[2]) in ahead else None))
+                            for task in tasks]):
+                        packed, metrics, known = collected.result()
+                        records = _unpack_records(packed)
+                        if vine_allocation == "uniform":
+                            wait_for_worker(index, records, known, vine_states)
+                            if len(tasks) - index <= rollout_workers:  # no episode left to start: this worker is free
+                                branch_longest()
+                        else:
+                            all_known.append(known)
+                        batch_records.append(_unpack_records(packed, device))
+                        batch_metrics.append(metrics)
+                    if vine_allocation == "growth":
+                        growth = [m["final_burned_ha"] - m["initial_burned_ha"] for m in batch_metrics]
+                        for index, states in enumerate(allocate_vine_states([len(r) for r in batch_records], growth, vine_states)):
+                            wait_for_worker(index, batch_records[index], all_known[index], states)
+                    while waiting:
+                        branch_longest()
             else:
                 for scenario in chosen:
                     records, metrics = rollout_geographic(model, scenario, device=device, deterministic=False,
@@ -1125,37 +1261,32 @@ def train_geographic_ppo(
             vine_seconds = 0.0
             if vine_states:
                 vine_started = time.monotonic()
-                vine_kwargs = {"branch_actions": vine_actions, "skip_forced": skip_forced,
-                               "drop_bonus_per_cell": drop_bonus_per_cell, "reward_reference": reward_reference,
-                               **input_options}
-                if vine_allocation == "growth":
-                    growth = [m["final_burned_ha"] - m["initial_burned_ha"] for m in batch_metrics]
-                    per_episode = allocate_vine_states([len(r) for r in batch_records], growth, vine_states)
+                if branching:
+                    branches = [branching[index].result() for index in range(len(batch_records))]
                 else:
-                    per_episode = [vine_states] * len(batch_records)
-                jobs = [(scenario, [int(r["action"]) for r in records],
-                         choose_vine_decisions(
-                             len(records), states, random,
-                             None if vine_weighting == "uniform" else remaining_time_weights(
-                                 [r["time_s"] for r in records], scenario["fire"]["horizon_s"])),
-                         random.randrange(2 ** 31))
-                        for scenario, records, states in zip(chosen, batch_records, per_episode)]
-                if pool is not None:
-                    weights = {k: v.detach().cpu() for k, v in model.state_dict().items()}
-                    branches = list(pool.map(_vine_task, [
-                        (build_kwargs, weights, scenario, actions, picked, {**vine_kwargs, "seed": seed})
-                        for scenario, actions, picked, seed in jobs]))
-                else:
+                    if vine_allocation == "growth":
+                        growth = [m["final_burned_ha"] - m["initial_burned_ha"] for m in batch_metrics]
+                        per_episode = allocate_vine_states([len(r) for r in batch_records], growth, vine_states)
+                    else:
+                        per_episode = [vine_states] * len(batch_records)
+                    jobs = [vine_job(records, scenario, states)
+                            for scenario, records, states in zip(chosen, batch_records, per_episode)]
                     with torch.no_grad():
-                        branches = [vine_episode(model, scenario, actions, picked, seed=seed, device=device,
-                                                 **vine_kwargs)
-                                    for scenario, actions, picked, seed in jobs]
+                        branches = [vine_episode(model, scenario, actions, picked, seed=seed, device=device, **vine_kwargs)
+                                    for scenario, (actions, picked, seed) in zip(chosen, jobs)]
                 for records, episode_branches in zip(batch_records, branches):
                     attach_vine_samples(records, episode_branches, device)
                 vine_seconds = time.monotonic() - vine_started
             progress = update_idx / max(updates - 1, 1)
             current_entropy = (entropy_coef if entropy_coef_final is None
                                else entropy_coef + (entropy_coef_final - entropy_coef) * progress)
+            if pool is not None and vine_states and update_idx + 1 < updates:
+                # The next fires are known by looking ahead in the random numbers, which are then put back.
+                before = random.getstate()
+                following = {id(sc): sc for sc in draw_scenarios()}
+                random.setstate(before)
+                ahead = {key: pool.submit(_prepare_task, (sc, reward_reference, input_options.get("learned_speed")))
+                         for key, sc in following.items()}
             diagnostics: dict[str, Any] = {}
             loss = ppo_update_geographic(model, optimizer, batch_records, epochs=ppo_epochs,
                                          minibatches=minibatches, normalize_advantages=batch_normalized,

@@ -1,6 +1,6 @@
 # The next training: a proposal
 
-**Status: proposal of 2026-12-25. Nothing here has been trained, and the owner decides what is.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
+**Status: proposal of 2026-12-25. Only seed 42 of step 1 has been trained ([result](#step-1-in-detail)); the owner decides the rest.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
 (D-126) ended "not clear" and does not change the order.
 
 ## What is known
@@ -15,8 +15,10 @@
 - **The training may have stopped too soon,** although the last two networks finished say otherwise ([below](#had-the-training-finished)).
 - **The networks do not agree with each other.** With several burning cells to choose from, two of them take the same one 52 % of the time.
 - **More of the same tuning of rules does not help.** 116 written variants were tried in two rounds; the second found nothing worth flying.
-- **The rule can still be a little better if it knows the three-drop limit:** 0.27 ha less on the training fires [−0.46, −0.09]
+- **The rule is a little better if it knows the three-drop limit:** 0.27 ha less on the training fires [−0.46, −0.09], 0.35 on selection and 0.02 on the unseen ones
   ([detail](../experiments/rules/README.md#with-the-three-drop-limit)). The networks can learn that limit, so it is the fairer reference.
+- **Copying good plans does not work so far.** [Three readings](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans), the last with plans that survive a change of weather, end no better than the rule.
+- **A training is now much shorter.** An update takes 16 s instead of the 37 of the D-126 code, [with the same flights and, on the GPU, the same learning up to rounding](TRAINING_PERFORMANCE.md#second-round-the-same-day-d-148).
 
 ## Had the training finished?
 
@@ -36,7 +38,7 @@ An earlier attempt to go on from finished weights, with older inputs, gained not
 
 ## What a next training has to show
 
-- **Against whom:** the finishing rule with the three-drop limit, frozen and flown once on the selection and unseen fires before the training starts; if it is not better there, `finish_urgent_heuristic`. Same observation, fleet and water. The fair rule and direct attack are reported beside it.
+- **Against whom:** `finish_limited_heuristic`, the finishing rule with the three-drop limit. It was frozen and [flown once](../experiments/rules/README.md#flown-once-on-the-selection-and-unseen-fires) on the selection and unseen fires, and its mean is lower than that of `finish_urgent_heuristic` on both (D-146). Same observation, fleet and water. The fair rule and direct attack are reported beside it.
 - **Where:** first on the selection fires, then once on fires that no training and no rule has used. EMSR837 and EMSR590 have been flown many times and can no longer confirm anything.
 - **How much:** at least 1 ha less on the cases that grow over 10 ha, with the t interval over mapped areas below 0.
 - **With how many areas:** taking the spread between today's areas and 16 cases in each, the mean of three networks needs about 6 new areas to show a difference of 3 ha
@@ -48,23 +50,51 @@ One change at a time, with its criterion written before training.
 
 | # | What | Cost | Continue if |
 |---|---|---|---|
-| 1 | **Twice as long** ([command](#command-of-step-1)): the same recipe for 500 updates, with the exploration bonus falling over the 500. Seed 42 first, then 43 and 44 | 5 to 7 hours per network, from the time per update of the D-126 folds; perhaps less with the faster flights of D-135 | On the selection fires, the mean of its last three checkpoints is at least 1 ha under that of the arm `one` of step 2 with the same seed, which has the usual length and the same code. If not, more length alone is not the answer |
-| 2 | **One network or two:** the six trainings of [experiments/teams](../experiments/teams/README.md) | 14 to 18 hours; ready to start, not started | Its own criterion |
+| 1 | **Twice as long** ([detail](#step-1-in-detail)): the same recipe for 500 updates, against the same one for 250, seed 42 | About 4 hours the two, estimated from the measured update | The two conditions of the detail. Then seeds 43 and 44, about 6.5 hours more. **Seed 42 meets both**; seeds 43 and 44 wait for the owner |
+| 2 | **One network or two:** the six trainings of [experiments/teams](../experiments/teams/README.md) | 14 to 18 hours with its frozen code (`ff8525c`), about 8 with D-148, which means freezing it again; not started | Its own criterion |
 | 3 | **The corrected family** (D-129): slopes, enough starting cells in every area. New scenarios, maps fitted again, rules flown again | About a day, and it ends the comparison with D-107 | Done once, with the recipe that comes out of 1 and 2 |
 | 4 | **New difficult fires** for the final test, with the criterion written first | Days: fuel, terrain, images, water | Needed for any claim, whatever the recipe |
 
-### Command of step 1
+### Step 1 in detail
 
-The fires of EMSR837 are left out and not flown at the end, so that nothing is seen of them. Run it from commit `ff8525c`, the one that the six trainings of step 2 are pinned to, so that only the length differs. It needs the scenarios, images and learned maps in `runs/`, which are not published yet. Run it again after a stop: it goes on.
+**What.** Two networks from scratch, seed 42, same commit and learned maps: one of 250 updates (the control) and one of 500, with the exploration bonus falling over its whole length. Nothing else changes. The control also serves as `one-42` of step 2 if the six trainings use that same commit.
+
+**Why this one first.** It is the cheapest question still open and it changes one thing. The curves fall when the exploration does, which may be all there is to it: this separates the two.
+
+**How long.** About 1 hour 10 minutes to 1.5 hours for the control and 2 hours 20 minutes to 3 hours for the long one. It is an estimate: only single updates were measured, with the Mac doing nothing else.
+
+**How to know if it worked,** on the selection fires, with the mean of the last three checkpoints of each network (450, 475 and 500 against 200, 225 and 250):
+
+1. The long one burns at least 1 ha less than the control.
+2. The long one burns less than the 71.19 ha of `finish_limited_heuristic`.
+
+- **Both:** worth going on. Seeds 43 and 44 are trained the same way, and the step succeeds if the mean of the three pairs keeps the 1 ha with the same sign in all three.
+- **Only one, or none:** more length alone is not the answer. It stops there and the next step is chosen again.
+
+One pair cannot prove anything: the three D-107 networks differ by up to 0.6 ha in that mean, and five networks of D-126 by up to 3.2, though each trained on other fires. It only says whether to spend the other seven hours. And selection fires cannot confirm a claim, because they choose the weights: that needs [new difficult fires](NEW_FIRES.md), about 10 areas to see 2 ha.
+
+**Result of seed 42 (2026-12-25): both conditions are met.** Trained from commit 9cf4adb without interruptions; 1 h 07 min and 2 h 09 min. Mean hectares on the selection fires:
+
+| Network | Last three checkpoints | Their mean | Best checkpoint |
+|---|---|---:|---:|
+| 250 updates (control) | 73.05, 71.77, 73.02 | 72.61 | 71.77 |
+| 500 updates | 71.06, 70.41, 69.83 | **70.43** | 69.83 |
+| `finish_limited_heuristic` | | 71.19 | |
+
+The long one burns 2.18 ha less than the control and 0.76 less than the rule. By the criterion, seeds 43 and 44 are worth training, about 6.5 hours more; they wait for the owner.
+Part of the 2.18 may be a weak control: the three D-107 networks, also of 250 updates, have means of 71.07, 71.54 and 71.68, so against them the long one gains 0.6 to 1.3 ha. They were trained with older code and only one zone of EMSR837 left out, so that comparison is a guide and not part of the criterion. One pair proves nothing, and these fires choose the weights. Reports: `runs/length-20261225`.
+
+**Commands.** The fires of EMSR837 are left out and not flown at the end, so that nothing is seen of them. Both run from one commit that includes D-148. They need the scenarios, images and learned maps in `runs/`, which are not published yet. Run the same command again after a stop: it goes on.
 
 ```sh
-UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 OUT=runs/longer STATE=runs/longer/seed42.state experiments/headline-d107/train.sh 42
+UPDATES=250 HOLDOUT="" EXCLUDE=EMSR837 OUT=runs/length-250 STATE=runs/length-250/seed42.state experiments/headline-d107/train.sh 42
+UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 OUT=runs/length-500 STATE=runs/length-500/seed42.state experiments/headline-d107/train.sh 42
 ```
 
 ### Two ideas that need a decision first
 
 - **Examples taken from good plans.** The plans of the search are not used for teaching (D-139). Others have done it with success in problems where only the outside is uncertain
-  ([RELATED_WORK](RELATED_WORK.md#7-teaching-a-network-with-plans-made-by-someone-who-knows-the-future)). Two small tests, the second with twice the examples, did not improve on the rule: see [experiments/ceiling](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans).
+  ([RELATED_WORK](RELATED_WORK.md#7-teaching-a-network-with-plans-made-by-someone-who-knows-the-future)). Three small tests did not improve on the rule: see [experiments/ceiling](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans).
 - **What to say if it does not work.** If a longer training does not beat the rule either, the honest conclusion for this simulator is that a simple rule is enough, and the README should say it first.
 
 ## Already tried, not worth repeating as it was

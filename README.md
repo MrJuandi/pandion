@@ -31,7 +31,7 @@ Inside this simulator, with three networks trained from different random seeds (
 | No aircraft | 46.13 | −11.11 | [−17.23, −5.87] | not reported |
 
 - **Direct attack:** not established, since resampling seeds or single scenarios ([−0.66, +0.06]) includes zero. 189 of 312 scenarios tie.
-- **Finishing rule:** designed on half of the training fires and frozen before flying the unseen ones, but a similar rule had flown there before. No established difference does not prove the two are equal. Given the three-drop limit of the water model, which the networks can learn, the rule burns 0.27 ha less on the training fires; that version has not flown the unseen ones.
+- **Finishing rule:** designed on half of the training fires and frozen before flying the unseen ones, but a similar rule had flown there before. No established difference does not prove the two are equal. Given the three-drop limit of the water model, which the networks can learn, the rule burns 0.27 ha less on the training fires and 0.02 less on the unseen ones, where the networks are again level with it (−0.27 [−0.76, +0.08]).
 - In 178 of the 312 the fire grows 10 ha or less without aircraft, and nothing separates good controllers.
 
 **Final test, flown once** on 24 scenarios from two fires in France and Italy, with a [criterion written before](docs/RESERVED_TEST.md). The networks burned 1.69 ha less than the fair rule (99 % upper limit −0.50), so the criterion was met. Against direct attack they were not worse by more than 1 ha (+0.06 ha, upper limit +0.15) and not better. **These fires were easy:** direct attack stopped 22 of the 24 with no growth. The limits cover variation within these fires, not between fires.

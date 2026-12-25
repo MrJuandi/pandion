@@ -111,7 +111,7 @@ Together, old against new code on the six scenarios (CPU seconds of three scenar
 | | branches | 12.68 [11.45–13.86] | 7.37 [6.27–9.56] |
 | | both, ratio | 1 | **0.63** [0.60–0.75] |
 
-Times are process CPU time of the worker and its branches on an M3 Pro, one thread, old and new code alternating, with the caches of learned maps and reference curves emptied before each task. Another training was using the machine, hence the wide ranges; the last two steps are not established by CPU time alone (a repeat of the last one gave 0.97 [0.80–1.00]). Instructions executed hardly depend on the load (two runs differ by about 1 %) and were counted on three scenarios. The duration of a whole training update was not measured.
+Times are process CPU time of the worker and its branches on an M3 Pro, one thread, old and new code alternating, with the caches of learned maps and reference curves emptied before each task. Another training was using the machine, hence the wide ranges; the last two steps are not established by CPU time alone (a repeat of the last one gave 0.97 [0.80–1.00]). Instructions executed hardly depend on the load (two runs differ by about 1 %) and were counted on three scenarios. The duration of a whole training update was measured later ([below](#a-whole-update-measured-and-shortened-2026-12-25)).
 
 **Equality.** Reference outputs of the previous code were recorded for 28 scenarios of 21 areas (one and two aircraft, water on burning cells or not, capped and free drops, a lost aircraft, all map orientations, 22 with real-time and 6 with delayed observations): replays of five rules, observations, rewards and masks at every step, every input tensor, actions, log-probabilities, values and branch returns. The 14,779 digests are identical after each of the four changes. The delayed cases use the legacy inputs, as image inputs need real-time observations. No scenario of EMSR837, EMSR590, EMSR592 or EMSR600 was used. `tests/test_performance_equivalence.py` keeps small versions of these checks.
 
@@ -121,6 +121,92 @@ published code (`2df5075`) and with the new one. The 140 flights have the same o
 The product that replaces the dilated convolutions gives torch's own bits on this build (torch 2.14, Apple Accelerate). `learned_burn` checks that once per process and grid size, and uses the ordinary convolution when it does not hold.
 
 **Left out**, for saving under 3 % of CPU time or not being exact: redrawing only the changed pixels of the views (−2 % of instructions), an in-place activation in the speed map (−2 %), reusing the arrival map between equal consecutive inputs (one or two decisions per hundred), and computing the image encoder by strips (different last digits, no faster). Skipping unreached cells when the fire view is built saves 5 % of instructions but only about 2 % of CPU time in the part timings; it was exact and can be reconsidered. What remains is mostly the matrix products of the networks.
+
+## A whole update, measured and shortened (2026-12-25)
+
+**Method.** The recipe of D-107 (32 episodes, 4 decisions with 4 actions each, 9 workers, MPS) from the finished weights of seed 42, with the learning rate at zero. Nothing is learned, so every version does the same work in every update.
+M3 Pro with nothing else heavy running; old and new code alternating; seeds 42, 43 and 44, three updates each. The first update of each run warms the workers up and is left out: six updates per version. Seconds, median [range]:
+
+| Code | Update | Collect | Branches | Learn |
+|---|---:|---:|---:|---:|
+| D-126 trainings (`1996108`) | 36.7 [33.2, 37.2] | 6.4 | 22.6 | 7.4 |
+| `main` with D-135 (`e55f339`) | 26.0 [24.3, 28.2] | 5.3 | 13.6 | 7.3 |
+| With D-147 | **21.2 [20.6, 23.1]** | 5.9 | 8.1 | 7.4 |
+
+D-135 took 29 % off an update and D-147 another 18 %; together, 42 %. With D-147 some branches run while the last episodes are collected, so the two columns overlap a little.
+
+**Same numbers.** Actions, log-probabilities and branch returns have the same digest in the three versions with each seed. Two real updates from random weights, on the GPU, also leave the same weights bit by bit in `e55f339` and in the new code.
+
+**What changed (D-147).** The worker that branches an episode was repeating work that another one had just done. It now receives it: the answer of the network at each decision, so the replay only moves the simulator; the learned speed maps; and the flight of the reference rule. Branches are also sent longest first, as soon as a worker has no episode left to collect.
+The share of worker time idle at the end of the branches fell from 9–14 % to 2–5 %.
+
+**Tried and left out:**
+
+| Idea | Result |
+|---|---|
+| Number of workers: 5, 7, 9, 11 (second update of two runs, before D-147) | 27.9 and 28.0; 26.0 and 25.9; 25.7 and 25.6; 25.5 and 25.6 s. Nine stays |
+| Reading the loss and the KL from the GPU once per minibatch instead of once per episode | 1 to 2 % of the learning time, same loss. Not worth the code |
+| Sending the weights once per update instead of with every task | Not tried: collecting keeps the workers busy 86–89 % of the time, and most of the rest is the wait for the last episodes |
+| Compiling the arrival map and the network | Not tried: it can change the last digits |
+
+**What was left.** After D-147, learning on the GPU was a third of an update, and the branches less than half. The [second round](#second-round-the-same-day-d-148) starts there. The longest single branching task lasts 5 to 6 s, so many more cores would not take the branches below that without splitting tasks.
+
+**What this does not say.** Learning takes 7 s here with a finished network, and 4 to 6 s in the logs of the real trainings. With random weights it takes 5 s, like the start of those logs; the rest of the gap was not traced. Complete trainings are timed in the second round.
+
+Scripts, every run and the task times: `runs/training-speed-20261225` (`final.sh`, `table.py`).
+
+### Second round, the same day (D-148)
+
+Same method: Mac free, codes alternating, seeds 42, 43 and 44, the first update of each run left out, six updates per version. Seconds, median [range]:
+
+| Code | Update | Collect | Branches | Learn |
+|---|---:|---:|---:|---:|
+| With D-147, measured again | 21.6 [20.4, 23.2] | 5.9 | 8.2 | 7.4 |
+| With D-148 | **16.1 [15.3, 18.3]** | 3.2 | 7.2 | 5.7 |
+
+A quarter less, and 56 % less than the 36.7 s of the D-126 code, which was measured in the first round. If the 155 minutes of the first D-126 network shrink like the update, a training would last about 70 minutes for 250 updates and 2 hours 20 minutes for 500. Two complete trainings then took 1 h 07 min and 2 h 09 min, selection flights included, with a median of 14.6 and 14.2 s per update.
+
+| What was slow | What is done now | Effect |
+|---|---|---|
+| On the Apple GPU, PyTorch 2.14 adds up the gradient of a convolution's bias over three axes at once: 4.7 ms for the image layers, more than the rest of their gradients together | It is added one axis at a time: 0.6 ms (`image_model.Conv2d`) | With the next row, learning alone goes from 7.3 to 5.25 s |
+| The memory of the network (LSTM) went decision by decision: 10 ms for an episode of 35 | One call for the whole episode: 2 ms | |
+| Every decision travelled from the worker, and to the GPU, as nine separate tensors: 1.2 s per update to reach the GPU | One array per field: 0.04 s | Collecting starts its branches earlier |
+| The flight of the reference rule and the learned speed maps were worked out while collecting | The workers do it for the next update while the GPU learns. They do not depend on the weights; the next fires are read ahead from the random numbers, which are then put back | Eight episodes in one process, with the next row: 5.3 to 2.5 s |
+| The candidate cells were worked out about three times per decision, and the map was copied twice | Once, and no copy when the loop only reads (`share_observations`) | About 14 % of a worker's time, collecting and branching |
+| Image filters on the CPU: 0.5 ms alone but 3.5 ms with nine workers at once, waiting for memory | By strips that fit in the cache (`cpu_convolution`): 2.3 ms with nine | Small in the whole update: branches stay near 7 s |
+
+**What is the same and what is not.** On the CPU everything is identical bit by bit: actions, log-probabilities and branch returns have the same digest as before with each seed, and each strip convolution is checked against PyTorch's when a process starts and left aside if one bit differs. Flights and evaluations therefore do not change.
+On the GPU, learning is equal up to rounding, not bit by bit. From the finished weights, a whole learning phase ends within one part in a million. From random weights the optimiser magnifies any rounding: after two learning phases the largest relative difference is 6e-4, and the previous code differs from itself by 8e-4 if its starting weights are moved by one part in ten million. So a seed trained now will not give the same network as with older code, only an equally valid one, and two trainings that are compared must share the code.
+
+**Tried and left out:**
+
+| Idea | Result |
+|---|---|
+| Learning from 2 or 4 episodes at once | 5 % and 1 % less, with up to three times the memory |
+| Reading the GPU less often, without PyTorch's checks | Less than 1 % |
+| Activations that overwrite their input | Nothing |
+| 8, 9, 10 or 11 workers | 15.9, 15.6, 15.6 and 15.9 s (mean of two updates). Nine stays |
+| Half precision in the image filters on the GPU | The gradients alone take the same time and lose three digits |
+
+**What is left.** With nine workers every part of a branch takes about 1.6 to 1.8 times what it takes alone, because the Mac has 5 fast cores and 6 slow ones. There is no single knot left: going much further means fewer branches, a smaller image network or a simulator in another language, and the first two change what is learned.
+
+Scripts and runs: `runs/training-speed-20261225` (`final2.sh`, `table2.py` and the folder `more/`).
+
+### How others do it
+
+Published figures, on other problems and machines. None was measured here.
+
+| Idea | What was published | Here |
+|---|---|---|
+| Common random numbers, one flight per branch | TRPO's "vine", section 5.2, whose stated drawback is many more calls to the simulator ([Schulman et al., 2015](https://arxiv.org/abs/1502.05477)) | Already done (D-85) |
+| Pay for branches to need fewer updates | VinePPO: up to 5 times slower per iteration and up to 3 times less total time, with language models ([Kazemnejad et al., 2024](https://arxiv.org/html/2410.01679v2)) | The same bargain. The number to watch is hours to a given quality |
+| Stop sampling a state once its best action is clear | Fewer samples than sharing them equally, on small control problems ([Dimitrakakis and Lagoudakis, 2008](https://arxiv.org/abs/0805.2015)) | Fits "fewer or better chosen branches". It changes what is learned, so it needs trainings to judge |
+| Rewrite the simulator in C++ | EnvPool: 2.8 times faster than Python processes on a laptop, but it does not speed up environments written in Python ([Weng et al., 2022](https://arxiv.org/abs/2206.10558)) | Weeks of work, and every flight would have to be checked again |
+| Fire simulator on the GPU, many fires at once | JaxWildfire: 6 to 35 times faster than PyTorchFire on an A100, with a probabilistic cellular automaton, not Rothermel ([2025](https://arxiv.org/abs/2512.06102)) | Another fire model: all results would start again |
+| Do not leave the workers waiting for the learner | Sample Factory: over 100,000 frames per second by collecting while learning ([Petrenko et al., 2020](https://arxiv.org/abs/2006.11751)) | It would learn from flights of older weights, which changes the training |
+
+**Renting a machine.** 64 virtual CPUs without a GPU cost 2.55 to 3.45 dollars an hour on demand (AWS c8g.16xlarge and c8a.16xlarge, [Vantage](https://instances.vantage.sh/aws/ec2/c8a.16xlarge), read on 2026-12-25, region not stated). Three hours would be 8 to 10 dollars, but the learning phase would lose the Mac's GPU
+and the longest task still sets a floor, so the gain is uncertain. It is not recommended while a training fits in one night here.
 
 ## Additional learner experiments (2026-10-05)
 
