@@ -61,4 +61,19 @@ United States, Chile, Australia and South Africa have no CORINE. Their fuel woul
 experiments/new-fires/run.sh     # PYTHON and OUT can be set; needs only numpy
 ```
 
+### CORINE from a local file
+
+The service answers 403, so both `inventory.py` and `cems_catalog fetch-landcover` can read the CORINE 2018 vector GeoPackage (`U2018_CLC2018_V2020_20u1.gpkg`, 8.9 GB, EPSG:3035) instead:
+
+```sh
+experiments/new-fires/run.sh --clc2018 /path/to/U2018_CLC2018_V2020_20u1.gpkg
+python -m pandion.cems_catalog fetch-landcover --activation EMSR921 --clc2018 /path/to/U2018_CLC2018_V2020_20u1.gpkg
+```
+
+- The official download is the Copernicus Land Monitoring Service's ([CLC 2018](https://land.copernicus.eu/en/products/corine-land-cover/clc2018)), and needs a free EU Login account.
+- The file used here is a copy on [Zenodo, record 11549846](https://zenodo.org/records/11549846) (CC BY 4.0, MD5 `bab40dd61531320f69921137fe68491f`). It names the service as creator, but it is not the official download.
+- An extract made from a file records its name, MD5 and record, and so does the provenance of a scenario built from it. Extracts from the service are unchanged.
+- The pinned extracts of the catalog cannot be reproduced byte for byte from a file: keep them. An existing extract is not replaced.
+- A polygon belongs to a box when its WGS84 vertices, joined by straight segments in longitude and latitude, meet the box (`pandion/clc_gpkg.py`).
+
 The inventory rejects an area if its AOI layer contains non-finite JSON numbers. It records the error for that area and continues.

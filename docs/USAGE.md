@@ -153,6 +153,8 @@ D-75 adds 22 Rapid Mapping incidents (2023–2026) whose fuel comes from CORINE 
 .venv/bin/python -m pandion.cems_catalog fetch-landcover --activation EMSR921
 ```
 
+The service answers 403 since 2026-12-24. Without the pinned extract already on disk, `fetch-landcover --clc2018 FILE` can read the same layer from a local GeoPackage ([NEW_FIRES.md](NEW_FIRES.md#corine-from-a-local-file)), but its bytes cannot match the pinned `landcover_sha256` of these incidents, so it refuses to write them.
+
 `python -m pandion.fold_report RUN_DIR [RUN_DIR ...] --output report.json` collects the `--holdout-activation` selection reports of a cross-validation sweep (one per fold and seed, same configuration) and prints, per held-out incident and pooled over folds, the policy and baseline means and the paired policy - heuristic difference with a 95% bootstrap interval (D-73).
 
 Checks for the workspace and presentation adapters:

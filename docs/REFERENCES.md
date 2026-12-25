@@ -82,7 +82,8 @@ Exact local export hashes, sampling conventions and diagnostic limits are in [PI
 ### Rapid Mapping incidents and CORINE fuel, consulted 2026-10-06
 
 - [CEMS Rapid Mapping public activations API](https://rapidmapping.emergency.copernicus.eu/backend/dashboard-api/public-activations/?code=EMSR921): AOIs, DEL product versions, delivery times and download paths for activations from 2023 on (D-75).
-- [EEA CORINE Land Cover 2018 vector service](https://image.discomap.eea.europa.eu/arcgis/rest/services/Corine/CLC2018_WM/MapServer/0): `Code_18` polygons queried per incident by `cems_catalog fetch-landcover`; © European Union, Copernicus Land Monitoring Service, European Environment Agency.
+- [EEA CORINE Land Cover 2018 vector service](https://image.discomap.eea.europa.eu/arcgis/rest/services/Corine/CLC2018_WM/MapServer/0): `Code_18` polygons queried per incident by `cems_catalog fetch-landcover`; © European Union, Copernicus Land Monitoring Service, European Environment Agency. It answered 403 on 2026-12-24.
+- [CORINE Land Cover 2018 GeoPackage, copy on Zenodo](https://zenodo.org/records/11549846) (CC BY 4.0, consulted 2026-12-25): read locally with `--clc2018`; not the official download ([NEW_FIRES.md](NEW_FIRES.md#corine-from-a-local-file)).
 
 ## Research interface references
 

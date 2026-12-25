@@ -227,7 +227,7 @@ def main() -> None:
     parser.add_argument("--clc2018", type=Path, metavar="FILE", help="CORINE 2018 GeoPackage to read instead of the service")
     args = parser.parse_args()
     if args.clc2018:
-        try:  # a tiny box far from any data: only checks that the file can be read
+        try:  # a tiny box, only to check that the file can be read
             catalog.read_clc2018(args.clc2018, (10.0, 52.0, 10.0001, 52.0001))
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
