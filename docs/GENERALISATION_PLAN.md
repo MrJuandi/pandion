@@ -1,8 +1,61 @@
 # Plan: does D-107 keep its advantage on fires it did not train on?
 
-Written on 2026-12-24, before any training. Decision D-126. **Status: steps 1 to 3 done; the five trainings, approved by the owner on 2026-12-24, are under way. No result yet.**
+Written on 2026-12-24, before any training. Decision D-126. **Status: done on 2026-12-25. The verdict is "not clear"; see the result.** The rest of this page is the plan as it was written before the flights.
 
 **Correction of 2026-12-24, before any result was seen:** this plan called EMSR837 one fire. It is one activation with nine separate burnt areas, and its difficult cases come from four of them. The criterion, the folds and the measure do not change.
+
+## Result (2026-12-25): not clear
+
+Difficult cases, network minus direct attack, 230 cases in ten fires, negative is better. The bootstrap interval is the one of the criterion.
+
+| | Hectares | Bootstrap by fire | t interval by fire |
+|---|---|---|---|
+| **Outside minus inside** | +0.83 | [−1.01, +3.35] | [−1.84, +3.50] |
+| Outside: did not train on the fire | −3.34 | [−6.50, +0.35] | [−7.45, +0.77] |
+| Inside: the four that did | −4.17 | [−6.99, −1.60] | [−7.42, −0.92] |
+
+**Share kept: 80 %** [−15 %, 133 %]. **Label: not clear.** It misses "it generalises" because the upper limit of outside is +0.35 and had to be below 0. It is far from "it memorises".
+
+Beside it, against the two better rules:
+
+| Against | Outside | Inside |
+|---|---|---|
+| Direct attack that finishes a started cell first | +0.94 [−1.34, +4.28] | +0.11 [−1.07, +1.33] |
+| `finish_urgent_heuristic` | **+3.00** [+0.59, +6.09], t [−0.37, +6.36] | **+2.17** [+1.07, +3.30], t [+0.80, +3.53] |
+
+**What it says**
+
+- **No sign of strong memorising, and no proof against it.** The interval of the share still contains the 17 % that the unseen fires suggest. So the drop from 5.6 to 0.9 ha on those fires stays unexplained.
+- **These five networks burn more than the finishing rule, even on fires they trained on.** Whatever the label, their advantage is over direct attack only.
+
+By fire, network minus direct attack:
+
+| Fire | Cases | Outside | Inside | Difference |
+|---|---|---|---|---|
+| EMSR375 | 28 | −5.57 | −5.30 | −0.27 |
+| EMSR458 | 23 | −1.61 | −2.91 | +1.30 |
+| EMSR522 | 27 | −7.00 | −8.69 | +1.69 |
+| EMSR538 | 31 | −1.39 | +0.35 | −1.74 |
+| EMSR578 | 21 | −6.76 | −8.65 | +1.89 |
+| EMSR583 | 20 | −12.40 | −12.86 | +0.46 |
+| EMSR597 | 20 | +11.15 | −0.20 | **+11.35** |
+| EMSR704 | 18 | +2.72 | +1.49 | +1.24 |
+| EMSR898 | 18 | −6.67 | −4.47 | −2.19 |
+| EMSR900 | 24 | −4.38 | −0.95 | −3.43 |
+
+Also planned: in the 64 cases that grow 10 to 50 ha, outside is −1.52 and inside −1.87. Against the fair rule, −8.44 and −9.27. The published networks are −5.86 against direct attack on the 230 cases.
+
+**Exploratory, looked at after knowing the label**
+
+- **One fire decides it.** Without EMSR597 outside is −4.72 [−7.18, −2.36] and nothing is lost (−0.17). Without any other single fire the label would still miss. This does not change the verdict: the fire was in the plan, and nobody chose it for being odd.
+- **The new networks are worse than the published ones where both trained:** +1.69 ha, t [+0.39, +2.99]. Folds 1 and 4 are close to them (+0.5 and −0.1); folds 2, 3 and 5 burn 1.8 to 3.2 ha more. Fewer fires, a single seed, maps fitted again and newer code all changed at once, so the cause is not known.
+- **The published networks tie with the finishing rule** on these cases: +0.48 ha, t [−1.18, +2.13].
+
+**Checks.** `check` passes in the five folds. Direct attack repeats its earlier flights in all 384 scenarios. Of the 1,152 flights of the published networks, 4 differ from the recorded ones, all of seed 43 and by 1 ha. The cause was not traced.
+
+**A second seed** is allowed once by the rules below and has not been trained. It would take about 15 hours. The recommendation is not to: neither label would put these networks ahead of the finishing rule. The owner decides.
+
+Everything is in `runs/generalisation-d126`: `verdict.json`, `report.txt` with the planned tables and `detail.txt` with the exploratory ones.
 
 ## Question
 
