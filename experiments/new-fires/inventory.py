@@ -115,7 +115,7 @@ def reasons(row: dict) -> list[str]:
               (row["window_burnt_cells"] < MIN_WINDOW_BURNT, "under 100 burnt cells in the window"),
               (mapped and row["burnable_share"] < MIN_BURNABLE, "under half of the window is burnable"),
               (mapped and not row["two_foci"], "no room for two separate ignitions"),
-              (mapped and (row["water_km"] is None or row["water_km"] > MAX_WATER_KM), "no fresh water to scoop within 30 km"),
+              (mapped and (row["water_km"] is None or row["water_km"] > MAX_WATER_KM), "no water to scoop within 30 km"),
               (row["nearest_km"] < MIN_DISTANCE_KM, "within 10 km of a fire already used")]
     return [text for failed, text in checks if failed]
 
@@ -187,14 +187,14 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool, clc2018: Path | N
                     "package_sha256": sha256(archive.read_bytes()).hexdigest()})
         if reasons(row):
             return
+        dlat = MAX_WATER_KM / 110.9
+        dlon = dlat / cos(radians(centre[1]))
+        near = (centre[0] - dlon, centre[1] - dlat, centre[0] + dlon, centre[1] + dlat)
+        if not cover_ready:
+            raise Pending(PENDING)
         if not cover.exists():
-            if not cover_ready:
-                raise Pending(PENDING)
             corners = np.array([utm_to_wgs84(x + a * width, y + b * height, zone=zone) for a in (0, 1) for b in (0, 1)])
             box = (*(corners.min(axis=0) - 0.005), *(corners.max(axis=0) + 0.005))
-            dlat = MAX_WATER_KM / 110.9
-            dlon = dlat / cos(radians(centre[1]))
-            near = (centre[0] - dlon, centre[1] - dlat, centre[0] + dlon, centre[1] + dlat)
             try:
                 land, water_bodies = catalog.clc2018_extract(box, near, clc2018)
             except (OSError, HTTPException, ValueError) as exc:
@@ -207,11 +207,21 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool, clc2018: Path | N
             raise ValueError("no CORINE 2018 cover")
         full = catalog.build_cems_scenario(key, archive, CELL_M, landcover_path=cover)
         window = slice_tactical_aoi(full, window_rows=WINDOW, window_cols=WINDOW)
+        middle = (x + width / 2, y + height / 2)
         try:
-            water = select_scooping_source(full, (x + width / 2, y + height / 2))
-            water_km = hypot(water["utm_easting_m"] - x - width / 2, water["utm_northing_m"] - y - height / 2) / 1000
+            fresh = select_scooping_source(full, middle)
         except ValueError:
-            water_km = None
+            fresh = None
+        try:
+            sea = catalog.nearest_sea_point(catalog.clc2018_sea(near, clc2018), middle, zone, MAX_WATER_KM * 1000)
+        except (OSError, HTTPException, ValueError) as exc:
+            if clc2018 or refused(exc):
+                raise
+            raise Pending(PENDING) from exc
+        fresh_km, sea_km = (source and hypot(source["utm_easting_m"] - middle[0], source["utm_northing_m"] - middle[1]) / 1000
+                            for source in (fresh, sea))
+        water_km, water = min(((km, source) for km, source in ((fresh_km, fresh), (sea_km, sea)) if source),
+                              key=lambda pair: pair[0], default=(None, None))
     finally:
         del catalog.ACTIVATIONS[key]
     fuel = np.array(window["fuel_grid"])
@@ -219,7 +229,8 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool, clc2018: Path | N
     row.update({"burnable_share": round(float((fuel > 0).mean()), 3), "dry_shrub_share": round(float((fuel == DRY_SHRUB).mean()), 3),
                 "main_fuels": dict(Counter(map(str, fuel.ravel().tolist())).most_common(3)),
                 "two_foci": any(len(sample_foci(cells, FOCI_RANGE[0], random.Random(k))) == FOCI_RANGE[0] for k in range(20)),
-                "water_km": water_km, "landcover_sha256": sha256(cover.read_bytes()).hexdigest()})
+                "water_km": water_km, "fresh_water_km": fresh_km, "sea_km": sea_km, "water": water,
+                "landcover_sha256": sha256(cover.read_bytes()).hexdigest()})
 
 
 def main() -> None:

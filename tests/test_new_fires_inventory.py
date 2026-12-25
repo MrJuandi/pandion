@@ -153,13 +153,13 @@ class InventoryTests(unittest.TestCase):
         source = {"file": "clc.gpkg", "md5": "0" * 32, "record": None}
         row = {}
         with (self.build_patches(100), patch.object(inv, "slice_tactical_aoi", return_value=window),
-              patch.object(inv.catalog, "read_clc2018", return_value=[{}]) as read,
+              patch.object(inv.catalog, "read_clc2018", side_effect=[[{}], [{}], []]) as read,
               patch.object(inv.catalog, "file_source", return_value=source),
               patch.object(inv.catalog, "_clc2018_query", side_effect=AssertionError("service asked")),
               patch.object(inv, "ignition_candidates", return_value=[]),
               patch.object(inv, "select_scooping_source", side_effect=ValueError)):
             inv.build(self.area, self.raw, row, cover_ready=True, clc2018=Path("clc.gpkg"))
-        self.assertEqual(read.call_count, 2)
+        self.assertEqual([call.args[2:] for call in read.call_args_list], [(), ("512",), ("523",)])
         cover = json.loads((self.raw / "EMSR999_AOI01_clc2018.geojson").read_text())
         self.assertEqual(cover["file_source"], source)
 
@@ -169,11 +169,26 @@ class InventoryTests(unittest.TestCase):
         water = {"utm_easting_m": 502000 + 30000.4, "utm_northing_m": 5002000, "distance_km": 30.0}
         row = {}
         with (self.build_patches(100), patch.object(inv, "slice_tactical_aoi", return_value=window),
-              patch.object(inv.catalog, "_clc2018_query", return_value=[{}]), patch.object(inv, "ignition_candidates", return_value=[]),
+              patch.object(inv.catalog, "_clc2018_query", side_effect=[[{}], [{}], []]), patch.object(inv, "ignition_candidates", return_value=[]),
               patch.object(inv, "sample_foci", return_value=[0] * inv.FOCI_RANGE[0]),
               patch.object(inv, "select_scooping_source", return_value=water)):
             inv.build(self.area, self.raw, row, cover_ready=True)
-        self.assertEqual(inv.reasons(row), ["no fresh water to scoop within 30 km"])
+        self.assertEqual(inv.reasons(row), ["no water to scoop within 30 km"])
+
+    def test_the_closest_of_fresh_water_and_sea_is_used(self):
+        inv = self.inventory
+        window = {**self.window, "fuel_grid": [[145] * 40 for _ in range(40)]}
+        lake, sea = ({"name": name, "utm_easting_m": 502000 + metres, "utm_northing_m": 5002000} for name, metres in (("lake", 20000), ("sea", 8000)))
+        for fresh, salt, expected in ((lake, sea, ("sea", 8.0)), (lake, None, ("lake", 20.0)), (None, sea, ("sea", 8.0))):
+            row = {}
+            with (self.subTest(expected=expected), self.build_patches(100), patch.object(inv, "slice_tactical_aoi", return_value=window),
+                  patch.object(inv.catalog, "_clc2018_query", return_value=[{}]), patch.object(inv, "ignition_candidates", return_value=[]),
+                  patch.object(inv, "sample_foci", return_value=[0] * inv.FOCI_RANGE[0]),
+                  patch.object(inv.catalog, "nearest_sea_point", return_value=salt),
+                  patch.object(inv, "select_scooping_source", **({"return_value": fresh} if fresh else {"side_effect": ValueError}))):
+                inv.build(self.area, self.raw, row, cover_ready=True)
+            self.assertEqual((row["water"]["name"], row["water_km"]), expected)
+            self.assertEqual(inv.reasons(row), [])
 
     def test_distance_inside_ten_km_is_rejected_without_rounding(self):
         row = {}

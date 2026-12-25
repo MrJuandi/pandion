@@ -17,7 +17,7 @@ Source: wildfires in the public Copernicus Rapid Mapping catalogue (2023 on, EMS
 3. The area is at least 4 km wide and tall, and its window holds at least 100 burnt cells (1 ha each).
 4. At least half of the window is burnable.
 5. Two separate ignitions fit in it, by the rule of the current family.
-6. A CL-415 can scoop from fresh water mapped by CORINE within 30 km. The sea does not count yet.
+6. A CL-415 can scoop from water mapped by CORINE within 30 km. In the first two passes only fresh water counted; [since the third](#the-sea-counts-as-water-2026-12-25) the sea counts too.
 7. Its window is at least 10 km from every fire already used, the reserved ones included, and from any candidate accepted before it. EMSR667, EMSR682, EMSR887 and EMSR905 were rejected in D-75 and stay out.
 
 **Likely difficult:** at least 30 % of the window is dry shrub (fuel model SH5). Difficult means growth above 50 ha without aircraft, and that needs a simulation; the share of dry shrub is known from the map alone. In the 42 development areas already used (EMSR590 not included), 66 % of the cases are difficult above that share (15 areas) and 9 % below it (27 areas). The threshold was chosen on those same areas, so it is a guide, not a validated predictor.
@@ -94,6 +94,14 @@ Fuel and water of the 83 pending areas, read from the [CORINE file](#corine-from
 - **Fresh water is what discards most dry shrub.** Another 8 Greek areas have at least 30 % and fail only that criterion: EMSR673, 678, 735, 743, 819, 823, 828 and 832 (AOI01 in all). A CL-415 can also scoop from the sea, which this inventory does not count.
   Counting it could give up to 16 areas. Their distance to usable sea and to each other has not been checked, and waves are not modelled.
 - Counting the sea would change a criterion after seeing this table, though before any flight. The owner decides; if it is done, it must be said beside every result.
+
+## The sea counts as water (2026-12-25)
+
+The owner decided it after seeing the second pass and before any flight or simulation of these areas. **It is a change of criterion made with that table in view, and any result with these areas must say so.** The other criteria and the rules for using the areas stay the same.
+
+- **Which point.** The closest point of class 523 (sea and ocean) to the centre of the window, on a grid of 100 m, with at least 650 m of open water around it: a run of 1,300 m, the length asked of a lake, fits in any direction. The outer limit of a sea polygon counts as shore. Lagoons (521) and estuaries (522) do not count.
+- **Which water.** The closest of that point and the fresh water. Both distances are kept, so the areas that need the sea can be told apart.
+- **What is not known:** waves, wind over the sea, ship traffic and depth. A real CL-415 cannot scoop with high waves, so these areas are a little optimistic for every controller alike.
 
 ## Command
 
