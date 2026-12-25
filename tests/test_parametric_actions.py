@@ -153,7 +153,7 @@ class ParametricActionTests(unittest.TestCase):
     def test_environment_executes_a_drop_beyond_the_front(self):
         import sys, os
         sys.path.insert(0, os.path.dirname(__file__))
-        from test_geographic_integrated import growing_fire_scenario
+        from tests.test_geographic_integrated import growing_fire_scenario
         from pandion.geographic_training_env import GeographicTrainingEnv
         env = GeographicTrainingEnv(growing_fire_scenario(), action_mode="parametric", drop_distances=(0, 1, 2))
         obs = env.reset()

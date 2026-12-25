@@ -77,6 +77,7 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python -m unittest discover -s tes
 PANDION_PYTHON=.venv/bin/python node tests/viewer_browser.cjs
 PANDION_PYTHON=.venv/bin/python node tests/scene_browser.cjs
 PANDION_PYTHON=.venv/bin/python node tests/landscape_browser.cjs
+PANDION_PYTHON=.venv/bin/python node tests/catalog_browser.cjs
 ```
 
 Python: 216 tests passed, no skips. Browser: scenario/policy boundaries, rectangular 2D/3D, altitude/slope colors, delivered-weather timing, distinct current/completed intervals, synthetic-weather blanks, comparisons, static controls, orbit/playback and 390 px overflow checks passed. The browser command requires resolvable Playwright/Chromium; local verification used bundled Node 24.19.0 and Playwright Chromium 151.0.7922.34, and the same test passed with system Chrome. Actual workspace inspection at 1440 and 390 px reported zero page errors and zero horizontal overflow. Fixtures are deterministic and do not establish statistical policy performance. Missing/nonfinite/misaligned heights, variable gaps/units/quality, duplicate weather rows and premature delivery are rejected by focused tests.

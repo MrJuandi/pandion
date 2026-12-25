@@ -90,7 +90,7 @@ class PolicyArtifactTests(unittest.TestCase):
                thermal=False, skip_forced=False, drop_distances=(0,), action_features=False, action_skip=False,
                measured_intensity=False, learned_speed=None):
         import torch
-        from test_policy_inputs import write_imagery
+        from tests.test_policy_inputs import write_imagery
         parent = scenario()
         items = with_fleet([parent], fleet)
         imagery = root / "imagery"; imagery.mkdir(exist_ok=True)

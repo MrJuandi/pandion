@@ -114,12 +114,19 @@ def write_catalog(catalog: dict, output: Path, html_output: Path | None = None) 
         cells = "".join(f"<td>{html.escape(str(v))}</td>" for v in fields)
         details = html.escape(json.dumps(entry, indent=2, ensure_ascii=False))
         rows.append(f"<tr>{cells}<td><details><summary>View record</summary><pre>{details}</pre></details></td></tr>")
-    page = '''<!doctype html><html lang="en"><meta charset="utf-8"><title>Pandion · Experiments</title>
-<style>body{font:15px system-ui;margin:32px;background:#101923;color:#e7eef5}input{padding:12px;width:50%;margin-bottom:24px}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px;border-bottom:1px solid #344455;vertical-align:top}pre{max-width:55vw;max-height:500px;overflow:auto;white-space:pre-wrap}summary{cursor:pointer}th{color:#9ac9ed}</style>
+    errors = catalog.get("errors", [])
+    items = "".join(f"<li>{html.escape(Path(error['path']).name)}: {html.escape(error['error'])}</li>" for error in errors)
+    unread = f"<details><summary>Files that could not be read: {len(errors)}</summary><ul>{items}</ul></details>" if errors else ""
+    page = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pandion · Experiments</title>
+<style>body{font:15px system-ui;margin:clamp(16px,4vw,32px);background:#101923;color:#e7eef5}input{box-sizing:border-box;font:inherit;padding:12px;width:100%;max-width:640px;margin-bottom:12px}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px;border-bottom:1px solid #344455;vertical-align:top}pre{width:min(55vw,640px);overflow-wrap:anywhere;max-height:500px;overflow:auto;white-space:pre-wrap}summary{cursor:pointer}th{color:#9ac9ed}</style>
 <h1>Pandion · Experiment catalog</h1><p>Existing artifacts, configuration, results and provenance.</p>
 <input id="search" aria-label="Search artifacts" placeholder="Search incident, file, model, hash…">
-<table><thead><tr><th>Type</th><th>File</th><th>Binding</th><th>Inputs</th><th>Actions</th><th>Fleet</th><th>Seed</th><th>Hash</th><th>Details</th></tr></thead><tbody>''' + "".join(rows) + '''</tbody></table>
-<script>document.querySelector('#search').addEventListener('input',e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('tbody tr').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q));});</script></html>'''
+<p id="count" role="status"></p>
+''' + unread + '''<div class="scroll" role="region" aria-label="Records" tabindex="0"><table><thead><tr><th>Type</th><th>File</th><th>Binding</th><th>Inputs</th><th>Actions</th><th>Fleet</th><th>Seed</th><th>Hash</th><th>Details</th></tr></thead><tbody>''' + "".join(rows) + '''</tbody></table></div>
+<script>const rows=[...document.querySelectorAll('tbody tr')],search=document.querySelector('#search');
+const show=()=>{const q=search.value.toLowerCase();rows.forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q));
+document.querySelector('#count').textContent=`${rows.filter(r=>!r.hidden).length} of ${rows.length} records`;};
+search.addEventListener('input',show);show();</script></html>'''
     write_with_companion(output, payload, html_output, page)
 
 
