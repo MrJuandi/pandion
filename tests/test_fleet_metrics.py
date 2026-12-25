@@ -93,6 +93,17 @@ class TestFleetMetrics(unittest.TestCase):
         craft = fleet_metrics(replay)["aircraft"][0]
         self.assertEqual((craft["holding_s"], craft["holds"], craft["unaccounted_s"]), (35.007, 1, 0))
 
+    def test_flight_and_loss_share_the_same_boundary(self):
+        for lost_at in (101 / 3, 100 / 3):
+            with self.subTest(lost_at=lost_at):
+                order = _decision("DROP", 0, round(lost_at, 2), 1, [10, 10])
+                replay = _replay([order], [_drop(order)], horizon=180)
+                next(state for state in replay["aircraft_initial_state"] if state["index"] == 1)["lost_at_s"] = lost_at
+                craft = fleet_metrics(replay)["aircraft"][1]
+                self.assertEqual(craft["to_target_s"], lost_at)
+                self.assertEqual(craft["lost_s"], 180 - lost_at)
+                self.assertEqual(craft["unaccounted_s"], 0)
+
     def test_drop_classes_use_prior_effective_drops_on_the_target_cell(self):
         orders = [
             _decision("DROP", 0, 5, 1, [21, 11]),

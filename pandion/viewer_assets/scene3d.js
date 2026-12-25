@@ -8,6 +8,13 @@
   const T = window.THREE;
   const finite = (n) => typeof n === 'number' && Number.isFinite(n);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  function elevationBounds(grid) {
+    let min = Infinity, max = -Infinity;
+    for (const row of grid) for (const v of row) if (finite(v)) {
+      min = Math.min(min, v); max = Math.max(max, v);
+    }
+    return finite(min) ? [min, max] : [null, null];
+  }
 
   // ---------------------------------------------------------------------------
   // Fire state (pure function of the replay and the selected time)
@@ -28,13 +35,15 @@
       const a = r.arrival_time_s[row][col];
       if (finite(a) && a <= now) { burned[row * cols + col] = 1; count++; bx += col; by += row; }
     }
-    // Front: burned cells with an unburned, burnable 4-neighbour inside the grid.
+    // Cells still burning by their recorded burnout, which is cut at the horizon: a cell that ends there had not gone out.
+    // Replays without burnout times get an estimate: reached cells beside unreached fuel.
     const front = [];
     let fx = 0, fy = 0;
     for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
       if (!burned[row * cols + col]) continue;
-      let open = false;
-      for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const end = r.burnout_time_s?.[row]?.[col];
+      let open = finite(end) && (end > now || (now >= r.horizon_s && end >= r.horizon_s));
+      if (!r.burnout_time_s) for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nr = row + dr, nc = col + dc;
         if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
         if (!burned[nr * cols + nc] && isBurnable(r, nr, nc)) { open = true; break; }
@@ -116,8 +125,8 @@
       for (const c of [this.color, this.glow]) { c.width = cols * this.px; c.height = rows * this.px; }
       this.cell = document.createElement('canvas');          // 4 px per cell work layer
       this.cell.width = cols * 4; this.cell.height = rows * 4;
-      const elev = r.elevation_m.flat().filter(finite);
-      this.minElev = elev.length ? Math.min(...elev) : 0; this.maxElev = elev.length ? Math.max(...elev) : 0;
+      const [min, max] = elevationBounds(r.elevation_m);
+      this.minElev = min ?? 0; this.maxElev = max ?? 0;
       this.bases = new Map(); this.key = '';
     }
     elevation(row, col) { const v = this.r.elevation_m?.[row]?.[col]; return finite(v) ? v : null; }
@@ -506,7 +515,7 @@
       this.resizeObserver = new ResizeObserver(() => this.resize()); this.resizeObserver.observe(host);
       this.resize();
     }
-    get reducedMotion() { return Boolean(this.motionQuery?.matches); }
+    get reducedMotion() { return this.state?.animate === false || Boolean(this.motionQuery?.matches); }
     get chaseOutside() {
       return this.mode === 'chase' && !!this.aircraft?.visible && !!this.terrain
         && this.heightAt(this.aircraft.position.x + this.W / 2, this.H / 2 - this.aircraft.position.z) === null;
@@ -532,8 +541,8 @@
       const land = this.landscapeOf(r);
       if (land) { this.setLandscapeReplay(r, exaggeration, land); return; }
       const previousKey = this.terrainKey, previousEx = this.lastExaggeration, previousTerrain = this.terrain;
+      if (this.r !== r) this.painter = new TexturePainter(r);
       this.r = r; this.exaggeration = exaggeration; this.replayGen++;
-      this.painter = r.__painter || (r.__painter = new TexturePainter(r));
       const key = terrainKey(r) + '|' + exaggeration;
       let terrain = this.terrainCache.get(key);
       if (!terrain) {
@@ -588,7 +597,8 @@
     setLandscapeReplay(r, exaggeration, land) {
       const key = `landscape:${land.info.id}`, sameGround = this.terrainKey === key, before = land.exaggeration;
       this.r = r; this.exaggeration = exaggeration; this.replayGen++;
-      this.painter = r.__painter || (r.__painter = new TexturePainter(r)); this.painter.key = '';
+      if (this.painter?.r !== r) this.painter = new TexturePainter(r);
+      this.painter.key = '';
       this.colorTexture?.dispose(); this.glowTexture?.dispose();
       this.colorTexture = new T.CanvasTexture(this.painter.color); this.glowTexture = new T.CanvasTexture(this.painter.glow);
       if (this.terrain !== land) { if (this.terrain) this.terrainGroup.remove(this.terrain.group); this.terrainGroup.add(land.group); this.terrain = land; }
@@ -627,8 +637,8 @@
 
     buildTerrain(r, exaggeration) {
       const {rows, cols, cell_size_m: size} = r.grid, W = cols * size, H = rows * size, extent = Math.max(W, H);
-      const values = r.elevation_m.flat().filter(finite), hasDEM = values.length > 0;
-      const minElev = hasDEM ? Math.min(...values) : 0, maxElev = hasDEM ? Math.max(...values) : 0;
+      const [min, max] = elevationBounds(r.elevation_m), hasDEM = min !== null;
+      const minElev = min ?? 0, maxElev = max ?? 0;
       const sample = (row, col) => r.elevation_m[row]?.[col];
       const corner = new Float32Array((rows + 1) * (cols + 1));
       for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) {
@@ -935,6 +945,16 @@
       }
       this.controls.update(); this.onCameraChange?.(this);
     }
+    orbitBy(dx, dy) {
+      if (this.camera !== this.persp) return;
+      this.transition = null;
+      const offset = this.camera.position.clone().sub(this.controls.target);
+      const angle = new T.Spherical().setFromVector3(offset);
+      angle.theta += dx * 2;
+      angle.phi = clamp(angle.phi + dy * 2, this.controls.minPolarAngle, this.controls.maxPolarAngle);
+      this.camera.position.copy(this.controls.target).add(offset.setFromSpherical(angle));
+      this.controls.update(); this.onCameraChange?.(this);
+    }
     panBy(dx, dy) {
       this.transition = null;
       const forward = new T.Vector3(); this.camera.getWorldDirection(forward);
@@ -1145,7 +1165,7 @@
       window.addEventListener('pointercancel', this._onPointerUp);
       this.canvas.addEventListener('wheel', this._onWheel, {passive: false});
     }
-    setReplay(r) { if (this.r === r) return; this.r = r; this.painter = r.__painter || (r.__painter = new TexturePainter(r)); this.painter.key = ''; }
+    setReplay(r) { if (this.r === r) return; this.r = r; this.painter = new TexturePainter(r); }
     setState(state, fire) { this.state = state; this.fire = fire; this.painter.paint(state, fire); }
     setCameraMode(mode) { const changed = this.mode !== mode; this.mode = mode; if (changed) this.onModeChange?.(mode); }
     resetCamera() { this.zoom = 1; this.pan = [0, 0]; this.onCameraChange?.(this); }
@@ -1199,6 +1219,11 @@
       if (s.layers.track) for (const craft of s.fleet || (s.aircraft ? [s.aircraft] : [])) {
         const [x, y] = this.toScreen(L, craft.position[0], craft.position[1]);
         ctx.beginPath(); ctx.arc(x, y, 6 * L.dpr, 0, Math.PI * 2); ctx.fillStyle = craft.accent || '#f2c12e'; ctx.fill(); ctx.strokeStyle = '#0b1220'; ctx.lineWidth = 2 * L.dpr; ctx.stroke();
+        if (s.layers.labels && craft.callsign) {
+          ctx.font = `600 ${12 * L.dpr}px system-ui`;
+          ctx.strokeText(craft.callsign, x + 9 * L.dpr, y + 4 * L.dpr);
+          ctx.fillStyle = '#e9ece6'; ctx.fillText(craft.callsign, x + 9 * L.dpr, y + 4 * L.dpr);
+        }
       }
     }
     dispose() {
@@ -1211,7 +1236,7 @@
     }
   }
 
-  window.PandionFire = {fireState, isBurnable, imageryFor};
+  window.PandionFire = {fireState, isBurnable, imageryFor, elevationBounds};
   window.PandionScene3D = PandionScene3D;
   window.PandionFlatMap = PandionFlatMap;
 })();

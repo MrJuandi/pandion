@@ -32,8 +32,9 @@ from .imagery_composite import compose_view, state_masks, thermal_view
 from .action_features import (BURNING_FEATURE_NAMES, NUM_ACTION_FEATURES, NUM_TARGET_FEATURES,
                               ObservedFireBehavior, action_feature_array, target_feature_array)
 from .parametric_actions import (MAX_BURNING_FRONTIER, MAX_FRONTIER, MAX_SLOTS, FrontierActionMapper,
-                                 ParametricActionMapper, slot_masks)
-from .policies import drop_count_scale
+                                 ParametricActionMapper, fire_slots)
+from .policies import candidate_cells, drop_count_scale
+from .team_model import alone
 
 # Fuel families from Scott & Burgan (2005) code ranges and Anderson (1982) 1-13.
 FUEL_FAMILIES = ("nonburnable", "grass", "grass_shrub", "shrub", "timber_understory", "timber_litter", "slash_blowdown")
@@ -82,9 +83,12 @@ class GeographicInputTensorizer:
                  focus_slots: bool = False, fleet_features: bool = False,
                  action_features: bool = False, drop_distances: Any = (0,),
                  measured_intensity: bool = False, learned_speed: Any = None, learned_hold: Any = None,
-                 learned_burn: Any = None, frontier: bool = False) -> None:
+                 learned_burn: Any = None, frontier: bool = False,
+                 blind_team: bool = False, aircraft_number: bool = False) -> None:
         """``base_image=None`` with ``explicit_fire=True`` is the no-image ablation:
-        fire state enters as per-cell channels and ``extract`` returns (cells, vector)."""
+        fire state enters as per-cell channels and ``extract`` returns (cells, vector).
+        ``blind_team`` gives every input the value it has without other aircraft; ``aircraft_number``
+        ends the vector with the index of the aircraft that decides (``team_model``)."""
         grid = scenario["grid"]
         self.rows, self.cols = int(grid["rows"]), int(grid["cols"])
         self.cell_size_m = float(grid["cell_size_m"])
@@ -124,6 +128,7 @@ class GeographicInputTensorizer:
         self.image_channels = 4 if include_thermal else 3
         self.focus_slots = focus_slots
         self.fleet_features = fleet_features
+        self.blind_team, self.aircraft_number = blind_team, aircraft_number
         if action_features and not focus_slots:
             raise ValueError("action features belong to parametric actions (focus_slots)")
         self.action_features = action_features
@@ -138,7 +143,7 @@ class GeographicInputTensorizer:
                                    if frontier  # D-104
                                    else ParametricActionMapper(self.cell_size_m, drop_distances))
             self._behavior = None if measured_intensity else ObservedFireBehavior()
-        self.num_vector_features = self.NUM_VECTOR_FEATURES + (self.FLEET_VECTOR if fleet_features else 0)
+        self.num_vector_features = self.NUM_VECTOR_FEATURES + (self.FLEET_VECTOR if fleet_features else 0) + int(aircraft_number)
         self.num_cell_channels = (self.BASE_CELL_CHANNELS + (1 if include_ros or learned_speed else 0) + (1 if learned_burn else 0)
                                   + (1 if self.arrival_outputs > 1 else 0) + int(burning_enabled)
                                   + (self.FLEET_CHANNELS if fleet_features else 0)
@@ -251,6 +256,8 @@ class GeographicInputTensorizer:
         """Build policy arrays, optionally retaining image channels as exact bytes."""
         if observation.get("observation_mode") != "realtime":
             raise ValueError("image inputs require real-time observations (D-49)")
+        if self.blind_team:
+            observation = alone(observation)
         burning_enabled = observation.get("water_on_burning", False)
         rgb = None
         if self.base_image is not None:
@@ -299,7 +306,11 @@ class GeographicInputTensorizer:
             parts.append(self.fire_channels(observation))
         if self.focus_slots:
             # Last channels: masks of the parametric-action focus slots (D-61).
-            parts.append(np.asarray(slot_masks(observation), dtype=np.float32))
+            candidates = candidate_cells(observation)
+            slots = np.zeros((MAX_SLOTS, self.rows, self.cols), dtype=np.float32)
+            for k, cluster in enumerate(fire_slots(observation, candidates=candidates)):
+                slots[k][tuple(zip(*cluster))] = 1.0
+            parts.append(slots)
         cells = np.concatenate(parts).astype(np.float32)
 
         wind = observation.get("midflame_wind_to_m_s", [0.0, 0.0])
@@ -319,10 +330,14 @@ class GeographicInputTensorizer:
         vector_array = np.asarray(vector, dtype=np.float32)
         if self.fleet_features:
             vector_array = np.concatenate([vector_array, self.fleet_vector(observation)]).astype(np.float32)
+        if self.aircraft_number:
+            vector_array = np.append(vector_array, np.float32(observation.get("aircraft_index", 0)))
         arrays = [cells, vector_array] if rgb is None else [rgb, cells, vector_array]
         if self.action_features:
-            arrays.append(target_feature_array(observation, self._action_mapper, fuel_family, self.learned_hold, self.horizon_s, arrival) if self.measured_intensity
-                          else action_feature_array(observation, self._action_mapper, self._behavior))
+            details = self._action_mapper.target_details(observation, candidates)  # action features need focus_slots
+            arrays.append(target_feature_array(observation, self._action_mapper, fuel_family, self.learned_hold,
+                                               self.horizon_s, arrival, details) if self.measured_intensity
+                          else action_feature_array(observation, self._action_mapper, self._behavior, details))
         return tuple(arrays)
 
     def _others(self, observation: dict) -> list[dict]:

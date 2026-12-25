@@ -16,7 +16,7 @@ From the repository root, with Python 3.12:
 
 ```sh
 mkdir -p runs
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements-standard.txt
 .venv/bin/python -m pandion.fire_standard examples/standard_fuel_fire.json --output runs/standard-fuel-fire.json
 .venv/bin/python -m unittest discover -s tests -q

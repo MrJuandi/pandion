@@ -11,6 +11,8 @@ import json
 from math import isfinite
 from pathlib import Path
 
+from .policy_artifact import protect_cli_inputs
+
 
 def build_reports(arrival_time_s: list[list[float | None]], schedule: list[dict]) -> list[dict]:
     """Capture fire-presence booleans at observation times for specified cells."""
@@ -76,6 +78,7 @@ def main() -> None:
     parser.add_argument("--time-s", type=float, required=True)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.fire_replay, args.schedule)
     fire = json.loads(args.fire_replay.read_text())
     schedule = json.loads(args.schedule.read_text())
     arrivals = fire["arrival_time_s"]

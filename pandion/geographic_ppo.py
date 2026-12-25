@@ -12,20 +12,25 @@ from contextlib import ExitStack
 from copy import deepcopy
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import random
 import shutil
 import time
-from typing import Any
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .training_state import TrainingState
 
 from .identity import scenario_entry, partition_holdout
-from .policy_artifact import write_report
+from .policy_artifact import protect_inputs, read_json_object, write_report
 from .geographic_benchmark import run_geographic_benchmark
 from .geographic_family import canonical_hash
 from .cems_catalog import ACTIVATIONS, incidents_for_split
 from .geographic_training_env import REWARD_REFERENCES, GeographicTrainingEnv
 from .parametric_actions import MAX_BURNING_FRONTIER
+from .team_model import TEAMS, TeamActorCritic, check_team, networks_of, team_env
 from .vine import allocate_vine_states, choose_vine_decisions, remaining_time_weights, vine_episode
 from .model import (
     HAS_TORCH,
@@ -65,11 +70,14 @@ def make_input_tensorizer(
     action_features: bool = False,
     drop_distances: Any = (0,),
     frontier: bool = False,
+    blind_team: bool = False,
+    aircraft_number: bool = False,
 ) -> Any:
     """Tensorizer for a scenario: legacy rasters, D-49 image inputs, or the no-image
     ablation ``cells`` (same per-cell/vector inputs, fire state as explicit channels).
     Fleet features are added when the scenario has more than one aircraft.
-    ``action_features`` (D-82) and ``drop_distances`` apply to image and cells inputs only."""
+    ``action_features`` (D-82) and ``drop_distances`` apply to image and cells inputs only,
+    and so do ``blind_team`` and ``aircraft_number`` (``pandion.team_model``)."""
     fleet_features = int(scenario.get("aircraft", {}).get("fleet_size", 1)) > 1
     if input_mode == "legacy":
         return GeographicTrainingEnv(scenario).observation_tensorizer()
@@ -79,7 +87,7 @@ def make_input_tensorizer(
                                          focus_slots=focus_slots, fleet_features=fleet_features,
                                          action_features=action_features, drop_distances=tuple(drop_distances),
                                          measured_intensity=measured_intensity, learned_speed=learned_speed, learned_hold=learned_hold, learned_burn=learned_burn,
-                                         frontier=frontier)
+                                         frontier=frontier, blind_team=blind_team, aircraft_number=aircraft_number)
     if input_mode != "image":
         raise ValueError(f"Unknown input_mode: {input_mode}")
     if imagery_dir is None:
@@ -100,7 +108,7 @@ def make_input_tensorizer(
                                      fleet_features=fleet_features, action_features=action_features,
                                      drop_distances=tuple(drop_distances),
                                      measured_intensity=measured_intensity, learned_speed=learned_speed, learned_hold=learned_hold, learned_burn=learned_burn,
-                                     frontier=frontier)
+                                     frontier=frontier, blind_team=blind_team, aircraft_number=aircraft_number)
 
 
 def build_policy_model(
@@ -120,9 +128,16 @@ def build_policy_model(
     drop_distances: Any = (0,),
     action_features: bool = False,
     action_skip: bool = False,
+    team: str = "one",
+    blind_team: bool = False,
 ) -> Any:
-    """Construct the actor-critic matching an input/action configuration."""
+    """Construct the actor-critic matching an input/action configuration.
+
+    ``team="separate"`` builds one network per aircraft, one after the other from the same random stream.
+    The model remembers in ``team_inputs`` which inputs it needs, so whoever flies it need not say so."""
     _require_torch()
+    fleet_size = int(scenario.get("aircraft", {}).get("fleet_size", 1))
+    check_team(team, blind_team, fleet_size=fleet_size, input_mode=input_mode, action_mode=action_mode, recurrent=recurrent)
     grid = scenario["grid"]
     rows, cols = int(grid["rows"]), int(grid["cols"])
     if input_mode == "legacy":
@@ -138,16 +153,23 @@ def build_policy_model(
                                        focus_slots=action_mode in TARGET_MODES, frontier=action_mode == "frontier",
                                        action_features=action_features and action_mode in TARGET_MODES,
                                        drop_distances=drop_distances)
-    return ImageActorCritic(cell_channels=tensorizer.num_cell_channels,
-                            vector_dim=tensorizer.num_vector_features,
-                            px_per_cell=max(tensorizer.px_per_cell, 1), grid_rows=rows, grid_cols=cols,
-                            action_mode=action_mode, recurrent=recurrent,
-                            use_image=input_mode == "image",
-                            image_channels=getattr(tensorizer, "image_channels", 3),
-                            slot_raw_features=slot_features and action_mode == "parametric",
-                            drop_distances=tuple(drop_distances) if action_mode in TARGET_MODES else (0,),
-                            action_feature_dim=tensorizer.num_action_features, action_skip=action_skip,
-                            frontier_ceiling=tensorizer.frontier_ceiling)
+    networks = [ImageActorCritic(cell_channels=tensorizer.num_cell_channels,
+                                 vector_dim=tensorizer.num_vector_features,
+                                 px_per_cell=max(tensorizer.px_per_cell, 1), grid_rows=rows, grid_cols=cols,
+                                 action_mode=action_mode, recurrent=recurrent,
+                                 use_image=input_mode == "image",
+                                 image_channels=getattr(tensorizer, "image_channels", 3),
+                                 slot_raw_features=slot_features and action_mode == "parametric",
+                                 drop_distances=tuple(drop_distances) if action_mode in TARGET_MODES else (0,),
+                                 action_feature_dim=tensorizer.num_action_features, action_skip=action_skip,
+                                 frontier_ceiling=tensorizer.frontier_ceiling)
+                for _ in range(fleet_size if team == "separate" else 1)]
+    model = TeamActorCritic(networks) if team == "separate" else networks[0]
+    model.team_inputs = {**({"blind_team": True} if blind_team else {}), **({"aircraft_number": True} if team == "separate" else {})}
+    if blind_team:
+        # The shapes do not tell a blind network from one that sees: a loader that forgets the option must fail.
+        model.register_buffer("blind_team", torch.tensor(True))
+    return model
 
 
 def save_checkpoint(state: dict, path: Path | str) -> None:
@@ -170,6 +192,16 @@ def publish_best(source: Path, target: Path) -> None:
     tmp = target.with_name(f".{target.name}.tmp-{os.getpid()}")
     shutil.copyfile(source, tmp)
     os.replace(tmp, target)
+
+
+def _write_training_weights(weights: dict, path: Path, state: TrainingState | None) -> None:
+    if state is None:
+        save_checkpoint(weights, path)
+    else:
+        from .training_state import save_atomic
+
+        # A file stream gives the archive a stable name across restarts.
+        save_atomic({key: value.detach().cpu() for key, value in weights.items()}, path)
 
 
 def with_fleet(scenarios: list[dict[str, Any]], fleet_size: int) -> list[dict[str, Any]]:
@@ -239,6 +271,11 @@ def resolve_device(name: str = "cpu") -> str:
 def _require_torch() -> None:
     if not HAS_TORCH:
         raise ImportError("PyTorch is required for Geographic PPO; install requirements-rl.txt (torch>=2.6).")
+
+
+def scenario_inputs(directory: Path, *splits: str) -> list[Path]:
+    """Files that a command reads from a scenario family."""
+    return [directory / "manifest.json", *(path for split in splits for path in (directory / split).glob("*.json"))]
 
 
 def load_geographic_split(
@@ -452,10 +489,11 @@ def rollout_geographic(
     water_model = getattr(model, "_pandion_inference", {}).get("water_model")
     if water_model and scenario.get("provenance", {}).get("water_model_override", {}).get("water_model") != water_model:
         scenario = with_water_model([scenario], water_model)[0]
-    env = GeographicTrainingEnv(scenario, drop_bonus_per_cell=drop_bonus_per_cell, action_mode=action_mode,
-                                drop_distances=getattr(model, "drop_distances", (0,)),
-                                reward_reference=reward_reference,
-                                record_observations=replay_out is not None)
+    team_inputs = getattr(model, "team_inputs", {})
+    env = team_env(team_inputs.get("blind_team", False))(
+        scenario, drop_bonus_per_cell=drop_bonus_per_cell, action_mode=action_mode,
+        drop_distances=getattr(model, "drop_distances", (0,)), reward_reference=reward_reference,
+        record_observations=replay_out is not None)
     observation = env.reset(seed=scenario.get("seed"))
     mapper = env.action_mapper()
     tensorizer = make_input_tensorizer(scenario, input_mode=input_mode, imagery_dir=imagery_dir,
@@ -463,7 +501,7 @@ def rollout_geographic(
                                        measured_intensity=measured_intensity, learned_speed=learned_speed, learned_hold=learned_hold, learned_burn=learned_burn,
                                        focus_slots=action_mode in TARGET_MODES, frontier=action_mode == "frontier",
                                        action_features=getattr(model, "action_feature_dim", 0) > 0,
-                                       drop_distances=getattr(model, "drop_distances", (0,)))
+                                       drop_distances=getattr(model, "drop_distances", (0,)), **team_inputs)
 
     records: list[dict] = []
     rewards: list[float] = []
@@ -581,6 +619,7 @@ def ppo_update_geographic(
     value_coef: float = 0.5,
     entropy_coef: float = 0.01,
     diagnostics: dict[str, Any] | None = None,
+    validate_finite: bool = False,
 ) -> float:
     """Clipped PPO over rollout episodes, with BPTT if recurrent.
 
@@ -595,6 +634,7 @@ def ppo_update_geographic(
     samples of an epoch exceeds 1.5 × target. ``diagnostics`` receives the last
     epoch's KL and sample count, epochs run, and whether training stopped early.
     The defaults (1 epoch, 1 minibatch) are the original single-step update.
+    Gradients are clipped to norm 0.5, for each network of a team on its own.
     Returns the mean loss over optimizer steps.
 
     Branched mode (D-85): when any record carries ``"vine"`` (sampled actions, their
@@ -657,14 +697,21 @@ def ppo_update_geographic(
                 value_sum = ((values - returns) ** 2).sum()
                 loss = (policy_sum / max(group_samples, 1)
                         + (value_coef * value_sum - entropy_coef * entropy.sum()) / group_steps)
+                loss_value = float(loss.item())
+                if validate_finite and not math.isfinite(loss_value):
+                    raise FloatingPointError(f"Non-finite PPO loss: {loss_value}")
                 loss.backward()
-                group_loss += float(loss.item())
+                group_loss += loss_value
                 samples = log_ratio.numel()
                 if samples:
                     with torch.no_grad():
-                        kl_sum += float(((ratio - 1.0) - log_ratio).mean()) * samples
+                        sample_kl = float(((ratio - 1.0) - log_ratio).mean())
+                    if validate_finite and not math.isfinite(sample_kl):
+                        raise FloatingPointError(f"Non-finite PPO KL divergence: {sample_kl}")
+                    kl_sum += sample_kl * samples
                     kl_samples += samples
-            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=0.5)
+            for network in networks_of(model):
+                torch.nn.utils.clip_grad_norm_(network.parameters(), max_norm=0.5, error_if_nonfinite=validate_finite)
             optimizer.step()
             losses.append(group_loss)
         approx_kl = kl_sum / kl_samples if kl_samples else None
@@ -831,16 +878,19 @@ def train_geographic_ppo(
     reward_reference: str | None = None,
     action_features: bool = False,
     action_skip: bool = False,
+    team: str = "one",
+    blind_team: bool = False,
     vine_states: int = 0,
     vine_actions: int = 4,
     vine_allocation: str = "uniform",
     vine_weighting: str = "uniform",
     scenario_weights: dict[str, float] | None = None,
+    training_state: TrainingState | None = None,
 ) -> tuple[Any, list[float]]:
     """Train a geographic policy (legacy SpatialActorCritic or D-49 ImageActorCritic).
 
     With ``checkpoint_every > 0`` the weights are written to ``<checkpoint_path>.partial``
-    every that many updates, so an interrupted run can continue with ``--resume``.
+    every that many updates, for restarting from weights with ``--resume``.
     With ``eval_every > 0`` and ``selection_scenarios`` (D-66) the policy is
     evaluated deterministically every ``eval_every`` updates and at the end; the
     weights with the lowest mean final burned area are restored before
@@ -869,6 +919,7 @@ def train_geographic_ppo(
     fire grew (final minus initial burned area), so branching goes to fires a decision can change.
     ``vine_weighting="remaining"`` (D-88) draws the branched decisions of an episode with
     probability proportional to the simulated time left instead of uniformly.
+    ``team`` and ``blind_team`` (``pandion.team_model``) give each aircraft its own network and hide the other aircraft.
     """
     _require_torch()
     if rollout_envs < 1 or rollout_workers < 0:
@@ -884,22 +935,31 @@ def train_geographic_ppo(
                          "and image or cells inputs")
     if episodes_per_update < 1 or updates < 0:
         raise ValueError("episodes_per_update must be positive and updates nonnegative")
+    if training_state is not None:
+        from .training_state import capture_rng, restore_rng
+
+        rng_device = torch.device(device or "cpu")
+        # Keep the curves even for a caller without external report lists.
+        history = [] if history is None else history
+        update_diagnostics = [] if update_diagnostics is None else update_diagnostics
     input_options = {"input_mode": input_mode, "imagery_dir": imagery_dir, "include_ros": include_ros,
                      "include_thermal": include_thermal, "measured_intensity": measured_intensity,
                      "learned_speed": learned_speed, "learned_hold": learned_hold, "learned_burn": learned_burn}
     build_kwargs = {"action_mode": action_mode, "recurrent": recurrent, "slot_features": slot_features,
                     "drop_distances": tuple(drop_distances), "action_features": action_features,
-                    **({"action_skip": True} if action_skip else {}), **input_options}
+                    **({"action_skip": True} if action_skip else {}), **({"team": team} if team != "one" else {}),
+                    **({"blind_team": True} if blind_team else {}), **input_options}
     augmented: dict[tuple[str, int], dict[str, Any]] = {}
     model = build_policy_model(dev_scenarios[0], **build_kwargs).to(device)
     burning_frontier = action_mode == "frontier" and dev_scenarios[0].get("water_model", {}).get("burning_cells")
     if burning_frontier:
         model.training_frontier_truncated_decisions = 0
-    if hasattr(model, "IMAGE_CHUNK"):
-        model.IMAGE_CHUNK = image_checkpoint_chunk
+    for network in networks_of(model):
+        if hasattr(network, "IMAGE_CHUNK"):
+            network.IMAGE_CHUNK = image_checkpoint_chunk
     pool = None
 
-    if resume_checkpoint is not None:
+    if resume_checkpoint is not None and (training_state is None or training_state.active is None):
         resume_path = Path(resume_checkpoint)  # not checkpoint_path: that one names where this run saves
         if not resume_path.is_file():
             raise FileNotFoundError(f"Resume checkpoint file not found: {resume_path}")
@@ -945,7 +1005,7 @@ def train_geographic_ppo(
             best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
             if checkpoint_path:
                 Path(checkpoint_path).parent.mkdir(parents=True, exist_ok=True)
-                save_checkpoint(best_state, Path(f"{checkpoint_path}.best"))
+                _write_training_weights(best_state, Path(f"{checkpoint_path}.best"), training_state)
         selection_truncations = {}
         if burning_frontier:
             selection_truncations["frontier_truncated_decisions"] = sum(
@@ -958,26 +1018,62 @@ def train_geographic_ppo(
         print(f"  [Select @ {update_number}] mean burned {score:.2f} ha{' (best)' if improved else ''}{suffix}", flush=True)
 
     scaler = RewardScaler(gamma) if reward_scaling else None
+    start_update = 0
+
+    def save_state(update_number: int) -> None:
+        training_state.save({
+            "update": update_number, "weights": model.state_dict(), "optimizer": optimizer.state_dict(),
+            "rng": capture_rng(rng_device), "reward_scaler": vars(scaler) if scaler is not None else None,
+            "losses": losses, "history": history, "diagnostics": update_diagnostics,
+            "best_weights": best_state, "best_score": best_score,
+            "frontier_truncations": getattr(model, "training_frontier_truncated_decisions", 0),
+        })
+
     # Legacy defaults keep per-episode advantage normalization; the improved
     # update normalizes over the batch instead.
     batch_normalized = ppo_epochs > 1 or minibatches > 1 or gae_lambda is not None or reward_scaling
     from .geographic_rollouts import RolloutBackend, rollout_geographic_batch
     with ExitStack() as resources:
+        if training_state is not None:
+            resources.enter_context(training_state.protect_update())
+            restored = training_state.active
+            if restored is None:
+                save_state(0)
+            else:
+                start_update = restored["update"]
+                model.load_state_dict(restored["weights"])
+                optimizer.load_state_dict(restored["optimizer"])
+                if scaler is not None:
+                    vars(scaler).update(restored["reward_scaler"])
+                losses.extend(restored["losses"])
+                history[:] = restored["history"]
+                update_diagnostics[:] = restored["diagnostics"]
+                best_state, best_score = restored["best_weights"], restored["best_score"]
+                if burning_frontier:
+                    model.training_frontier_truncated_decisions = restored["frontier_truncations"]
+                restore_rng(restored["rng"], rng_device)
+                training_state.active = None
+                del restored
+                save_state(start_update)
+                if checkpoint_path and best_state is not None:
+                    _write_training_weights(best_state, Path(f"{checkpoint_path}.best"), training_state)
+                if partial_path is not None and start_update and start_update % checkpoint_every == 0:
+                    _write_training_weights(model.state_dict(), partial_path, training_state)
         backend = None
-        if updates and rollout_envs > 1:
+        if start_update < updates and rollout_envs > 1:
             backend = resources.enter_context(RolloutBackend(
-                action_mode=action_mode, input_options=input_options,
+                action_mode=action_mode, input_options={**input_options, **getattr(model, "team_inputs", {})},
                 workers=min(rollout_workers, rollout_envs, episodes_per_update),
                 skip_forced=skip_forced, drop_bonus_per_cell=drop_bonus_per_cell,
                 drop_distances=tuple(drop_distances),
                 action_features=action_features and action_mode in TARGET_MODES,
                 reward_reference=reward_reference))
-        elif updates and rollout_workers > 1:
+        elif start_update < updates and rollout_workers > 1:
             import multiprocessing
             from concurrent.futures import ProcessPoolExecutor
             pool = resources.enter_context(ProcessPoolExecutor(
                 rollout_workers, mp_context=multiprocessing.get_context("spawn")))
-        for update_idx in range(updates):
+        for update_idx in range(start_update, updates):
             started = time.monotonic()
             batch_records, batch_metrics = [], []
             rollout_kwargs = {"gae_lambda": gae_lambda, "normalize_advantages": not batch_normalized, "gamma": gamma,
@@ -1063,7 +1159,8 @@ def train_geographic_ppo(
             diagnostics: dict[str, Any] = {}
             loss = ppo_update_geographic(model, optimizer, batch_records, epochs=ppo_epochs,
                                          minibatches=minibatches, normalize_advantages=batch_normalized,
-                                         target_kl=target_kl, entropy_coef=current_entropy, diagnostics=diagnostics)
+                                         target_kl=target_kl, entropy_coef=current_entropy, diagnostics=diagnostics,
+                                         validate_finite=training_state is not None)
             losses.append(loss)
             if update_diagnostics is not None:
                 update_diagnostics.append(diagnostics)
@@ -1083,12 +1180,14 @@ def train_geographic_ppo(
                   f"{f'vine {vine_seconds:.2f} s; ' if vine_states else ''}"
                   f"update {elapsed - rollout_seconds - vine_seconds:.2f} s]{suffix}",
                   flush=True)
-            if partial_path is not None and (update_idx + 1) % checkpoint_every == 0:
+            update_number = update_idx + 1
+            if partial_path is not None and update_number % checkpoint_every == 0:
                 partial_path.parent.mkdir(parents=True, exist_ok=True)
-                save_checkpoint(model.state_dict(), partial_path)
-            if eval_every > 0 and selection_scenarios and (
-                    (update_idx + 1) % eval_every == 0 or update_idx + 1 == updates):
-                select(update_idx + 1)
+                _write_training_weights(model.state_dict(), partial_path, training_state)
+            if eval_every > 0 and selection_scenarios and (update_number % eval_every == 0 or update_number == updates):
+                select(update_number)
+            if training_state is not None and (update_number % training_state.every == 0 or update_number == updates):
+                save_state(update_number)
 
     if best_state is not None:
         model.load_state_dict(best_state)
@@ -1138,8 +1237,15 @@ def main() -> None:
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--training-report", type=Path, help="Load evaluation architecture and verified weights binding from this report")
     parser.add_argument("--resume", type=Path, help="Path to checkpoint to resume weights from")
-    parser.add_argument("--fleet-size", type=int, default=1,
-                        help="number of identical aircraft (D-62); extra aircraft start at the water source")
+    # Without a default, so that an evaluation knows which ones were asked for.
+    parser.add_argument("--fleet-size", type=int, default=argparse.SUPPRESS,
+                        help="number of identical aircraft (D-62; default: 1); extra aircraft start at the water source")
+    parser.add_argument("--team", choices=TEAMS, default=argparse.SUPPRESS,
+                        help="one network flies every aircraft (default), or each aircraft has a network of its own; "
+                             "separate needs --fleet-size of two or more")
+    parser.add_argument("--blind-team", action="store_true", default=argparse.SUPPRESS,
+                        help="the inputs do not show the other aircraft; the simulator still refuses a drop that overlaps "
+                             "the one another aircraft is flying to; with --team one it also needs --feedforward")
     parser.add_argument("--water-on-burning", action="store_true", help="enable direct drops on burning cells")
     parser.add_argument("--drop-cap", type=parse_drop_cap, default=argparse.SUPPRESS, metavar="N|none",
                         help="override stacked drops per cell; none allows unlimited drops")
@@ -1201,10 +1307,54 @@ def main() -> None:
                         help="decay the entropy bonus linearly to this value over the updates")
     parser.add_argument("--checkpoint-every", type=int, default=0,
                         help="also save weights to <checkpoint>.partial every N updates")
+    parser.add_argument("--state", type=Path, help="atomically save full training state to PATH")
+    parser.add_argument("--state-every", type=int, metavar="N",
+                        help="save the training state every N updates (default: 1)")
+    parser.add_argument("--continue-state", action="store_true", help="continue from --state if it exists")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    team_defaults = {"fleet_size": 1, "team": "one", "blind_team": False}
+    team_asked = {name: getattr(args, name) for name in team_defaults if hasattr(args, name)}
+    vars(args).update({**team_defaults, **team_asked})
+    trains = args.train or args.select or args.smoke or not args.eval
     if args.rollout_envs < 1 or args.rollout_workers < 0:
         parser.error("--rollout-envs must be positive and --rollout-workers nonnegative")
+    try:
+        if trains or not args.training_report:  # otherwise the report has the last word, below
+            check_team(args.team, args.blind_team, fleet_size=args.fleet_size, input_mode=args.input_mode,
+                       action_mode=args.action_mode, recurrent=not args.feedforward)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.state is None and (args.continue_state or args.state_every is not None):
+        parser.error("--continue-state and --state-every require --state")
+    if args.state_every is not None and args.state_every < 1:
+        parser.error("--state-every must be positive")
+    inputs = [args.training_report, args.resume, args.scenario_weights, args.learned_speed, args.learned_hold, args.learned_burn]
+    weights = []
+    if args.checkpoint is not None:
+        candidates = [candidate_checkpoint(args.checkpoint, args.seed + i, args.candidates) for i in range(args.candidates)] if args.select else []
+        weights = [Path(f"{path}{suffix}") for path in (args.checkpoint, *candidates) for suffix in ("", ".partial", ".best", ".artifact.json")]
+    try:
+        read = []
+        if args.output is not None or trains and weights or args.state is not None:
+            from .imagery_acquire import imagery_inputs
+
+            trained = read_json_object(args.training_report) if args.eval and args.training_report else {}
+            read = [*scenario_inputs(args.scenarios_dir, "development", args.split if args.eval else "validation"),
+                    *(trained.get(key) for key in ("learned_speed", "learned_hold", "learned_burn")),
+                    *imagery_inputs(args.imagery_dir or trained.get("imagery_dir"))]
+        if trains:  # training writes the weights; among what it reads, only those it resumes from may be replaced
+            for path in weights:
+                protect_inputs(path, *(source for source in inputs if source is not args.resume), *read)
+        protect_inputs(args.state, args.output, *inputs, *weights, *read)
+        protect_inputs(args.output, *inputs, *weights, *read)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    if args.state is not None:
+        import numpy as np
+
+        if args.eval or sum((args.smoke, args.train, args.select)) > 1:
+            parser.error("--state needs a single training mode")
 
     _require_torch()
     device = torch.device(resolve_device(args.device))
@@ -1226,9 +1376,10 @@ def main() -> None:
     input_options = {"input_mode": args.input_mode, "imagery_dir": args.imagery_dir, "include_ros": args.ros,
                      "include_thermal": args.thermal, "measured_intensity": args.measured_intensity,
                      "learned_speed": args.learned_speed, "learned_hold": args.learned_hold, "learned_burn": args.learned_burn}
+    team_options = {**({"team": args.team} if args.team != "one" else {}), **({"blind_team": True} if args.blind_team else {})}
     model_options = {"action_mode": args.action_mode, "slot_features": args.slot_features,
                      "drop_distances": tuple(args.drop_distances), "action_features": args.action_features,
-                     **({"action_skip": True} if args.action_skip else {}), **input_options}
+                     **({"action_skip": True} if args.action_skip else {}), **team_options, **input_options}
     holdout_scenarios = []
     if args.holdout_activation:
         dev_scenarios, holdout_scenarios = partition_holdout(dev_scenarios, args.holdout_activation)
@@ -1264,7 +1415,7 @@ def main() -> None:
                              "vine_allocation": args.vine_allocation, "vine_weighting": args.vine_weighting,
                              "scenario_weights": str(args.scenario_weights) if args.scenario_weights else None}, "input_mode": args.input_mode, "action_mode": args.action_mode, "include_ros": args.ros, "include_thermal": args.thermal, "measured_intensity": args.measured_intensity, "learned_speed": str(args.learned_speed) if args.learned_speed else None, "learned_hold": str(args.learned_hold) if args.learned_hold else None, "learned_burn": str(args.learned_burn) if args.learned_burn else None, "fleet_size": args.fleet_size, "holdout_activation": args.holdout_activation,
                      "drop_distances": list(args.drop_distances), "action_features": args.action_features, "action_skip": args.action_skip,
-                     "selection_activations": args.selection_activations,
+                     "selection_activations": args.selection_activations, **team_options,
                      **({"excluded_activations": args.exclude_activations} if args.exclude_activations else {}),
                      "imagery_dir": str(args.imagery_dir) if args.imagery_dir else None,
                      "collection": {"rollout_envs": args.rollout_envs, "rollout_workers": args.rollout_workers},
@@ -1280,23 +1431,39 @@ def main() -> None:
     if burning_frontier:
         config_report["frontier_ceiling"] = MAX_BURNING_FRONTIER
 
+    def state_for(splits: dict) -> dict:
+        if args.state is None:
+            return {}
+        from .training_state import TrainingState, training_identity
+
+        np.random.seed(args.seed % 2**32)
+        options = {k: v for k, v in vars(args).items() if k not in ("state", "continue_state")}
+        options["state_every"] = args.state_every or 1
+        identity = training_identity(options, splits, device)
+        return {"training_state": TrainingState(args.state, args.state_every or 1, identity, resume=args.continue_state)}
+
+    def continuation_report(state_options: dict) -> dict:
+        return state_options["training_state"].report() if state_options else {}
+
     if args.smoke or (not args.train and not args.select and not args.eval):
         print(f"Running Geographic PPO smoke test (recurrent={recurrent})...")
         smoke_scenarios = dev_scenarios[:2]
+        state_options = state_for({"development": smoke_scenarios})
         update_diagnostics = []
         model, losses = train_geographic_ppo(
             smoke_scenarios,
             updates=1,
             episodes_per_update=1,
+            lr=args.lr,
             recurrent=recurrent,
             device=device,
             resume_checkpoint=args.resume,
             update_diagnostics=update_diagnostics,
-            **train_options,
+            **train_options, **state_options,
         )
         if args.checkpoint:
             args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
-            save_checkpoint(model.state_dict(), args.checkpoint)
+            _write_training_weights(model.state_dict(), args.checkpoint, state_options.get("training_state"))
             print(f"Saved trained checkpoint -> {args.checkpoint}")
         _, metrics = rollout_geographic(model, dev_scenarios[0], device=device, deterministic=True,
                                         **rollout_options)
@@ -1310,6 +1477,7 @@ def main() -> None:
             "loss": losses[0],
             "update_diagnostics": update_diagnostics,
             "evaluation_metrics": metrics,
+            **continuation_report(state_options),
         }
         if burning_frontier:
             report["training_frontier_truncated_decisions"] = model.training_frontier_truncated_decisions
@@ -1325,6 +1493,7 @@ def main() -> None:
     if args.train:
         print(f"Training Geographic PPO (updates={args.updates}, episodes_per_update={args.episodes_per_update}, recurrent={recurrent})...")
         update_diagnostics = []
+        state_options = state_for({"development": dev_scenarios})
         model, losses = train_geographic_ppo(
             dev_scenarios,
             updates=args.updates,
@@ -1334,11 +1503,11 @@ def main() -> None:
             device=device,
             resume_checkpoint=args.resume,
             update_diagnostics=update_diagnostics,
-            **train_options,
+            **train_options, **state_options,
         )
         if args.checkpoint:
             args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
-            save_checkpoint(model.state_dict(), args.checkpoint)
+            _write_training_weights(model.state_dict(), args.checkpoint, state_options.get("training_state"))
             print(f"Saved trained checkpoint -> {args.checkpoint}")
 
         _, eval_m = rollout_geographic(model, dev_scenarios[0], device=device, deterministic=True,
@@ -1353,6 +1522,7 @@ def main() -> None:
             "final_loss": losses[-1] if losses else 0.0,
             "update_diagnostics": update_diagnostics,
             "evaluation": eval_m,
+            **continuation_report(state_options),
         }
         if burning_frontier:
             report["training_frontier_truncated_decisions"] = model.training_frontier_truncated_decisions
@@ -1360,6 +1530,8 @@ def main() -> None:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             write_report(report, args.output, args.checkpoint, bind_best=False)
             print(f"Wrote training report -> {args.output}")
+        elif state_options:
+            print(json.dumps(report, indent=2))
         return
 
     if args.select:
@@ -1367,17 +1539,32 @@ def main() -> None:
         val_scenarios = selection_scenarios or load_split("validation", args.fleet_size, water_model)
         if args.eval_scenarios is not None:
             val_scenarios = val_scenarios[:args.eval_scenarios]
+        state_options = state_for({"development": dev_scenarios, selection_split: val_scenarios,
+                                   **({"holdout": holdout_scenarios} if holdout_scenarios else {})})
+        state = state_options.get("training_state")
         print(f"Training {args.candidates} candidates on {len(dev_scenarios)} development scenarios...")
         best_candidate = None
         best_mean_burned = float("inf")
         selected_seed = None
         selected_best: Path | None = None
         candidate_reports = []
+        previous_weights = None
+        if state is not None and state.completed_selection:
+            previous = state.completed_selection
+            best_mean_burned = previous["score"]
+            selected_seed = previous["seed"]
+            candidate_reports = previous["reports"]
+            previous_weights = previous["weights"]
+            if previous["has_best"] and args.checkpoint is not None:
+                selected_best = Path(f"{candidate_checkpoint(args.checkpoint, selected_seed, args.candidates)}.best")
 
-        for c_idx in range(args.candidates):
+        for c_idx in range(state.candidate_index if state is not None else 0, args.candidates):
             c_seed = args.seed + c_idx
             random.seed(c_seed)
             torch.manual_seed(c_seed)
+            if state is not None:
+                np.random.seed(c_seed % 2**32)
+                state.candidate_index = c_idx
             print(f"\n--- Candidate {c_idx + 1}/{args.candidates} (seed={c_seed}) ---")
 
             selection_history: list[dict[str, Any]] = []
@@ -1394,7 +1581,7 @@ def main() -> None:
                 history=selection_history,
                 update_diagnostics=update_diagnostics,
                 resume_checkpoint=args.resume,
-                **{**train_options, "checkpoint_path": candidate_path},
+                **{**train_options, "checkpoint_path": candidate_path}, **state_options,
             )
 
             # Evaluate candidate on validation scenarios
@@ -1424,10 +1611,24 @@ def main() -> None:
                 best_candidate = cand_model
                 selected_seed = c_seed
                 selected_best = Path(f"{candidate_path}.best") if candidate_path and selection_history else None
+                previous_weights = None
+
+            if state is not None and c_idx + 1 < args.candidates:
+                state.completed_selection = {
+                    "score": best_mean_burned, "seed": selected_seed, "reports": candidate_reports,
+                    "weights": best_candidate.state_dict() if best_candidate is not None else previous_weights,
+                    "has_best": selected_best is not None,
+                }
+
+        if best_candidate is None and previous_weights is not None:
+            best_candidate = build_policy_model(dev_scenarios[0], recurrent=recurrent, **model_options).to(device)
+            best_candidate.load_state_dict(previous_weights)
+            if selected_best is not None:
+                _write_training_weights(previous_weights, selected_best, state)
 
         if args.checkpoint and best_candidate is not None:
             args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
-            save_checkpoint(best_candidate.state_dict(), args.checkpoint)
+            _write_training_weights(best_candidate.state_dict(), args.checkpoint, state)
             print(f"\nSaved best candidate checkpoint -> {args.checkpoint}")
             if selected_best is not None:
                 publish_best(selected_best, Path(f"{args.checkpoint}.best"))
@@ -1452,11 +1653,14 @@ def main() -> None:
             "candidates_count": args.candidates, "selected_seed": selected_seed,
             "best_mean_burned_ha": round(best_mean_burned, 2),
             "candidates": candidate_reports,
+            **continuation_report(state_options),
         }
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             write_report(report, args.output, args.checkpoint, bind_best=selected_best is not None)
             print(f"Wrote selection report -> {args.output}")
+        elif state_options:
+            print(json.dumps(report, indent=2))
         return
 
     if args.eval:
@@ -1476,6 +1680,9 @@ def main() -> None:
             configured_water = config.get("water_model", {})
             if any(key not in configured_water or configured_water[key] != value for key, value in water_model.items()):
                 parser.error("water model flags conflict with the training report")
+            for name, value in team_asked.items():
+                if value != (trained_with := config.get(name) or team_defaults[name]):
+                    parser.error(f"--{name.replace('_', '-')} {value} conflicts with the training report ({trained_with})")
         target_scenarios = load_split(args.split, config["fleet_size"], config.get("water_model", {}))
         if args.eval_scenarios is not None:
             target_scenarios = target_scenarios[:args.eval_scenarios]
@@ -1502,11 +1709,11 @@ def main() -> None:
             "drop_distances": list(getattr(model, "drop_distances", (0,))),
             "slot_features": getattr(model, "slot_raw_features", False),
             "action_features": getattr(model, "action_feature_dim", 0) > 0,
-            "action_skip": hasattr(model, "target_skip"),
+            "action_skip": hasattr(networks_of(model)[0], "target_skip"),
         }
         if artifact_info is not None:
             evaluation_config["training_artifact"] = artifact_info
-        for key in ("water_model", "frontier_ceiling"):
+        for key in ("water_model", "frontier_ceiling", "team", "blind_team"):
             if config.get(key):
                 evaluation_config[key] = config[key]
 

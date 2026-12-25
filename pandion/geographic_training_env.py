@@ -14,7 +14,7 @@ from typing import Any, Callable
 from .aircraft import tank_capacity_l
 from .geographic_integrated import geographic_episode, run_geographic_integrated
 from .identity import content_hash
-from .parametric_actions import MAX_BURNING_FRONTIER, FrontierActionMapper
+from .parametric_actions import MAX_BURNING_FRONTIER, MAX_FRONTIER, FrontierActionMapper
 from .policies import candidate_cells
 
 REWARD_REFERENCES = ("heuristic", "no_intervention")
@@ -39,10 +39,21 @@ def reference_area_curve(scenario: dict, policy: str) -> Callable[[float], float
     return lambda t: bisect.bisect_right(times, t + 1e-9) * cell_ha
 
 
-def _copy(value: Any) -> Any:
-    """Defensive deep copy; pickle is several times faster than deepcopy for
-    full-grid observations of plain dicts, lists and numbers."""
-    return pickle.loads(pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL))
+def _copy(observation: dict | None) -> dict | None:
+    """Independent copy of an observation. The grids are copied row by row and cell by cell, because their
+    entries are numbers, strings and flat records; the small remaining fields go through pickle."""
+    if observation is None:
+        return None
+    fire = {**observation["fire"], "cells": [[cell and cell.copy() for cell in line]
+                                             for line in observation["fire"]["cells"]]}
+    grids = {key: [row[:] for row in observation[key]] for key in ("fuel_model", "elevation_m")}
+    rest = {key: value for key, value in observation.items() if key != "fire" and key not in grids}
+    rest = pickle.loads(pickle.dumps(rest, protocol=pickle.HIGHEST_PROTOCOL))
+    return {key: fire if key == "fire" else grids[key] if key in grids else rest[key] for key in observation}
+
+
+def _copy_orders(orders: list[dict]) -> list[dict]:
+    return [{**order, "target_m": list(order["target_m"])} if "target_m" in order else dict(order) for order in orders]
 
 
 def valid_geographic_actions(observation: dict) -> list[dict]:
@@ -106,6 +117,7 @@ class GeographicTrainingEnv:
             self.reward_definition += f" + {reward_reference}_policy_area_growth_over_the_same_interval_ha"
         self._episode: Any = None
         self._observation: dict | None = None
+        self._valid: tuple[dict | None, list[dict]] = (None, [])  # an observation and its valid orders
         self._replay: dict | None = None
         self._area_ha = 0.0
         self._drop_count = 0
@@ -137,6 +149,12 @@ class GeographicTrainingEnv:
                 valid += [order for order in extra if order not in valid]
         return valid
 
+    def _valid_orders(self) -> list[dict]:
+        """``_mask`` of the current private observation, worked out once per decision."""
+        if self._valid[0] is not self._observation:
+            self._valid = (self._observation, self._mask(self._observation))
+        return self._valid[1]
+
     @property
     def action_mask(self) -> list[dict]:
         """Valid actions for the observation most recently returned."""
@@ -144,7 +162,7 @@ class GeographicTrainingEnv:
             raise RuntimeError("call reset() before reading action_mask")
         if self._terminated:
             return []
-        return self._mask(self._observation)
+        return _copy_orders(self._valid_orders())
 
     @property
     def replay(self) -> dict:
@@ -177,7 +195,7 @@ class GeographicTrainingEnv:
             raise RuntimeError("call reset() before step()")
         if self._terminated:
             raise RuntimeError("episode is terminated; call reset() before stepping again")
-        valid = self._mask(self._observation)
+        valid = self._valid_orders()
         if not isinstance(action, dict) or action not in valid:
             raise ValueError(f"invalid action; choose one of the actions in info['action_mask']: {valid!r}")
         if self._burning_frontier:
@@ -205,7 +223,7 @@ class GeographicTrainingEnv:
         self._observation = next_observation  # already a private copy from _advance
 
         info = {
-            "action_mask": self._mask(self._observation) if not self._terminated else [],
+            "action_mask": _copy_orders(self._valid_orders()) if not self._terminated else [],
             "time_s": self._scenario["fire"]["horizon_s"] if self._terminated else self._observation["time_s"],
             "reward_units": self.reward_units,
             "reward_definition": self.reward_definition,
@@ -240,6 +258,11 @@ class GeographicTrainingEnv:
 
     def step_discrete(self, action_index: int) -> tuple[dict, float, bool, dict]:
         """Apply a discrete action index from ActionMapper and advance one step."""
+        if self._action_mode == "frontier" and self._observation is not None and action_index >= 2:
+            # Action 2 + j is the j-th valid drop: both list the candidate cells in row-major order.
+            drops = [order for order in self._valid_orders() if order["type"] == "DROP"]
+            if action_index - 2 < min(len(drops), MAX_BURNING_FRONTIER if self._burning_frontier else MAX_FRONTIER):
+                return self.step(drops[action_index - 2])
         mapper = self.action_mapper()
         order = mapper.to_order(action_index, observation=self._observation)
         return self.step(order)

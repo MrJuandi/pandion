@@ -1,5 +1,5 @@
 // Browser regression tests for 3D scene and 2D compatibility map defects.
-const {chromium} = require('playwright');
+const {launch, quietLoop, settle, NO_WEBGL} = require('./browser_helpers.cjs');
 const {execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -7,10 +7,6 @@ const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const assert = require('node:assert/strict');
 
-const settle = (page, frames = 90) => page.evaluate((n) => {
-  for (const v of PandionViewer.views) for (let i = 0; i < n; i++) v.renderer.frame(performance.now() + i * 16);
-  return PandionViewer.views.map(v => v.renderer.canvas.toDataURL());
-}, frames);
 
 (async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pandion-scene-'));
@@ -95,16 +91,13 @@ write_viewer_html([base, alt_drops, curtains, outside], Path(sys.argv[1]))
 `;
   execFileSync(process.env.PANDION_PYTHON || 'python3', ['-c', fixture, target], {cwd: path.resolve(__dirname, '..')});
 
-  const launch = (args = []) => chromium.launch({
-    headless: true, args,
-    ...(process.env.PANDION_CHROMIUM_EXECUTABLE ? {executablePath: process.env.PANDION_CHROMIUM_EXECUTABLE} : {}),
-  });
 
   let browser;
   try {
-    browser = await launch(['--use-angle=swiftshader', '--enable-unsafe-swiftshader']);
+    browser = await launch();
     const context = await browser.newContext({viewport: {width: 1280, height: 860}, reducedMotion: 'no-preference'});
     const page = await context.newPage();
+    await quietLoop(page);
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
     await page.goto(pathToFileURL(target).href);
@@ -139,7 +132,7 @@ write_viewer_html([base, alt_drops, curtains, outside], Path(sys.argv[1]))
       for (let k = 0; k < 2; k++) {
         await page.selectOption('#policy-select', String(k));
         await slider.fill('0'); await slider.fill('60');
-        await settle(page, 2);
+        await settle(page, 2, true);
       }
     }
     const memWarm = await page.evaluate(() => {
@@ -150,7 +143,7 @@ write_viewer_html([base, alt_drops, curtains, outside], Path(sys.argv[1]))
       await page.selectOption('#policy-select', String(i % 2));
       await slider.fill(String((i % 3) * 30));
       await page.selectOption('#relief-scale', i % 2 ? '1' : '2');
-      await settle(page, 2);
+      await settle(page, 2, true);
     }
     const memAfter = await page.evaluate(() => {
       const m = PandionViewer.views[0].renderer.renderer.info.memory;
@@ -323,15 +316,24 @@ write_viewer_html([base, alt_drops, curtains, outside], Path(sys.argv[1]))
     assert.equal(afterAdvance.waterVisible, true, 'Defect 9: water curtain must still show under reduced motion');
     assert.notEqual(beforeAdvance, afterAdvance.png, 'Defect 9: simulation time advance must still update scene');
     await page.emulateMedia({reducedMotion: 'no-preference'});
+    // "Animate effects" stops flames, smoke and rotors for readers who did not ask their system for less motion.
+    const still = () => page.evaluate(() => { const r = PandionViewer.views[0].renderer; r.frame(20000); const a = r.canvas.toDataURL(); r.frame(24000); return a === r.canvas.toDataURL(); });
+    assert.equal(await still(), false);
+    await page.evaluate(() => { document.getElementById('legend').open = true; });
+    await page.locator('#animate-effects').uncheck();
+    assert.equal(await still(), true, 'Effects keep moving after "Animate effects" is off');
+    await page.locator('#animate-effects').check();
+    await page.evaluate(() => { document.getElementById('legend').open = false; });
     await page.locator('#view-3d').click();
     await settle(page, 10);
 
     assert.deepEqual(errors, []);
 
     // 8. No-WebGL PandionFlatMap: pointer drag, wheel zoom around cursor, dblclick focusAt, and comparison sync.
-    const flatBrowser = await launch(['--disable-webgl', '--disable-3d-apis']);
+    const flatBrowser = await launch(NO_WEBGL);
     try {
       const flatPage = await flatBrowser.newPage({viewport: {width: 1280, height: 860}});
+      await quietLoop(flatPage);
       const flatErrors = [];
       flatPage.on('pageerror', e => flatErrors.push(String(e)));
       await flatPage.goto(pathToFileURL(target).href);

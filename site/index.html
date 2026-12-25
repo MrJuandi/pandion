@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>pandion</title>
-  <meta name="description" content="Pandion learns where to send firefighting aircraft, on real terrain, and is compared with rules written by people.">
+  <meta name="description" content="Pandion simulates firefighting aircraft on real terrain. Networks learn where to drop, about as well as a good simple rule; better is not shown.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 28'%3E%3Crect width='40' height='28' rx='5' fill='%230a0e13'/%3E%3Cpath d='M5 15 Q10 7 16 11 L20 17 L24 11 Q30 7 35 15' fill='none' stroke='%23e9ece6' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M7 22 H17 M23 22 H33' stroke='%234cc3e0' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -29,18 +29,19 @@
 
       <div class="hero-copy">
         <h1 id="hero-title">Where should<br>the next drop go?</h1>
-        <p class="lede">Pandion learns where to send firefighting aircraft, on real terrain, and is compared with rules written by people.</p>
+        <p class="lede">Pandion simulates firefighting aircraft on real terrain. Networks learn where to drop, so far about as well as a good simple rule, not shown to do better.</p>
         <div class="cta">
           <a class="btn btn-water" href="#compare">Watch the same fire three ways</a>
           <a class="btn btn-ghost" href="viewer.html">Open the 3D viewer</a>
         </div>
       </div>
 
-      <div class="hero-telemetry" aria-hidden="true">
+      <div class="hero-telemetry">
         <span>Plasencia, Spain</span>
-        <span class="mono"><b id="h-time">00:00</b> elapsed</span>
-        <span class="mono"><b id="h-area">0</b> ha burned</span>
+        <span class="mono"><b id="h-time">35:00</b> elapsed</span>
+        <span class="mono"><b id="h-area">76</b> ha burned</span>
         <span class="mono"><i class="dot"></i>learned policy · recorded replay</span>
+        <button id="hero-play" type="button" class="hero-play" aria-controls="hero-video" hidden>Pause preview</button>
       </div>
     </section>
 
@@ -52,40 +53,46 @@
 
       <div class="panels">
         <figure class="panel panel-learned">
-          <video data-run="learned" poster="media/learned.jpg" muted playsinline preload="none" tabindex="-1" role="img" aria-label="Fire under the learned policy"></video>
-          <figcaption><span class="who">Learned policy</span><span class="live"><b data-live="learned">0</b> ha</span></figcaption>
+          <video data-run="learned" poster="media/learned.jpg" muted playsinline preload="none" tabindex="-1" role="img"
+            aria-label="Aerial view of simulated fire spread and aircraft drops under the learned policy" aria-describedby="scene-description"></video>
+          <figcaption><span class="who">Learned policy</span><span class="live"><b data-live="learned">64</b> ha</span></figcaption>
         </figure>
         <figure class="panel">
-          <video data-run="rule" poster="media/rule.jpg" muted playsinline preload="none" tabindex="-1" role="img" aria-label="Fire under the written rule"></video>
-          <figcaption><span class="who">Written rule, same observation</span><span class="live"><b data-live="rule">0</b> ha</span></figcaption>
+          <video data-run="rule" poster="media/rule.jpg" muted playsinline preload="none" tabindex="-1" role="img"
+            aria-label="Aerial view of simulated fire spread and aircraft drops under the fair rule, a written rule" aria-describedby="scene-description"></video>
+          <figcaption><span class="who">Fair rule, without learned maps</span><span class="live"><b data-live="rule">68</b> ha</span></figcaption>
         </figure>
         <figure class="panel panel-none">
-          <video data-run="none" poster="media/none.jpg" muted playsinline preload="none" tabindex="-1" role="img" aria-label="Fire with no aircraft"></video>
-          <figcaption><span class="who">No aircraft</span><span class="live"><b data-live="none">0</b> ha</span></figcaption>
+          <video data-run="none" poster="media/none.jpg" muted playsinline preload="none" tabindex="-1" role="img"
+            aria-label="Aerial view of simulated fire spread with no aircraft" aria-describedby="scene-description"></video>
+          <figcaption><span class="who">No aircraft</span><span class="live"><b data-live="none">110</b> ha</span></figcaption>
         </figure>
       </div>
 
       <div class="transport">
-        <button class="play" id="play" aria-label="Pause replay"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-pause" d="M4 3h3v10H4zM9 3h3v10H9z"/><path class="i-play" d="M4 2.5v11l9-5.5z"/></svg></button>
+        <button class="play" id="play" aria-label="Pause replay" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-pause" d="M4 3h3v10H4zM9 3h3v10H9z"/><path class="i-play" d="M4 2.5v11l9-5.5z"/></svg></button>
         <div class="scrub">
           <canvas id="curves" aria-hidden="true"></canvas>
-          <input type="range" id="scrub" min="0" max="3600" step="1" value="0" aria-label="Replay time">
+          <input type="range" id="scrub" min="0" max="3600" step="1" value="1800" aria-label="Replay time" disabled>
         </div>
-        <span class="clock mono" id="clock">00:00</span>
+        <span class="clock mono" id="clock">30:00</span>
       </div>
-      <p class="scene-note">One example, not the average. It shows the first of the three trained networks; the second one only ties the written rule on this fire.</p>
-      <p class="scene-note">Real terrain and aerial photography from before the fire. The simulator decides where the fire is and every figure; the smooth outline, flames, smoke and trees are illustrative.</p>
+      <p class="scene-note" id="clip-status" role="status" hidden></p>
+      <p class="scene-note">One example, not the average. It shows the first of the three trained networks; the second one only ties the fair rule on this fire. The fair rule is a weak written rule.</p>
+      <p class="scene-note" id="scene-description">Real terrain and aerial photography from before the fire. The simulator decides where the fire is and every figure; the smooth outline, flames, smoke and trees are illustrative.</p>
       <a class="viewer-link" href="viewer.html">Explore this fire in the 3D viewer <span aria-hidden="true">→</span></a>
     </section>
 
     <section class="claim" aria-labelledby="claim-title">
-      <h2 id="claim-title">Trained on 29 burnt areas in Spain.<br><span>Tested on twelve it never saw.</span></h2>
+      <h2 id="claim-title">About as good as a simple rule.<br><span>Not shown to be better.</span></h2>
       <dl class="figures">
-        <div><dd>1,392</dd><dt>scenarios built from Copernicus EMS fire maps</dt></div>
-        <div class="win"><dd>−3.7 ha</dd><dt>burned against the written rule that gets the same observation, without the learned maps: average of 312 scenarios from ten unseen burnt areas in Spain</dt></div>
-        <div class="win"><dd>−1.7 ha</dd><dt>burned against the same rule in the final test: 24 scenarios from two fires in France and Italy, flown once</dt></div>
+        <div><dd>−3.66 ha</dd><dt>against the fair rule: same observation, without the learned maps. 95% interval −5.39 to −2.20. Most of this gap is a weakness of the rule</dt></div>
+        <div><dd>−0.33 ha</dd><dt>against direct attack, which drops only on the flames. Interval −0.71 to +0.03: no difference established</dt></div>
+        <div><dd>−0.29 ha</dd><dt>against the finishing rule, which also finishes a started cell before a new one. Interval −0.82 to +0.10: no difference established</dt></div>
       </dl>
-      <p class="claim-note">Average of three trained networks: 35.0 ha against 38.7, and 3.6 against 5.3 in the final test, whose fires were small. A simpler rule that only drops on the flames burns 35.4 and 3.5, so the network is about as good as attacking the fire directly, not clearly better. In this simulator a flame put out never comes back, which favours that rule. The network also reads maps learned from simulated fires, which the rule does not have; part of its advantage may come from them. Four more burnt areas chose which training checkpoint to keep; the tested areas took no part in either step for these networks. The ten Spanish test areas had been used in earlier comparisons of this project.</p>
+      <p class="claim-note">Burned area after one hour, networks minus rule (negative: the networks burn less), average of three trained networks on 312 scenarios from ten burnt areas in Spain they never saw, nine of them from one event. The intervals resample burnt areas and training seeds. The networks burned 35.02 ha, the fair rule 38.68, direct attack 35.35, the finishing rule 35.31. Told to put burning cells first, a check made after seeing the results, the fair rule comes within 0.42 ha of the networks. In 178 of the 312 the fire grows 10 ha or less without aircraft, and nothing separates good controllers. The finishing rule was written after the networks were trained, and a similar rule had flown these areas before.</p>
+      <p class="claim-note">The final test was flown once, on 24 scenarios from two fires in France and Italy: the networks burned 3.56 ha, the fair rule 5.25 (difference −1.69, 99% upper limit −0.50) and direct attack 3.50 (+0.06, upper limit +0.15). Those fires were easy: direct attack stopped 22 of the 24 with no growth. The finishing rule was written later and did not fly them.</p>
+      <p class="claim-note">Training used 928 scenarios from 29 burnt areas in Spain, and 128 from four more chose the weights. The ten Spanish test areas had been used in earlier comparisons. Not known: whether any of this holds on a real fire. The fire model is a standard one, not validated for this use; wind and ignitions are invented; controllers see the whole fire without delay; water may fall on flames, and a cell put out never relights. An experiment on whether the networks memorised their training fires has no verdict yet.</p>
     </section>
 
     <section class="outro" aria-labelledby="outro-title">

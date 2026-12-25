@@ -7,6 +7,9 @@ Iberian coordinate systems:
 - UTM Zone 30N (EPSG:25830, Central Meridian 3°W, Central / Southern Spain)
 - UTM Zone 31N (EPSG:25831, Central Meridian 3°E, Eastern Spain / Catalonia)
 
+Also the ETRS89 / LAEA Europe projection (EPSG:3035) of the CORINE Land Cover files,
+forward and inverse, for numbers or numpy arrays.
+
 Provides sub-millimeter forward and inverse transformations without external GIS dependencies.
 """
 
@@ -14,6 +17,8 @@ from __future__ import annotations
 
 import math
 from typing import Tuple
+
+import numpy as np
 
 # GRS80 / WGS84 ellipsoid parameters
 _A = 6378137.0  # semi-major axis (meters)
@@ -185,3 +190,52 @@ def wgs84_to_utm29n(lon_deg: float, lat_deg: float) -> Tuple[float, float]:
 def utm29n_to_wgs84(x_m: float, y_m: float) -> Tuple[float, float]:
     """Convert ETRS89 / UTM Zone 29N (meters) to WGS84."""
     return utm_to_wgs84(x_m, y_m, zone=29)
+
+
+# ETRS89 / LAEA Europe (EPSG:3035): Lambert azimuthal equal area, oblique, on GRS80.
+_LAEA_E2 = (2.0 - 1.0 / 298.257222101) / 298.257222101  # first eccentricity squared of GRS80
+_LAEA_E = math.sqrt(_LAEA_E2)
+_LAEA_LON0, _LAEA_LAT0 = math.radians(10.0), math.radians(52.0)
+_LAEA_FALSE_EASTING, _LAEA_FALSE_NORTHING = 4321000.0, 3210000.0
+
+
+def _authalic_q(sin_lat):
+    es = _LAEA_E * sin_lat
+    return (1.0 - _LAEA_E2) * (sin_lat / (1.0 - es * es) - np.log((1.0 - es) / (1.0 + es)) / (2.0 * _LAEA_E))
+
+
+_LAEA_QP = float(_authalic_q(1.0))
+_LAEA_RQ = _A * math.sqrt(_LAEA_QP / 2.0)
+_LAEA_BETA0 = math.asin(float(_authalic_q(math.sin(_LAEA_LAT0))) / _LAEA_QP)
+_LAEA_D = (_A * math.cos(_LAEA_LAT0) / math.sqrt(1.0 - _LAEA_E2 * math.sin(_LAEA_LAT0) ** 2)
+           / (_LAEA_RQ * math.cos(_LAEA_BETA0)))
+
+
+def wgs84_to_laea(lon_deg, lat_deg):
+    """WGS84 / ETRS89 degrees to EPSG:3035 (easting_m, northing_m)."""
+    beta = np.arcsin(np.clip(_authalic_q(np.sin(np.radians(lat_deg))) / _LAEA_QP, -1.0, 1.0))
+    dlon = np.radians(lon_deg) - _LAEA_LON0
+    sin0, cos0 = math.sin(_LAEA_BETA0), math.cos(_LAEA_BETA0)
+    b = _LAEA_RQ * np.sqrt(2.0 / (1.0 + sin0 * np.sin(beta) + cos0 * np.cos(beta) * np.cos(dlon)))
+    x = _LAEA_FALSE_EASTING + b * _LAEA_D * np.cos(beta) * np.sin(dlon)
+    y = _LAEA_FALSE_NORTHING + (b / _LAEA_D) * (cos0 * np.sin(beta) - sin0 * np.cos(beta) * np.cos(dlon))
+    return x, y
+
+
+def laea_to_wgs84(x_m, y_m):
+    """EPSG:3035 metres to (lon_deg, lat_deg); the inverse of :func:`wgs84_to_laea`."""
+    x = (np.asarray(x_m, dtype=float) - _LAEA_FALSE_EASTING) / _LAEA_D
+    y = (np.asarray(y_m, dtype=float) - _LAEA_FALSE_NORTHING) * _LAEA_D
+    rho = np.hypot(x, y)
+    c = 2.0 * np.arcsin(rho / (2.0 * _LAEA_RQ))
+    sin0, cos0 = math.sin(_LAEA_BETA0), math.cos(_LAEA_BETA0)
+    # At the projection centre rho is zero and so is y * sin(c): any divisor gives the same result.
+    beta = np.arcsin(np.cos(c) * sin0 + y * np.sin(c) * cos0 / np.where(rho == 0.0, 1.0, rho))
+    lon = _LAEA_LON0 + np.arctan2(x * np.sin(c), rho * cos0 * np.cos(c) - y * sin0 * np.sin(c))
+    # Latitude from the authalic latitude by Newton iteration (Snyder 1987, eq. 3-16).
+    target = _LAEA_QP * np.sin(beta)
+    lat = beta
+    for _ in range(6):
+        s = np.sin(lat)
+        lat = lat + (1.0 - _LAEA_E2 * s * s) ** 2 / (2.0 * np.cos(lat)) * (target - _authalic_q(s)) / (1.0 - _LAEA_E2)
+    return np.degrees(lon), np.degrees(lat)

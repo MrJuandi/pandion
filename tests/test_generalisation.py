@@ -1,9 +1,13 @@
 """Checks for the generalisation experiment of docs/GENERALISATION_PLAN.md: folds, leaks and verdict. No training."""
+import contextlib
 from hashlib import sha256
 import importlib.util
+from importlib.util import find_spec
+import io
 import json
 import os
 from pathlib import Path
+import pickle
 import subprocess
 import sys
 import tempfile
@@ -93,6 +97,13 @@ class VerdictTests(unittest.TestCase):
         next(row for row in swapped if row["fire"] == "EMSR375" and row["growth_ha"] < 50)["growth_ha"] = 80.0
         with self.assertRaisesRegex(ValueError, "per fold differ"):
             G.score(swapped)
+        for value in (float("nan"), None):
+            broken = rows()
+            broken[3]["fold2"] = value
+            if value is None:
+                del broken[3]["fold2"]
+            with self.assertRaisesRegex(ValueError, "without an area"):
+                G.score(broken)
 
 
 def fold_files(fold, trained=None, chosen=G.SELECTION):
@@ -114,6 +125,17 @@ class LeakTests(unittest.TestCase):
             G.check_fold(2, report, {**maps, "excluded": ["EMSR375"]})
         with self.assertRaisesRegex(ValueError, "chosen on"):
             G.check_fold(2, fold_files(2, chosen={"EMSR457", "EMSR632", "EMSR719", "EMSR375"})[0], maps)
+
+    def test_folds_share_their_code_and_start_from_nothing(self):
+        report = {"execution": {"source_sha256": "a"}, "training_settings": {"resume_checkpoint_sha256": None}}
+        G.check_same_training({1: report, 2: report})
+        with self.assertRaisesRegex(ValueError, "different code"):
+            G.check_same_training({1: report, 2: {**report, "execution": {"source_sha256": "b"}}})
+        with self.assertRaisesRegex(ValueError, r"other weights: \[2\]"):
+            G.check_same_training({2: {**report, "training_settings": {"resume_checkpoint_sha256": "c"}}})
+        for key, value in (("ppo", {"entropy_coef": 0.5}), ("training_settings", {"learning_rate": 0.01}), ("episodes_per_update", 2)):
+            with self.subTest(setting=key), self.assertRaisesRegex(ValueError, f"different settings: {key}"):
+                G.check_same_training({1: report, 2: {**report, key: value}})
 
     def test_report_weights_and_maps_must_belong_together(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -169,7 +191,7 @@ class MapTests(unittest.TestCase):
         maps = load("fit_maps")
         scenario = {"activation_id": "EMSR538_AOI01"}
         ppo = SimpleNamespace(load_geographic_split=lambda *_: [scenario], with_fleet=lambda scenarios, _: scenarios)
-        row = {"fire": scenario["activation_id"], "hold": [([1], 0)], "arrival": [([1], [2], [3])], "speed": {}}
+        row = {"fire": scenario["activation_id"], "hold": [([1], 0)], "hold_oriented": [(0.1, 0.2)], "arrival": [([1], [2], [3])], "speed": {}}
         with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {"pandion.geographic_ppo": ppo}), \
                 patch.object(maps, "get_context") as context, patch.object(maps, "file_hash", return_value="hash"):
             runs, data = Path(tmp), Path(tmp) / "data"
@@ -183,6 +205,7 @@ class MapTests(unittest.TestCase):
             (partial / "stale").touch()
             maps.collect(runs, data, workers=1)
             self.assertEqual(json.loads((data / "collected.json").read_text())["scenarios"], 1)
+            np.testing.assert_array_equal(np.load(data / "hold_oriented.npy"), np.array([[0.1, 0.2]], np.float32))
             self.assertFalse((data / "stale").exists())
             self.assertFalse(partial.exists())
             context.reset_mock()
@@ -216,6 +239,34 @@ class MapTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "already exists"):
                 maps.fit(data, out, ())
 
+    @unittest.skipUnless(find_spec("torch"), "requires torch")
+    def test_maps_of_two_experiments_with_the_same_folder_name_are_told_apart(self):
+        maps = load("fit_maps")
+        fires = np.repeat([f"EMSR{i}" for i in range(5)], 4)
+        level = lambda folder: 0.9 if "first" in str(folder) else 0.4  # noqa: E731
+        zeros = (None, np.zeros(1), np.ones(1), (10.0,))
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            water = np.zeros((20, 21), np.float32)
+            water[:, maps.DROPS] = np.arange(20) % 4 / 3
+            np.savez(data / "hold.npz", X=water, y=np.ones(20), fire=fires)
+            np.save(data / "arrival_fire.npy", fires)
+            np.save(data / "arrival_X.npy", np.ones((20, 1, 4, 4), np.float32))
+            np.save(data / "arrival_minutes.npy", np.ones((20, 4, 4)))
+            np.save(data / "arrival_mask.npy", np.ones((20, 4, 4)))
+            grid = {"fuel": np.ones((2, 2)), "elev": np.ones((2, 2)), "forcing": [{"midflame_wind_to_m_s": [1, 0], "moisture": {}}]}
+            (data / "speed.pkl").write_bytes(pickle.dumps([{**grid, "activation_id": fire} for fire in sorted(set(fires))]))
+            with (patch("pandion.learned_hold.burn_probability", lambda x, path: np.full(len(x), level(path))),
+                  patch("pandion.learned_burn.load_net", lambda path: zeros), patch.object(maps, "_arrival_logits", lambda net, x: x),
+                  patch("pandion.learned_spread.learned_head_speed", lambda observation, path: np.full((2, 2), level(path))),
+                  contextlib.redirect_stdout(io.StringIO())):
+                same = maps.compare(data, [data / "first/maps-all", data / "second/maps-all"])
+                apart = maps.compare(data, [data / "first", data / "second"])
+        self.assertEqual(list(apart), ["first", "second"])
+        self.assertEqual(list(same), [str(data / "first/maps-all"), str(data / "second/maps-all")])
+        self.assertEqual(list(same.values()), list(apart.values()))
+        self.assertLess(same[str(data / "second/maps-all")]["speed_log_ratio_to_first"]["mean"], -0.5)
+
     def test_parts_are_whole_areas_and_disjoint(self):
         maps = load("fit_maps")
         fires = np.repeat([f"EMSR{i}" for i in range(20)], 3)
@@ -230,26 +281,32 @@ class RunMapsTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.out = Path(tmp.name)
+        self.out = Path(tmp.name) / "map outputs"
+        self.out.mkdir()
         self.comparison = self.out / "maps-compared.json"
         (self.out / "data").mkdir()
         (self.out / "data/collected.json").touch()
         self.fake = self.out / "python"
-        self.fake.write_text("""#!/bin/sh
+        self.fake.write_text(r"""#!/bin/sh
 set -eu
 case "$2" in
-  fit) mkdir "$6"; touch "$6/maps.json";;
+  fit) mkdir "$6"; touch "$6/maps.json"; printf '%s\n' "$@" > "$6/args";;
   compare) echo '{"compared": true}'; exit "$COMPARE_STATUS";;
-  fires) echo EMSR538 EMSR898;;
+  fires)
+    echo EMSR538
+    if [ "$FIRES_STATUS" != 0 ]; then exit "$FIRES_STATUS"; fi
+    echo EMSR898
+    ;;
   *) exit 99;;
 esac
 """)
         self.fake.chmod(0o755)
 
-    def run_maps(self, *folds, compare_status="0"):
+    def run_maps(self, *folds, compare_status="0", fires_status="0", out=None):
         return subprocess.run([str(FOLDER / "run_maps.sh"), *folds], capture_output=True, text=True,
                               env={**os.environ, "PYTHON": str(self.fake), "RUNS": str(self.out),
-                                   "OUT": str(self.out), "COMPARE_STATUS": compare_status})
+                                   "OUT": str(out or self.out), "COMPARE_STATUS": compare_status,
+                                   "FIRES_STATUS": fires_status})
 
     def test_run_maps_skips_finished_fold(self):
         (self.out / "maps-fold1").mkdir()
@@ -273,6 +330,32 @@ esac
         self.assertEqual(result.returncode, 7, result.stderr)
         self.assertFalse(self.comparison.exists())
         self.assertFalse((self.out / "maps-fold1").exists())
+
+    def test_run_maps_stops_on_failed_fold_lookup(self):
+        result = self.run_maps("1", fires_status="7")
+        self.assertEqual(result.returncode, 7, result.stderr)
+        self.assertFalse((self.out / "maps-fold1").exists())
+
+    def test_run_maps_turns_are_opt_in(self):
+        result = self.run_maps("1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        default = (self.out / "maps-fold1/args").read_text().splitlines()
+        self.assertNotIn("--turns", default)
+        result = self.run_maps("--turns", "2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        turned = (self.out / "maps-fold2/args").read_text().splitlines()
+        self.assertEqual(turned[turned.index("--turns"):], ["--turns", "--exclude", "EMSR538", "EMSR898"])
+
+    def test_run_maps_turns_reuse_the_d126_collection(self):
+        source = self.out / "generalisation-d126"
+        source.mkdir()
+        (self.out / "data").rename(source / "data")
+        out = self.out / "turned"
+        result = self.run_maps("--turns", out=out)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = (out / "maps-all/args").read_text().splitlines()
+        self.assertEqual(args[args.index("--data") + 1], str(source / "data"))
+        self.assertFalse((out / "data").exists())
 
 
 if __name__ == "__main__":

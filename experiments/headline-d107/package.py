@@ -3,6 +3,7 @@
 import argparse
 from hashlib import sha256
 import json
+from math import isfinite
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
@@ -60,9 +61,16 @@ def input_path(runs, name):
     return path
 
 
+def finite_float(token):
+    number = float(token)
+    if not isfinite(number):
+        raise ValueError(f"non-finite JSON number {token}")
+    return number
+
+
 def parse_json(data, name):
     try:
-        return json.loads(data)
+        return json.loads(data, parse_float=finite_float, parse_constant=finite_float)
     except ValueError as exc:
         raise ValueError(f"Invalid JSON in {name}: {exc}") from exc
 

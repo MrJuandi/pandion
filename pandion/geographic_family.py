@@ -20,7 +20,7 @@ from collections import Counter
 from copy import deepcopy
 from hashlib import sha256
 import json
-from math import hypot
+from math import hypot, isfinite
 from pathlib import Path
 import random
 from typing import Any, Sequence
@@ -35,6 +35,7 @@ from .cems_catalog import (
     landcover_filename,
     raw_package_name,
 )
+from .policy_artifact import check_new_directory, local_filename, staged_directory
 from .geodesy import epsg_for_utm_zone
 
 FAMILY_SCHEMA_VERSION = "nightjar-geographic-family-0.1"
@@ -80,7 +81,33 @@ OBSERVATION_CADENCES = [
 
 def canonical_hash(value: object) -> str:
     """Return SHA-256 hex digest of a JSON-serializable object with canonical formatting."""
-    return sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+
+
+def validate_manifest_counts(manifest: dict, path: Path) -> None:
+    counts = manifest.get("counts")
+    if counts is None:  # Older manifests only record membership.
+        return
+    splits = manifest.get("scenarios")
+    if (not isinstance(splits, dict) or not isinstance(counts, dict)
+            or set(counts) != set(splits) | {"total"}
+            or any(not isinstance(entries, list) for entries in splits.values())
+            or any(type(counts.get(split)) is not int or counts[split] != len(entries) for split, entries in splits.items())
+            or type(counts.get("total")) is not int or counts["total"] != sum(map(len, splits.values()))):
+        raise ValueError(f"{path}: manifest counts disagree with scenario membership")
+
+
+def write_family(output: Path, manifest: dict, splits: dict, *, final_newline: bool = True) -> None:
+    newline = "\n" if final_newline else ""
+    with staged_directory(output) as stage:
+        for split, scenarios in splits.items():
+            split_path = stage / local_filename(split, output)
+            split_path.mkdir()
+            for scenario in scenarios:
+                name = local_filename(scenario["scenario_id"], output)
+                with (split_path / f"{name}.json").open("x", encoding="utf-8") as file:
+                    file.write(json.dumps(scenario, indent=2, allow_nan=False) + newline)
+        (stage / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False) + newline, encoding="utf-8")
 
 
 def slice_tactical_aoi(
@@ -94,13 +121,27 @@ def slice_tactical_aoi(
 
     Ensures the sub-window preserves fuels, burn perimeter, water mask, and updates origins.
     """
-    fuel_grid = np.array(cems_scenario["fuel_grid"], dtype=np.int32)
-    water_mask = np.array(cems_scenario["water_mask"], dtype=bool)
-    burn_mask = np.array(cems_scenario["burn_mask"], dtype=bool)
-    grid_meta = cems_scenario["grid"]
-
-    rows, cols = fuel_grid.shape
-    cell_size = float(grid_meta["cell_size_m"])
+    label = cems_scenario.get("scenario_id", "CEMS scenario")
+    try:
+        grid_meta = cems_scenario["grid"]
+        rows, cols = grid_meta["rows"], grid_meta["cols"]
+        shape = (rows, cols)
+        size = float(grid_meta["cell_size_m"])
+        origins = (grid_meta["origin_utm_easting_m"], grid_meta["origin_utm_northing_m"])
+        fuel_grid, water_mask, burn_mask = (np.asarray(cems_scenario[k]) for k in ("fuel_grid", "water_mask", "burn_mask"))
+        if (min(rows, cols, window_rows, window_cols, size) <= 0 or not all(isfinite(v) for v in (size, *origins))
+                or any(a.shape != shape or a.dtype.kind not in "biuf" or not np.isfinite(a).all()
+                       for a in (fuel_grid, water_mask, burn_mask))):
+            raise ValueError("invalid grid metadata, non-finite cells or inconsistent grid shapes")
+        if (np.any(fuel_grid < 0) or np.any(fuel_grid > np.iinfo(np.int32).max)
+                or np.any(fuel_grid != np.trunc(fuel_grid))
+                or any(not np.isin(mask, (0, 1)).all() for mask in (water_mask, burn_mask))):
+            raise ValueError("fuel codes must be nonnegative integers and masks must be boolean")
+        fuel_grid = fuel_grid.astype(np.int32)
+        water_mask, burn_mask = water_mask.astype(bool), burn_mask.astype(bool)
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"{label}: {exc}") from exc
+    cell_size = size
 
     if center_row is None or center_col is None:
         # Find centroid of burned cells
@@ -401,6 +442,8 @@ def build_geographic_family(
     required = ("EMSR578", "EMSR590", "EMSR592", "EMSR600") + tuple(extra_development)
     bases = dict(cems_scenarios or {})
     for key, value in bases.items():
+        if not isinstance(value, dict):
+            raise ValueError(f"{key}: expected a CEMS scenario object")
         if key not in required:
             raise ValueError(f"Unexpected CEMS scenario base key: {key}")
         if value.get("activation_id") != key:
@@ -523,6 +566,7 @@ def main() -> None:
     extra = [a for a in incidents_for_split("development") if a != "EMSR578"] if args.extra_development == ["all"] else args.extra_development
 
     try:
+        check_new_directory(args.output_dir)
         cems_scenarios = {}
         if not args.synthetic:
             zip_paths = {activation_id: args.raw_dir / raw_package_name(activation_id)
@@ -542,25 +586,11 @@ def main() -> None:
             synthetic=args.synthetic,
             extra_development=extra,
         )
-        if args.output_dir.exists() and any(args.output_dir.iterdir()):
-            raise FileExistsError(f"Refusing to mix with existing family data in {args.output_dir}; choose a new empty directory.")
-    except (ValueError, FileNotFoundError, FileExistsError) as exc:
-        parser.error(str(exc))
+        write_family(args.output_dir, result["manifest"], result["scenarios"], final_newline=False)
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        parser.error(f"{args.raw_dir} / {args.output_dir}: {exc}")
 
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-
-    # Write manifest and scenarios
-    manifest_path = args.output_dir / "manifest.json"
-    manifest_path.write_text(json.dumps(result["manifest"], indent=2))
-    print(f"Wrote manifest -> {manifest_path}")
-
-    for split, scens in result["scenarios"].items():
-        split_dir = args.output_dir / split
-        split_dir.mkdir(exist_ok=True)
-        for s in scens:
-            scen_path = split_dir / f"{s['scenario_id']}.json"
-            scen_path.write_text(json.dumps(s, indent=2))
-
+    print(f"Wrote manifest -> {args.output_dir / 'manifest.json'}")
     print(f"Generated {result['manifest']['counts']['total']} geographic scenarios across splits:")
     print(f"  Development: {result['manifest']['counts']['development']} scenarios")
     print(f"  Validation:  {result['manifest']['counts']['validation']} scenarios")

@@ -115,6 +115,17 @@ class HeadlinePackageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.output.read_bytes(), second.read_bytes())
 
+    def assert_nonfinite_json_rejected(self, number):
+        self.write_input("model/report.json", '{"score": ' + number + '}')
+        self.write_checksums()
+        self.assert_rejected("Invalid JSON in model/report.json: non-finite")
+
+    def test_nan_json_refused(self):
+        self.assert_nonfinite_json_rejected("NaN")
+
+    def test_overflowed_json_exponent_refused(self):
+        self.assert_nonfinite_json_rejected("1e999")
+
     def test_missing_file(self):
         (self.runs / "model" / "weights.pt").unlink()
         self.assert_rejected("Missing evaluation input: model/weights.pt")
@@ -222,7 +233,9 @@ class HeadlinePackageTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("model/report.json", result.stdout + result.stderr)
 
-        env["SUMS"] = f"{release_inputs.name}/SHA256SUMS"
+        card = PACKAGE.with_name("MODEL_CARD.md").read_text(encoding="utf-8")
+        published = next(line for line in card.splitlines() if line.endswith("experiments/headline-d107/evaluate.sh"))
+        env.update(word.split("=", 1) for word in published.split()[:-1])  # the command that a reader of the package runs
         result = subprocess.run(command, cwd=self.root, env=env, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), ["evaluate", "summarize"])

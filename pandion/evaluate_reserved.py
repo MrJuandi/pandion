@@ -2,7 +2,7 @@
 
 Evaluates reserved discrimination scenarios strictly once against observation-matched
 baselines (no_intervention, greedy heuristic, containment heuristic, and valid random choice)
-under the predeclared improvement criteria from docs/EVALUATION.md.
+under the predeclared improvement criteria from docs/EVALUATION_HISTORY.md.
 Supports both the original 8-scenario opened split (v1) for comparative diagnostic and
 the fresh 32-scenario held-out split (v2) for Stage 1 Gate closure.
 """
@@ -21,6 +21,7 @@ from .discrimination_family import build_reserved_v2_scenarios, build_scenarios,
 from .integrated import run_integrated
 from .model import SpatialActorCritic, TACTICAL_ACTION_NAMES
 from .training_env import IntegratedTrainingEnv
+from .policy_artifact import protect_cli_inputs
 
 try:
     import torch
@@ -332,6 +333,7 @@ def main() -> None:
     parser.add_argument("--replays-dir", type=Path, default=None)
     parser.add_argument("--split-version", choices=["v1", "v2"], default="v2")
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.checkpoint)
 
     if not args.checkpoint.exists():
         parser.error(

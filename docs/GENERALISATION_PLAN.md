@@ -6,7 +6,7 @@ Written on 2026-12-24, before any training. Decision D-126. **Status: steps 1 to
 
 ## Question
 
-On difficult fires D-107 beats direct attack by 5.6 ha where it trained and by 0.9 ha on the unseen activations ([analysis](EVALUATION.md#d-107-against-direct-attack-by-difficulty-2026-12-24)). Fire size does not explain it. Two explanations remain:
+On difficult fires D-107 beats direct attack by 5.6 ha where it trained, and by 0.9 ha on the unseen activations, a difference that is not established ([analysis](EVALUATION.md#d-107-against-direct-attack-by-difficulty-2026-12-24)). Fire size does not explain it. Two explanations remain:
 
 - **Memorising:** the network learned part of its own fires and carries less to new ones.
 - **Unusual test areas:** 51 of the 56 difficult unseen cases come from one activation, EMSR837, in four separate areas.
@@ -55,6 +55,26 @@ Also reported, without changing the verdict: each fire, the cases that grow 10 t
 
 Added on 2026-12-24, after an audit and before any result was seen: the same table against direct attack that finishes a started cell first, up to three drops ([D-128](EVALUATION.md#audit-of-the-simulator-and-the-training-d-128-2026-12-24)). It has no weights, so what it gains on a fire cannot be memory. It does not change the verdict.
 
+Added on 2026-12-25, with two folds trained and no fold flown: the same table against `finish_urgent_heuristic`, the best rule of a search that was not allowed to use the three-drop limit ([D-131](EVALUATION.md#the-networks-against-the-best-written-rule-d-131-2026-12-25)). The published networks do not beat it on their own training fires, so the advantage that this experiment divides into memory and skill is over direct attack only.
+
+### Settled before any fold was flown (2026-12-25, three folds trained)
+
+An independent audit read the verdict code, looked for leaks in the first three folds and simulated the verdict 1,000 to 2,000 times per case. It found no leak, and the code does what the
+table above says. Four points were open and are fixed here. The conditions of the table do not change.
+
+- **How to read the labels.** "It generalises" means that at least half of the advantage over direct attack was kept. It does not mean that nothing was
+  memorised, nor that the networks beat a good written rule. If the outside network only played as well as direct attack that finishes started cells, the
+  label would still be "it generalises" in 91 % of the draws. So the result is given in this order: outside minus inside in hectares, the share with its interval,
+  the label, and beside it the tables against the two better rules.
+- **Precision.** With nothing lost, one seed per fold already moves outside minus inside by about ±1.8 ha (95 % of the draws), and an interval from only ten fires is too narrow. The t interval by
+  fire is reported beside the bootstrap one, and a loss is not called established from the bootstrap interval alone.
+- **Second seed.** Only if the label is "not clear": seed 43 in the five folds, with the same recipe. "Outside" is then the mean of the two networks that did not see the fire and "inside" the mean of
+  the eight that did. Both labels are published, the first one first.
+- **No verdict.** If "inside" is not below 0, the checks of `generalisation.py check` are repeated and the result is published as "no verdict". The folds are not trained again under this plan.
+
+The flights and the label come from the version of the scripts that trained the folds (commit 1996108). `generalisation.py check`, from the current version, is run
+before reading them: fires, weights, maps, updates, same code in the five folds and no fold started from other weights.
+
 ## Chance of a clear answer
 
 Simulated with the three published networks on these ten fires, 1,500 draws per row. Memorising was modelled as losing the same share of the advantage in every case, which is a simplification.
@@ -86,10 +106,11 @@ Commands, with `PYTHON` and `RUNS` pointing to the environment and the recorded 
 ```sh
 experiments/generalisation/run_maps.sh 1 2 3 4 5     # collects the flights once, fits the maps
 experiments/generalisation/train.sh 1 2 3 4 5        # a fold that has finished is skipped if run again
+PYTHONPATH=. "$PYTHON" experiments/generalisation/generalisation.py check --out "$RUNS/generalisation-d126" 1 2 3 4 5
 PYTHONPATH=. "$PYTHON" experiments/generalisation/generalisation.py evaluate --runs "$RUNS" --out "$RUNS/generalisation-d126"
 ```
 
-After an interruption, run the same command again: finished maps, folds and flights are kept, and an unfinished step starts over. A step writes to a name ending in `.partial` and takes its final name only when it is complete. This was added while the folds were training, with the version of the scripts that came before it.
+If the list of excluded fires cannot be read, the map script exits before fitting that fold. After an interruption, run the same command again: finished maps, folds and flights are kept, and an unfinished step starts over. A step writes to a name ending in `.partial` and takes its final name only when it is complete. This was added while the folds were training, with the version of the scripts that came before it.
 
 **The maps are equivalent** to the published ones with nothing excluded, by the criterion of step 2. The speed map passes narrowly:
 
@@ -113,6 +134,32 @@ In that first sample, the speed difference is almost all in the slowest eighth o
 | Maps of each fold | 5 to 7 min |
 | Training of each fold | about 2.5 h |
 | Final flights | about 12 min |
+
+## Fitting the maps with turned copies (2026-12-25, not used by D-126)
+
+Training turns or mirrors seven of every eight episodes, and the maps were fitted without those copies. `fit_maps.py fit --turns` (or `run_maps.sh --turns FOLD...`) turns the recorded samples as `pandion/augmentation.py` turns a scenario, one orientation per batch, with the same updates per epoch and the same areas kept for testing. Nothing is flown again. Without the option the fit is the same, byte for byte. `run_maps.sh --turns` writes in `$RUNS/generalisation-turns` and reads the D-126 flights.
+
+**Only the arrival map needs it.**
+
+- **Water.** Its inputs do not depend on the orientation, except when several neighbours are equally bright: the collection then chose one by its position on the grid, and the flight chooses by wind and slope. With the choice of the flight, 0 of 42,868 turned rows differ from the unturned ones; with the one of the collection, 4,502 do. New collections also save the choice of the flight (`hold_oriented.npy`), and `--turns` uses it. The D-126 flights do not have it, so the exact loss of the water map on turned copies is not available.
+- **Speed.** Quarter turns change nothing. A mirror changes only edges with the wind exactly along them, about 400 of the 41,673 test rows. The mean error of the logarithm of the travel time is 0.027 to 0.028 on dry cells, turned or not, with and without `--turns`.
+
+**The fit and the flight read different water rows.** On 20 development scenarios flown once with `heuristic`, the choice differs in 418 of 6,124 rows (6.8 %). There the published map has a log loss of 0.276 with the choice of the collection and 0.260 with the one of the flight, a difference of −0.016 [−0.090, +0.028] by scenario. The mismatch exists, but no harm was measured.
+
+**Arrival map.** Log loss near the fire on 640 grids of the five test areas, one fit per row, CPU. A complete fit takes hours there, so both versions used the same fixed part of the grids:
+
+| Fit | Updates | 10 min, unturned | Turned | By the end, unturned | Turned |
+|---|---|---|---|---|---|
+| D-126, all the grids, without `--turns` | complete | 0.042 | 0.048 | 0.244 | 0.248 |
+| 1/16 of the grids, without | 228 (its best) | 0.057 | 0.064 | 0.245 | 0.274 |
+| 1/16, without | 285 | 0.058 | 0.069 | 0.277 | 0.320 |
+| 1/16, with `--turns` | 285 (its best) | 0.066 | 0.065 | 0.331 | 0.323 |
+| 1/32, without | 100 (its best) | 0.068 | 0.072 | 0.339 | 0.330 |
+| 1/32, with `--turns` | 150 (its best) | 0.065 | 0.068 | 0.282 | 0.278 |
+
+With `--turns` the two orientations score about the same, but the turned copies are not predicted clearly better: it wins with 1/32 of the grids and not with 1/16. One area (EMSR538) decides most of the difference. All these fits are far from the complete one at 10 minutes, so they do not say what a complete fit with `--turns` would give.
+
+**Decision for the next training: not yet.** First repeat the complete arrival fit with `--turns` on the GPU, where the original took one to two minutes, with several seeds, and use it only if it lowers the loss on turned copies without raising it on unturned ones. An update costs the same; the number of updates needed by the complete fit is not known. The effect on the networks was not measured.
 
 ## Limits
 

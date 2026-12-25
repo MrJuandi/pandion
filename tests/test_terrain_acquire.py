@@ -21,7 +21,7 @@ class TerrainAcquireTests(unittest.TestCase):
 
     def fetch(self,urls=None,gap=False,crop=0):
         """Stand-in for the WCS: heights of the plane at the native 25 m cell centres of the request."""
-        def run(command,check):
+        def run(command, check, **_kwargs):
             self.assertTrue(check)
             query=parse_qs(urlparse(command[-3]).query)
             self.assertEqual(query['COVERAGEID'],['Elevacion25830_25'])
@@ -89,7 +89,7 @@ class TerrainAcquireTests(unittest.TestCase):
                 if existing:
                     out.mkdir()
 
-                def incomplete(command, check):
+                def incomplete(command, check, **_kwargs):
                     if Path(command[-1]).name.startswith('emsr602'):
                         Path(command[-1]).write_text('truncated download')
                     else:

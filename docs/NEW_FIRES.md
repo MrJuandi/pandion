@@ -1,0 +1,91 @@
+# New fires: which ones could Pandion use?
+
+Criteria written on 2026-12-24, before looking at any candidate. **Status: first pass done. The service with the fuel does not answer, but the same map can now be read [from a file](#corine-from-a-local-file); the second pass has not been run.**
+
+## Why
+
+The two reserved fires have been opened ([RESERVED_TEST.md](RESERVED_TEST.md)) and cannot serve as a test again. Whatever the [generalisation check](GENERALISATION_PLAN.md) says, more difficult fires are needed: to confirm the advantage of D-107 on new ground, or to train on more variety. The search covers all of Europe, because few unused fires are left in mainland Spain.
+
+This is only an inventory. No aircraft, network or rule flies over a candidate, and none is assigned to testing or training until the owner decides.
+
+## Criteria
+
+Source: wildfires in the public Copernicus Rapid Mapping catalogue (2023 on, EMSR656 and later) in a European country, as the catalogue labels it, and between 10° W and 30° E, where CORINE 2018 gives the fuel. Each mapped area is judged with the scenario builder and the 4 km window that the current fires use. It is a candidate if:
+
+1. It has a finished burnt-area product: the first delineation or, without one, the grading.
+2. The burnt area is at least 300 ha.
+3. The area is at least 4 km wide and tall, and its window holds at least 100 burnt cells (1 ha each).
+4. At least half of the window is burnable.
+5. Two separate ignitions fit in it, by the rule of the current family.
+6. A CL-415 can scoop from fresh water mapped by CORINE within 30 km. The sea does not count yet.
+7. Its window is at least 10 km from every fire already used, the reserved ones included, and from any candidate accepted before it. EMSR667, EMSR682, EMSR887 and EMSR905 were rejected in D-75 and stay out.
+
+**Likely difficult:** at least 30 % of the window is dry shrub (fuel model SH5). Difficult means growth above 50 ha without aircraft, and that needs a simulation; the share of dry shrub is known from the map alone. In the 42 development areas already used (EMSR590 not included), 66 % of the cases are difficult above that share (15 areas) and 9 % below it (27 areas). The threshold was chosen on those same areas, so it is a guide, not a validated predictor.
+
+## First pass (2026-12-24)
+
+Of 131 wildfires in the catalogue, 16 are outside the search and 16 were used or reviewed before. The other 99 have 133 mapped areas. The recorded pass had one more fire, EMSR903 in Tunisia (AOI01), because it searched a box and not countries; these counts leave it out:
+
+| Result | Areas |
+|---|---|
+| Pass every criterion that does not need the fuel | 83, in 72 fires |
+| Burnt area under 300 ha | 42 |
+| Under 100 burnt cells in the window | 4 |
+| No finished burnt-area product | 3 |
+| Within 10 km of a fire already used | 1 |
+
+Of the 83, 43 are in Greece, 8 in Spain, 8 in Portugal and 1 in both Spain and Portugal; 15 have only a grading product. They are not candidates yet: burnable ground, room for two ignitions, water, distance between them and dry shrub need CORINE. Its public service (EEA) answered 403 to every request of that pass since at least 20:25. An area whose fuel could not be asked for stays pending, and the command tries again every half hour.
+
+Not checked by this inventory: terrain, satellite images, weather and the real growth without aircraft.
+
+## If the catalogue is not enough (2026-12-25)
+
+Other sources of real burnt areas were compared on paper. Nothing was built or flown, and their fuel was not checked.
+
+| Source | What it gives | Licence | What to know |
+|---|---|---|---|
+| [PT-FireSprd v1](https://zenodo.org/records/7495506) | 80 Portuguese fires of 2015–2021 with their progression | CC BY 4.0 | 79 are at least 300 ha, leave room for two ignitions and are 10 km from every used fire; 63 are also 10 km apart, 31 of them from 2019 on |
+| [PT-FireSprd v2](https://zenodo.org/records/16279793) | 155 fires, 2015–2024 | CC BY 4.0 | Its authors ask to wait for their paper |
+| [FireSpread_MedEU](https://zenodo.org/records/18200075) | 103 Mediterranean fires, 2017–2023 | CC BY 4.0 | Only 9 areas 10 km apart are at least 30 % shrub in its own land cover |
+| [ICNF](https://geocatalogo.icnf.pt/metadados/area_ardida.html) and [EFFIS](https://forest-fire.emergency.copernicus.eu/applications/data-and-services) | Perimeters for Portugal and for Europe | Open, with credit | They need the filter against used fires |
+
+United States, Chile, Australia and South Africa have no CORINE. Their fuel would come from another system, and the results would not be comparable.
+
+**Expected yield, a guess:** about 20 likely difficult areas from the 83 above (10–30) and about 5 from PT-FireSprd (0–10), because Portuguese heath is another fuel model. Fires before 2018 have one more problem: CORINE 2018 may already show their scar.
+
+**To decide before reading any fuel map:** what counts as difficult, whether a simulation without aircraft may choose areas, which areas are for testing and which for training, and the success criterion.
+
+## Command
+
+```sh
+experiments/new-fires/run.sh     # PYTHON and OUT can be set; needs only numpy
+```
+
+### CORINE from a local file
+
+The service answers 403, so both `inventory.py` and `cems_catalog fetch-landcover` can read the CORINE 2018 vector GeoPackage (`U2018_CLC2018_V2020_20u1.gpkg`, 8.9 GB, EPSG:3035) instead:
+
+```sh
+experiments/new-fires/run.sh --clc2018 /path/to/U2018_CLC2018_V2020_20u1.gpkg
+python -m pandion.cems_catalog fetch-landcover --activation EMSR921 --clc2018 /path/to/U2018_CLC2018_V2020_20u1.gpkg
+```
+
+- The official download is the Copernicus Land Monitoring Service's ([CLC 2018](https://land.copernicus.eu/en/products/corine-land-cover/clc2018)), and needs a free EU Login account.
+- The file used here is a copy on [Zenodo, record 11549846](https://zenodo.org/records/11549846) (CC BY 4.0, MD5 `bab40dd61531320f69921137fe68491f`). It names the service as creator, but it is not the official download.
+- An extract made from a file records its name, MD5 and record, and so does the provenance of a scenario built from it. Extracts from the service are unchanged.
+- The pinned extracts of the catalog cannot be reproduced byte for byte from a file: keep them. An existing extract is not replaced.
+- A polygon belongs to a box when its WGS84 vertices, joined by straight segments in longitude and latitude, meet the box (`pandion/clc_gpkg.py`).
+
+**Checked against the service (2026-12-25).** The 22 areas of the catalog whose fuel had been downloaded from the service were read again from the file and their scenarios built both ways:
+
+| | Result |
+|---|---|
+| Polygons | the same 23,167 and 367 water bodies, with the same class and in the same order |
+| Fuel and water grids | equal in all 1,423,576 cells of 100 m |
+| Refill points | the same; in 6 areas one coordinate changes by 1 cm or one surface by 0.01 ha, by rounding |
+| Outlines | within 0.2 mm in 17 areas; a few polygons drawn again in EMSR921 and in AOI06, AOI07, AOI16 and AOI17 of EMSR837 |
+| Time | 2 to 11 s per area |
+
+The largest redrawn outline moves 20 ha between two kinds of farmland in EMSR921; the others change the area of a polygon by about 0.1 ha or less. In four areas a ring that touches itself comes as two. So the copy is not the same edition to the last vertex, although it gives the same fuel and water here. Records: `runs/new-fires-20261224/corine-file`.
+
+The inventory rejects an area if its AOI layer contains non-finite JSON numbers. It records the error for that area and continues.

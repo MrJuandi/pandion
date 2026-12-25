@@ -134,6 +134,12 @@ class TestFleetAvailability(unittest.TestCase):
         other = replay["decisions"][0]["observation"]["fleet"][1]
         self.assertEqual((other["phase"], other["target_m"], other["busy_remaining_s"]), ("holding", None, 180))
 
+    def test_both_from_water_overrides_explicit_secondary_start(self):
+        self.scenario["aircraft"]["fleet_initial_positions_utm"] = [[200999, 4000999]]
+        scenario, = with_variant([self.scenario], "both_from_water")
+        replay = self.fly(scenario, "no_intervention")
+        self.assertEqual([state["position_m"] for state in replay["aircraft_initial_state"]], [[0, 0], [0, 0]])
+
     def test_rejects_invalid_availability(self):
         for value in (None, {}, (None, 0), [], [None], [None, 0, None], [0, 1],
                       [None, -1], [None, float("inf")], [None, float("-inf")], [None, float("nan")], [None, "0"], [None, True]):

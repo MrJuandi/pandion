@@ -196,5 +196,88 @@ class PolicyTests(unittest.TestCase):
             choose_order("hold_aware", observation())
 
 
+def fire_line(*heats, now=600.0, arrivals=None, drops=()):
+    """One row of fire on open ground, four cells apart so that no two are neighbours; heat None is unburned ground."""
+    cols = 4 * len(heats) + 1
+    cells = [[{"fire_detected": False, "visible_state": "unburned", "thermal_byte": None, "arrival_time_s": None}
+              for _ in range(cols)] for _ in range(3)]
+    for i, heat in enumerate(heats):
+        if heat is not None:
+            cells[1][4 * i + 1] = {"fire_detected": True, "visible_state": "burning", "thermal_byte": heat,
+                                   "arrival_time_s": (arrivals or [0.0] * len(heats))[i]}
+    obs = observation(cells=cells, position=(0.0, 100.0), wind=(0.0, 0.0))
+    obs.update(fuel_model=[["102"] * cols for _ in range(3)], cell_size_m=100.0, time_s=now, water_on_burning=True,
+               max_stacked_drops=None, known_burning_drops=[[1, 4 * i + 1] for i in drops])
+    return obs
+
+
+class FinishStartedTests(unittest.TestCase):
+    """Rules that finish a started burning cell before a new one."""
+
+    NAMES = ("finish_dimmest_heuristic", "finish_urgent_heuristic")
+
+    def target(self, policy, obs):
+        """Index of the fire of ``fire_line`` that the rule attacks."""
+        order = choose_order(policy, obs)
+        self.assertEqual(order["type"], "DROP")
+        self.assertEqual(order["target_m"][1], 100.0)
+        return (order["target_m"][0] / 100.0 - 1) / 4
+
+    def test_the_cell_with_most_drops_goes_first_even_if_brighter_and_farther(self):
+        for name in self.NAMES:
+            self.assertEqual(self.target(name, fire_line(120, 150, 200)), 0)
+            self.assertEqual(self.target(name, fire_line(120, 150, 200, drops=(1,))), 1)
+            self.assertEqual(self.target(name, fire_line(120, 150, 200, drops=(1, 2, 2))), 2)
+
+    def test_a_cell_that_went_out_is_left(self):
+        for name in self.NAMES:
+            obs = fire_line(150, 120, drops=(1, 1))
+            obs["fire"]["cells"][1][5]["visible_state"] = "burned"
+            self.assertEqual(self.target(name, obs), 0)
+
+    def test_without_started_cells_the_dimmest_and_then_the_nearest(self):
+        self.assertEqual(self.target("finish_dimmest_heuristic", fire_line(180, 170, 150)), 2)
+        self.assertEqual(self.target("finish_dimmest_heuristic", fire_line(180, 150, 150)), 1)
+        # The nearest goes before the most downwind.
+        obs = fire_line(150, 150)
+        obs["midflame_wind_to_m_s"] = [3.0, 0.0]
+        obs["fuel_model"][1][2] = "NONE"
+        self.assertEqual(self.target("finish_dimmest_heuristic", obs), 0)
+
+    def test_urgent_trades_one_level_of_brightness_for_one_minute_of_burning(self):
+        # Ten minutes older: goes first while it is less than ten levels brighter.
+        self.assertEqual(self.target("finish_urgent_heuristic", fire_line(150, 159, now=900.0, arrivals=[600.0, 0.0])), 1)
+        self.assertEqual(self.target("finish_urgent_heuristic", fire_line(150, 161, now=900.0, arrivals=[600.0, 0.0])), 0)
+        self.assertEqual(self.target("finish_dimmest_heuristic", fire_line(150, 159, now=900.0, arrivals=[600.0, 0.0])), 0)
+
+    def test_unburned_cells_are_never_watered_and_with_nothing_burning_it_holds(self):
+        obs = fire_line(230)
+        self.assertIn([1, 2], candidate_cells(obs))
+        for name in self.NAMES:
+            self.assertEqual(self.target(name, obs), 0)
+            only_unburned = [cell for cell in candidate_cells(obs) if cell != [1, 1]]
+            self.assertEqual(choose_order(name, obs, candidates=only_unburned), {"type": "HOLD"})
+
+    def test_a_cell_the_other_aircraft_is_flying_to_is_left_to_it(self):
+        obs = fire_line(150, 180, drops=(0,))
+        obs.update(aircraft_index=0, fleet=[{"index": 0, "phase": "idle", "target_m": None},
+                                           {"index": 1, "phase": "transit_to_drop", "target_m": [100.0, 100.0]}])
+        for name in self.NAMES:
+            self.assertEqual(self.target(name, obs), 1)
+
+    def test_where_water_does_not_act_on_burning_cells_it_is_the_blind_rule(self):
+        obs = fire_line(180, 150)
+        obs["water_on_burning"] = False
+        for name in self.NAMES:
+            self.assertEqual(choose_order(name, obs), choose_order("blind_hold_aware_heuristic", obs))
+
+    def test_it_reads_neither_hidden_state_nor_the_simulator_view_of_a_held_front(self):
+        for name in self.NAMES:
+            plain, marked = fire_line(150, 180), fire_line(150, 180)
+            marked["fire"]["cells"][1][1]["fire_state"] = "burned"  # known only to the simulator
+            marked["latent_arrival_time_s"] = [[1.0]]
+            self.assertEqual(choose_order(name, plain), choose_order(name, marked))
+
+
 if __name__ == "__main__":
     unittest.main()

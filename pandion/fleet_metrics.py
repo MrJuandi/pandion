@@ -33,9 +33,12 @@ def fleet_metrics(replay: dict) -> dict:
     cutoff = min(horizon, pending["time_s"]) if pending is not None else horizon
     cell_size = replay["grid"]["cell_size_m"]
     aircraft = {}
+    loss_times = {}
     for state in sorted(replay["aircraft_initial_state"], key=lambda state: state["index"]):
         index = state["index"]
         lost_at = state.get("lost_at_s")
+        if lost_at is not None:
+            loss_times[index] = lost_at
         aircraft[index] = {
             "aircraft_index": index, "drops": 0, "refills": 0, "holds": 0, "first_drop_s": None,
             **dict.fromkeys(_PHASES, 0.0), "lost_s": 0.0 if lost_at is None else _elapsed(lost_at, horizon, cutoff),
@@ -46,21 +49,24 @@ def fleet_metrics(replay: dict) -> dict:
         index = decision.get("aircraft_index", 0)
         craft = aircraft[index]
         start, end = decision["decision_time_s"], decision["completed_at_s"]
+        lost_at = loss_times.get(index)
+        # A mission ending at the loss shares the exact boundary used by lost_s.
+        phase_end = lost_at if lost_at is not None and end == round(lost_at, 2) else end
         order = decision["order"]
         if order["type"] == "DROP":
             cell = _cell(order["target_m"], cell_size)
             drop_orders[index, end].append((start, cell))
-            craft["to_target_s"] += _elapsed(start, end, cutoff)
+            craft["to_target_s"] += _elapsed(start, phase_end, cutoff)
         elif order["type"] == "RETURN_TO_REFILL":
-            service_start = min(end, start + decision["refill_transit_s"])
+            service_start = min(phase_end, start + decision["refill_transit_s"])
             craft["to_water_s"] += _elapsed(start, service_start, cutoff)
-            craft["refilling_s"] += _elapsed(service_start, end, cutoff)
+            craft["refilling_s"] += _elapsed(service_start, phase_end, cutoff)
             craft["refills"] += end <= cutoff
         elif order["type"] == "HOLD":
             # The executor shortens the final hold to end at the horizon.
             if end == round(horizon, 2):
                 end = min(end, horizon)
-            craft["holding_s"] += _elapsed(start, end, cutoff)
+            craft["holding_s"] += _elapsed(start, phase_end, cutoff)
             craft["holds"] += end <= cutoff
 
     drop_classes = dict.fromkeys(("no_effect", "first", "repeat_own", "repeat_other"), 0)
@@ -94,7 +100,8 @@ def fleet_metrics(replay: dict) -> dict:
             overtaken += reached is not None and start < reached <= time
 
     for craft in aircraft.values():
-        craft["unaccounted_s"] = horizon - sum(craft[phase] for phase in _PHASES) - craft["lost_s"]
+        remaining = horizon - sum(craft[phase] for phase in _PHASES) - craft["lost_s"]
+        craft["unaccounted_s"] = max(0.0, remaining) if craft["aircraft_index"] in loss_times else remaining
     counts = [craft["drops"] for craft in aircraft.values()]
     return {
         "aircraft": list(aircraft.values()),
@@ -140,7 +147,8 @@ def _evaluate_row(item: tuple) -> dict:
                 scenario, action_mode=config["action_mode"], recurrent=config["recurrent"],
                 slot_features=bool(config["slot_features"]), drop_distances=tuple(config["drop_distances"]),
                 action_features=bool(config.get("action_features", False)),
-                action_skip=bool(config.get("action_skip", False)), **shared,
+                action_skip=bool(config.get("action_skip", False)),
+                **{key: config[key] for key in ("team", "blind_team") if key in config}, **shared,
             )
             model.load_state_dict(torch.load(path, weights_only=True, map_location="cpu"))
             _MODELS[path] = model.eval()
@@ -174,7 +182,8 @@ def _sample(scenarios: list[dict], limit: int | None) -> list[dict]:
 
 
 def _evaluate(args: argparse.Namespace) -> None:
-    from .fleet_variants import with_variant
+    from .fleet_variants import FLEET_VARIANTS, with_variant
+    from .stress_variants import with_stress
     from .geographic_ppo import load_geographic_split, with_fleet, with_water_model
     from .headline_eval import _file_info, _package_version
     from .identity import incident_group
@@ -201,7 +210,7 @@ def _evaluate(args: argparse.Namespace) -> None:
         raise ValueError("no development scenarios remain after exclusions")
     scenarios = with_water_model(with_fleet(_sample(scenarios, args.limit), config["fleet_size"]), water_model)
     if args.variant is not None:
-        scenarios = with_variant(scenarios, args.variant)
+        scenarios = (with_variant if args.variant in FLEET_VARIANTS else with_stress)(scenarios, args.variant)
     result = {
         "split": "development",
         "fleet_size": config["fleet_size"],
@@ -230,6 +239,7 @@ def _evaluate(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     from .fleet_variants import FLEET_VARIANTS
+    from .stress_variants import STRESS_VARIANTS
 
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("report", "learned-dir", "scenarios-dir", "imagery-dir", "output"):
@@ -238,7 +248,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--reference", action="append", default=[], metavar="NAME=POLICY[:burning_only]")
     parser.add_argument("--exclude-activations", nargs="+", default=[], metavar="ID")
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--variant", choices=FLEET_VARIANTS)
+    parser.add_argument("--variant", choices=(*FLEET_VARIANTS, *STRESS_VARIANTS))
     parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args(argv)
     if args.output.exists():

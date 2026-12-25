@@ -11,6 +11,14 @@ from math import atan2, degrees, hypot, isfinite
 from pathlib import Path
 
 from .fire import NEIGHBORS
+from .policy_artifact import protect_cli_inputs
+
+
+def spread_distance_mode(fire: dict) -> str:
+    mode = fire.get("spread_distance", "horizontal")
+    if mode not in ("horizontal", "along_slope"):
+        raise ValueError("fire.spread_distance must be 'horizontal' or 'along_slope'")
+    return mode
 
 
 def run_fire_standard(scenario: dict) -> dict:
@@ -69,6 +77,7 @@ def run_fire_standard(scenario: dict) -> dict:
     if len({tuple(item) for item in ignitions}) != len(ignitions):
         raise ValueError("ignitions must be unique")
 
+    along_slope = spread_distance_mode(scenario.get("fire", scenario)) == "along_slope"
     gradients = []
     for r in range(rows):
         row = []
@@ -102,7 +111,10 @@ def run_fire_standard(scenario: dict) -> dict:
         gx, gy = gradients[r][c]
         norm = hypot(dc, dr, gx * dc + gy * dr)
         direction = (dc / norm, dr / norm, (gx * dc + gy * dr) / norm)
-        return surface_fire.calc_surface_fire_behavior_in_direction(behavior[r][c], direction)["spread_rate"] / 60
+        rate_m_s = surface_fire.calc_surface_fire_behavior_in_direction(behavior[r][c], direction)["spread_rate"] / 60
+        if along_slope and direction[2]:
+            rate_m_s *= hypot(direction[0], direction[1])
+        return rate_m_s
 
     arrival = [[float("inf") for _ in range(cols)] for _ in range(rows)]
     queue = []
@@ -128,7 +140,7 @@ def run_fire_standard(scenario: dict) -> dict:
                 arrival[nr][nc] = candidate
                 heappush(queue, (candidate, nr, nc))
     reached = sum(t <= horizon for row in arrival for t in row)
-    return {
+    result = {
         "replay_schema_version": "standard-fuel-0.1",
         "scenario_id": scenario["scenario_id"], "seed": seed,
         "scenario_sha256": sha256(json.dumps(scenario, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
@@ -138,6 +150,9 @@ def run_fire_standard(scenario: dict) -> dict:
         "arrival_time_s": [[round(v, 6) if isfinite(v) else None for v in row] for row in arrival],
         "affected_area_ha": reached * cell * cell / 10_000,
     }
+    if along_slope:
+        result["spread_distance"] = "along_slope"
+    return result
 
 
 def main() -> None:
@@ -145,6 +160,7 @@ def main() -> None:
     parser.add_argument("scenario", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenario)
     result = run_fire_standard(json.loads(args.scenario.read_text()))
     rendered = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.output:

@@ -18,6 +18,7 @@ from tempfile import TemporaryDirectory
 import zlib
 
 from .annaburroo_compare import EXPECTED_SHA256
+from .policy_artifact import protect_cli_inputs
 
 
 ARCHIVE_URL = "https://data.csiro.au/dap/ws/v2/collections/58746/data/64873323"
@@ -139,6 +140,7 @@ def main() -> None:
     parser.add_argument("--directory", type=Path, default=Path("data/raw/annaburroo"))
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, *(args.directory / name for name in MEMBERS))
     result = fetch_tables(args.directory)
     rendered = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.output:

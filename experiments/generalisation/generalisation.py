@@ -65,8 +65,25 @@ def check_files(fold: int, out: Path, updates: int = UPDATES) -> dict:
     return report
 
 
+def check_same_training(reports: dict[int, dict]) -> None:
+    """Every fold was trained from scratch with the same code and the same settings."""
+    code = {fold: report["execution"]["source_sha256"] for fold, report in reports.items()}
+    if len(set(code.values())) > 1:
+        raise ValueError(f"the folds were trained with different code: {code}")
+    for key in ("ppo", "training_settings", "episodes_per_update", "water_model", "fleet_size", "input_mode", "action_mode"):
+        if len({json.dumps(report.get(key), sort_keys=True) for report in reports.values()}) > 1:
+            raise ValueError(f"the folds were trained with different settings: {key}")
+    resumed = [fold for fold, report in reports.items() if report["training_settings"].get("resume_checkpoint_sha256")]
+    if resumed:
+        raise ValueError(f"folds that started from other weights: {resumed}")
+
+
 def score(rows: list[dict]) -> dict:
     """Verdict on the difficult cases; every row has a value per fold network (fold1 to fold5) and per rule."""
+    needed = ["growth_ha", *(f"fold{fold}" for fold in FOLDS), *RULES]
+    broken = [row["scenario_id"] for row in rows if not all(isinstance(row.get(key), (int, float)) and np.isfinite(row[key]) for key in needed)]
+    if broken:
+        raise ValueError(f"flights without an area: {broken[:5]}")
     if len({row["scenario_id"] for row in rows}) != len(rows):
         raise ValueError("repeated scenarios")
     hard = [row for row in rows if row["growth_ha"] > DIFFICULT_HA]
@@ -119,9 +136,10 @@ def score(rows: list[dict]) -> dict:
 
 def _reports(runs: Path, out: Path) -> dict[str, tuple[dict, dict]]:
     """For each group of networks that share maps: the report with those maps, and its checkpoints."""
-    groups = {}
-    for fold in FOLDS:
-        report, maps = check_files(fold, out), out / f"maps-fold{fold}"
+    groups, reports = {}, {fold: check_files(fold, out) for fold in FOLDS}
+    check_same_training(reports)
+    for fold, report in reports.items():
+        maps = out / f"maps-fold{fold}"
         groups[f"fold{fold}"] = {**report, **{k: str(maps / v) for k, v in MAP_KEYS.items()}}, {f"fold{fold}": out / f"fold{fold}/seed42.pt"}
     folder = runs / "geographic-free-water-20261126"
     report = json.loads((folder / "v1.json").read_text(encoding="utf-8"))
@@ -197,8 +215,9 @@ def main() -> None:
         if args.command == "fires":
             print(*FOLDS[args.fold])
         elif args.command == "check":
-            for fold in args.folds:
-                check_files(fold, args.out, args.updates)
+            reports = {fold: check_files(fold, args.out, args.updates) for fold in args.folds}
+            check_same_training(reports)
+            for fold in reports:
                 print(f"fold {fold}: {' and '.join(FOLDS[fold])} absent from the training and the maps; weights and maps match the report")
         elif args.command == "evaluate":
             print(json.dumps(evaluate(args.runs, args.out, args.workers), indent=1))

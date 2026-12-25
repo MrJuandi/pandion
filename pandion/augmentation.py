@@ -21,6 +21,8 @@ from typing import Any
 
 import numpy as np
 
+from .environment import DEFAULT_WIND_TO_M_S
+from .fleet_variants import base_utm, water_utm
 from .geographic_family import canonical_hash
 
 NUM_TRANSFORMS = 8
@@ -55,6 +57,12 @@ def transform_point(x: float, y: float, t: int, width_m: float, height_m: float)
     return cx + dx, cy + dy
 
 
+def transform_cell(row: int, col: int, t: int, rows: int, cols: int) -> tuple[int, int]:
+    """Row and column where ``transform_grid`` puts the value of a cell."""
+    x, y = transform_point(col, row, t, cols - 1, rows - 1)
+    return int(round(y)), int(round(x))
+
+
 def transform_grid(values: Any, t: int) -> np.ndarray:
     """Transform a [rows][cols] array stored row 0 = south, column 0 = west."""
     array = np.asarray(values)
@@ -87,11 +95,14 @@ def augment_scenario(scenario: dict[str, Any], t: int) -> dict[str, Any]:
     width, height = (cols - 1) * size, (rows - 1) * size
     x0 = float(grid.get("origin_utm_easting_m", 0.0))
     y0 = float(grid.get("origin_utm_northing_m", 0.0))
-    fire = out["fire"]
-    for key in ("fuel_grid", "water_mask", "burn_mask", "elevation_m"):
-        if key in fire:
+    fire = out.get("fire", out)
+    for key in ("fuel_grid", "water_mask", "burn_mask", "initial_burn_mask", "elevation_m"):
+        if fire.get(key) is not None:
             fire[key] = transform_grid(fire[key], t).tolist()
-    fire["wind_to_m_s"] = list(transform_vector(fire["wind_to_m_s"], t))
+    fire["wind_to_m_s"] = list(transform_vector(fire.get("wind_to_m_s", DEFAULT_WIND_TO_M_S), t))
+    for report in out.get("observation_schedule") or []:
+        if report.get("coverage_cells") is not None:
+            report["coverage_cells"] = [list(transform_cell(int(r), int(c), t, rows, cols)) for r, c in report["coverage_cells"]]
     environment = out.get("environment") or {}
     for segment in environment.get("forcing", []) or []:
         segment["midflame_wind_to_m_s"] = list(transform_vector(segment["midflame_wind_to_m_s"], t))
@@ -103,15 +114,16 @@ def augment_scenario(scenario: dict[str, Any], t: int) -> dict[str, Any]:
         x, y = transform_point(float(point[0]) - x0, float(point[1]) - y0, t, width, height)
         return [round(x + x0, 3), round(y + y0, 3)]
 
-    aircraft = out.get("aircraft", {})
-    for key in ("initial_position_utm", "water_scooping_utm"):
-        if key in aircraft:
-            aircraft[key] = utm(aircraft[key])
+    # What the scenario leaves out has a place on the map too: write it down before turning it.
+    aircraft = out.setdefault("aircraft", {})
+    aircraft["initial_position_utm"] = utm(base_utm(scenario, aircraft))
+    if "water_scooping_utm" in aircraft or not aircraft.get("water_waypoints"):
+        aircraft["water_scooping_utm"] = utm(water_utm(scenario, aircraft))
     if aircraft.get("fleet_initial_positions_utm"):
         aircraft["fleet_initial_positions_utm"] = [utm(p) for p in aircraft["fleet_initial_positions_utm"]]
     for waypoint in aircraft.get("water_waypoints", []) or []:
-        waypoint["utm_easting_m"], waypoint["utm_northing_m"] = utm([waypoint["utm_easting_m"],
-                                                                     waypoint["utm_northing_m"]])
+        waypoint["utm_easting_m"], waypoint["utm_northing_m"] = utm([waypoint.get("utm_easting_m", x0),
+                                                                     waypoint.get("utm_northing_m", y0)])
         waypoint["lon_deg"] = waypoint["lat_deg"] = None  # no longer a real location
 
     out["scenario_id"] = f"{scenario['scenario_id']}-aug{t}"
@@ -123,6 +135,43 @@ def augment_scenario(scenario: dict[str, Any], t: int) -> dict[str, Any]:
     }
     out.pop("scenario_hash", None)
     out["scenario_hash"] = canonical_hash(out)
+    return out
+
+
+def turn_observation(observation: dict[str, Any], t: int) -> dict[str, Any]:
+    """The observation a controller would receive in ``augment_scenario(scenario, t)`` at the same moment."""
+    if t == 0:
+        return observation
+    cells = observation["fire"]["cells"]
+    rows, cols, size = len(cells), len(cells[0]), float(observation["cell_size_m"])
+
+    def point(position: Any) -> Any:
+        return None if position is None else list(transform_point(*position, t, (cols - 1) * size, (rows - 1) * size))
+
+    def aircraft(state: dict[str, Any]) -> dict[str, Any]:
+        return {**state, **{key: point(state[key]) for key in ("position_m", "target_m") if key in state}}
+
+    out = {**observation, "aircraft": aircraft(observation["aircraft"]),
+           "midflame_wind_to_m_s": list(transform_vector(observation["midflame_wind_to_m_s"], t)),
+           "fire": {**observation["fire"], "cells": transform_grid(np.array(cells, dtype=object), t).tolist()}}
+    for key in ("fuel_model", "elevation_m"):
+        out[key] = transform_grid(np.array(observation[key]), t).tolist()
+    weather = observation.get("environment_weather")
+    if weather:
+        out["environment_weather"] = {**weather, "midflame_wind_to_m_s": list(transform_vector(weather["midflame_wind_to_m_s"], t))}
+        station = weather.get("station_weather")
+        if station and station.get("wind_from_deg") is not None:
+            out["environment_weather"]["station_weather"] = {
+                **station, "wind_from_deg": _wind_from_deg(float(station["wind_from_deg"]), t)}
+    if "water_source_m" in observation:
+        out["water_source_m"] = point(observation["water_source_m"])
+    if "water_sources" in observation:
+        out["water_sources"] = [point(position) for position in observation["water_sources"]]
+    for key in ("known_treated_cells", "known_burning_drops"):
+        if key in observation:
+            out[key] = [list(transform_cell(*cell, t, rows, cols)) for cell in observation[key]]
+    if "fleet" in observation:
+        out["fleet"] = [aircraft(state) for state in observation["fleet"]]
     return out
 
 

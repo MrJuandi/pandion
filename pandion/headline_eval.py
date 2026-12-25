@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from importlib.metadata import PackageNotFoundError, version
 import json
+from math import exp, lgamma, pi, sqrt
 from multiprocessing import get_context
 from pathlib import Path, PureWindowsPath
 import random
@@ -12,7 +13,7 @@ import tomllib
 import numpy as np
 
 from .identity import partition_holdout
-from .policy_artifact import file_hash, inference_config
+from .policy_artifact import OutputAliasError, file_hash, inference_config, protect_cli_inputs, protect_inputs
 from .viewer import strip_local_paths
 
 SETS = ("holdout", "development_sample")
@@ -27,13 +28,57 @@ def bootstrap_ci(diff: np.ndarray) -> list[float]:
     return [round(float(value), 2) for value in np.percentile(means, [2.5, 97.5])]
 
 
-def block_bootstrap_ci(diff: np.ndarray, blocks: list[str]) -> list[float]:
+def block_bootstrap_ci(diff: np.ndarray, blocks: list[str], *, draws: int = 4_000) -> list[float]:
     """Seeded percentile interval for the mean difference, resampling whole blocks (mapped areas)."""
     groups = np.array(blocks)
     sums = np.array([[diff[groups == key].sum(), (groups == key).sum()] for key in sorted(set(blocks))])
-    pick = np.random.default_rng(0).integers(0, len(sums), (4000, len(sums)))
+    pick = np.random.default_rng(0).integers(0, len(sums), (draws, len(sums)))
     means = sums[pick, 0].sum(axis=1) / sums[pick, 1].sum(axis=1)
     return [round(float(value), 2) for value in np.percentile(means, [2.5, 97.5])]
+
+
+def seed_block_bootstrap_ci(diffs: np.ndarray, blocks: list[str], *, draws: int = 10_000) -> list[float]:
+    """Seeded percentile interval that resamples training seeds (rows of ``diffs``) and whole mapped areas together.
+
+    The other intervals take the trained networks as fixed. With three seeds this one is still too narrow: resampling
+    n seeds shows only (n - 1)/n of the variance between trainings.
+    """
+    groups = np.array(blocks)
+    keys = sorted(set(blocks))
+    sums = np.array([[row[groups == key].sum() for key in keys] for row in diffs])
+    sizes = np.array([(groups == key).sum() for key in keys])
+    rng = np.random.default_rng(0)
+    areas = rng.integers(0, len(keys), (draws, len(keys)))
+    seeds = rng.integers(0, len(diffs), (draws, len(diffs)))
+    totals = sums[seeds[:, :, None], areas[:, None, :]].sum(axis=2).mean(axis=1)
+    return [round(float(value), 2) for value in np.percentile(totals / sizes[areas].sum(axis=1), [2.5, 97.5])]
+
+
+def _t_quantile(df: int, probability: float = 0.975) -> float:
+    """Quantile of Student's t by integrating its density (the standard library has none)."""
+    grid = np.linspace(0.0, 400.0, 4_000_001)
+    density = np.exp(-(df + 1) / 2 * np.log1p(grid * grid / df)) * exp(lgamma((df + 1) / 2) - lgamma(df / 2)) / sqrt(df * pi)
+    below = 0.5 + np.concatenate([[0.0], np.cumsum((density[1:] + density[:-1]) / 2)]) * (grid[1] - grid[0])
+    return float(np.interp(probability, below, grid))
+
+
+def few_blocks_test(diff: np.ndarray, blocks: list[str]) -> dict:
+    """For few mapped areas, where the bootstrap is too narrow: a t interval and an exact sign-flip test.
+
+    The interval uses the spread between area totals and as many degrees of freedom as areas less one. The test asks how
+    often the mean would be this far from zero if every area could equally well have gone the other way.
+    """
+    groups = np.array(blocks)
+    keys = sorted(set(blocks))
+    if not 2 <= len(keys) <= 20:
+        raise ValueError("the test for few areas needs between 2 and 20 areas")
+    mean = diff.mean()
+    residuals = np.array([(diff[groups == key] - mean).sum() for key in keys])
+    half = _t_quantile(len(keys) - 1) * sqrt(len(keys) / (len(keys) - 1) * (residuals ** 2).sum()) / len(diff)
+    totals = np.array([diff[groups == key].sum() for key in keys])
+    signs = 1 - 2 * ((np.arange(2 ** len(keys))[:, None] >> np.arange(len(keys))) & 1)
+    extreme = np.abs(signs @ totals) >= abs(totals.sum()) - 1e-9
+    return {"t95": [round(float(mean - half), 2), round(float(mean + half), 2)], "sign_flip_p": round(float(extreme.mean()), 4)}
 
 
 def _rounded_mean(values: np.ndarray) -> float:
@@ -83,7 +128,8 @@ def _evaluate_row(item: tuple) -> dict:
                 scenario, action_mode=config["action_mode"], recurrent=config["recurrent"],
                 slot_features=bool(config["slot_features"]), drop_distances=tuple(config["drop_distances"]),
                 action_features=bool(config.get("action_features", False)),
-                action_skip=bool(config.get("action_skip", False)), **shared,
+                action_skip=bool(config.get("action_skip", False)),
+                **{key: config[key] for key in ("team", "blind_team") if key in config}, **shared,
             )
             model.load_state_dict(torch.load(path, weights_only=True, map_location="cpu"))
             _MODELS[path] = model.eval()
@@ -101,7 +147,8 @@ def _file_info(path: Path) -> dict:
 
 
 def _evaluate(args: argparse.Namespace) -> None:
-    from .geographic_ppo import load_geographic_split, with_fleet, with_water_model
+    from .geographic_ppo import load_geographic_split, scenario_inputs, with_fleet, with_water_model
+    from .imagery_acquire import imagery_inputs
 
     checkpoints = {label: Path(path) for label, path in args.checkpoint.items()}
     report = json.loads(args.report.read_text(encoding="utf-8"))
@@ -110,6 +157,9 @@ def _evaluate(args: argparse.Namespace) -> None:
         report.update({key: str(learned_dir / Path(report[key]).name)
                        for key in ("learned_speed", "learned_hold", "learned_burn") if report.get(key)})
     config = inference_config(report)
+    splits = ("development", "validation") if getattr(args, "validation_activation", None) else ("development",)
+    protect_inputs(args.output, args.report, *checkpoints.values(), *scenario_inputs(args.scenarios_dir, *splits),
+                   *imagery_inputs(args.imagery_dir), *(config.get(key) for key in ("learned_speed", "learned_hold", "learned_burn")))
     references = getattr(args, "reference", None) or {}
     if any(candidates for _, candidates in references.values()) and not config.get("water_model", {}).get("burning_cells"):
         raise ValueError("burning_only references need a report with water on burning cells")
@@ -192,6 +242,10 @@ def _summarize(args: argparse.Namespace) -> None:
             raise ValueError(f"{name}: supply checkpoint labels as a comma-separated list")
         if len(set(labels)) != len(labels):
             raise ValueError(f"{name}: checkpoint labels must be unique within each policy")
+    if getattr(args, "seed_intervals", False) and (not args.blocks or any(len(labels) < 2 for labels in policies.values())):
+        raise ValueError("--seed-intervals needs --blocks and at least two seeds in every policy")
+    if getattr(args, "few_blocks", False) and not args.blocks:
+        raise ValueError("--few-blocks needs --blocks")
     if args.pair:
         left, right = args.pair
         if left not in policies or right not in policies or len(policies[left]) != len(policies[right]):
@@ -227,6 +281,11 @@ def _summarize(args: argparse.Namespace) -> None:
                 entry[f"ci95_{ref}"] = bootstrap_ci(diff)
                 if args.blocks:
                     entry[f"ci95_blocks_{ref}"] = block_bootstrap_ci(diff, blocks)
+                if getattr(args, "few_blocks", False):
+                    entry[f"few_blocks_{ref}"] = few_blocks_test(diff, blocks)
+                if getattr(args, "seed_intervals", False):
+                    entry[f"ci95_seeds_blocks_{ref}"] = seed_block_bootstrap_ci(
+                        np.array([columns[label] - reference for label in seeds]), blocks)
                 entry[f"per_seed_minus_{ref}"] = {label: _rounded_mean(columns[label] - reference) for label in seeds}
                 entry[f"bew_{ref}"] = _better_equal_worse(diff)
             summary[name] = entry
@@ -294,6 +353,10 @@ def main(argv: list[str] | None = None) -> None:
     summarize.add_argument("--reference", action="append", metavar="NAME",
                            help="Compare with these evaluated rules (default: heuristic and hold_aware_heuristic)")
     summarize.add_argument("--blocks", action="store_true", help="Add intervals that resample whole mapped areas")
+    summarize.add_argument("--seed-intervals", action="store_true",
+                           help="With --blocks, add intervals that also resample the training seeds")
+    summarize.add_argument("--few-blocks", action="store_true",
+                           help="With --blocks, add a t interval and a sign-flip test, more honest with about ten areas")
     summarize.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.command == "evaluate":
@@ -306,8 +369,12 @@ def main(argv: list[str] | None = None) -> None:
                 raise ValueError("a reference and a checkpoint share a label")
         except ValueError as exc:
             evaluate.error(str(exc))
-        _evaluate(args)
+        try:
+            _evaluate(args)
+        except OutputAliasError as exc:
+            evaluate.error(str(exc))
     else:
+        protect_cli_inputs(summarize, args.output, *args.evaluation)
         try:
             args.policy = _named_values(args.policy, ("n",))
         except ValueError as exc:

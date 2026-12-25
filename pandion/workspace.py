@@ -16,6 +16,8 @@ from .geographic_ppo import load_geographic_split
 from .geographic_integrated import run_geographic_integrated
 from .pilot_terrain import load_terrain
 from .viewer import write_viewer_html
+from .geographic_family import validate_manifest_counts
+from .policy_artifact import check_new_directory, local_filename, read_json_object, staged_directory
 
 SCHEMA_VERSION = "nightjar-workspace-0.1"
 
@@ -167,10 +169,11 @@ def build_workspace(scenarios_dir: Path, output_dir: Path, *, episodes: int = 2,
         raise ValueError("--terrain and --terrain-scenario must be supplied together")
     if bool(checkpoint) != bool(training_report):
         raise ValueError("--checkpoint and --training-report must be supplied together")
-    if output_dir.exists() and any(output_dir.iterdir()):
-        raise ValueError("output-dir must be new or empty")
+    check_new_directory(output_dir, ValueError)
+    manifest_path = scenarios_dir / "manifest.json"
+    validate_manifest_counts(read_json_object(manifest_path), manifest_path)
     splits = {s: load_geographic_split(s, scenarios_dir, synthetic=synthetic) for s in ("development", "validation", "reserved")}
-    pilot = json.loads(terrain_scenario.read_text()) if terrain_path else None
+    pilot = read_json_object(terrain_scenario) if terrain_path else None
     terrain = load_terrain(terrain_path, pilot) if terrain_path else None
     model, training = load_policy(checkpoint, training_report, splits["development"], imagery_dir=imagery_dir,
                                   device=device, skip_forced=skip_forced) if checkpoint else (None, None)
@@ -182,42 +185,49 @@ def build_workspace(scenarios_dir: Path, output_dir: Path, *, episodes: int = 2,
         if missing or seen & set(scenario_ids):
             raise ValueError("not held out by this policy: " + ", ".join(sorted(missing | (seen & set(scenario_ids)))))
         splits, episodes = {"development": chosen}, len(chosen)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    replays = [pilot_map(pilot, terrain)] if terrain else []
-    if replays:
-        (output_dir / "emsr578-paisaje-completo.json").write_text(json.dumps(replays[0], ensure_ascii=False, allow_nan=False))
-    for split, scenarios in splits.items():
-        for index, scenario in enumerate(scenarios):
-            episodes_here = []
-            if split == "development" and index < episodes:
-                if model is not None:
-                    episodes_here.append(policy_replay(model, scenario))
-                episodes_here.extend(reference_replays(scenario, training["inference"] if training else None))
-            else:
-                episodes_here.append(static_map(scenario))
-            for replay in episodes_here:
-                decorated = decorate(replay, scenario, terrain, training if replay["policy"] == "Geographic PPO" else None)
-                replays.append(decorated)
-                name = f"{scenario['scenario_id']}-{len(replays):02d}.json"
-                (output_dir / name).write_text(json.dumps(decorated, ensure_ascii=False, allow_nan=False))
-            print(f"{scenario['scenario_id']}: {len(episodes_here)} view(s)", flush=True)
-    manifest = {"schema_version": SCHEMA_VERSION, "created_at_utc": datetime.now(timezone.utc).isoformat(),
-                "units": {"coordinates": "m", "time": "s", "area": "ha", "elevation": "m"},
-                "seed": None, "coordinate_reference_systems": sorted({s["crs"]["code"] for v in splits.values() for s in v}),
-                "family_manifest_sha256": file_hash(scenarios_dir / "manifest.json"),
-                "terrain_sha256": file_hash(terrain_path) if terrain_path else None,
-                "training": training, "scenario_count": sum(map(len, splits.values())) + bool(terrain),
-                "replay_count": sum(r["horizon_s"] > 0 for r in replays),
-                "static_map_count": sum(r["horizon_s"] == 0 for r in replays),
-                "episode_splits": ["development"] if episodes else [],
-                "scenario_hashes": {s["scenario_id"]: s["scenario_hash"] for v in splits.values() for s in v}}
-    manifest["artifacts"] = [{"path": p.name, "sha256": file_hash(p)} for p in sorted(output_dir.glob("*.json"))]
-    (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False))
-    write_viewer_html(replays, output_dir / "index.html", title="Pandion · Wildfire laboratory",
-                      imagery_dirs=[*(display_imagery_dirs or []), *([imagery_dir] if imagery_dir else [])])
-    from .experiment_catalog import scan_catalog, write_catalog
-    roots = [output_dir] + ([checkpoint, training_report] if checkpoint else [])
-    write_catalog(scan_catalog(roots), output_dir / "experiments.json", output_dir / "experiments.html")
+    with staged_directory(output_dir) as stage:
+        replays = [pilot_map(pilot, terrain)] if terrain else []
+        if replays:
+            (stage / "emsr578-paisaje-completo.json").write_text(json.dumps(replays[0], ensure_ascii=False, allow_nan=False))
+        for split, scenarios in splits.items():
+            for index, scenario in enumerate(scenarios):
+                episodes_here = []
+                if split == "development" and index < episodes:
+                    if model is not None:
+                        episodes_here.append(policy_replay(model, scenario))
+                    episodes_here.extend(reference_replays(scenario, training["inference"] if training else None))
+                else:
+                    episodes_here.append(static_map(scenario))
+                for replay in episodes_here:
+                    decorated = decorate(replay, scenario, terrain, training if replay["policy"] == "Geographic PPO" else None)
+                    replays.append(decorated)
+                    name = f"{local_filename(scenario['scenario_id'], scenarios_dir)}-{len(replays):02d}.json"
+                    (stage / name).write_text(json.dumps(decorated, ensure_ascii=False, allow_nan=False))
+                print(f"{scenario['scenario_id']}: {len(episodes_here)} view(s)", flush=True)
+        manifest = {"schema_version": SCHEMA_VERSION, "created_at_utc": datetime.now(timezone.utc).isoformat(),
+                    "units": {"coordinates": "m", "time": "s", "area": "ha", "elevation": "m"},
+                    "seed": None, "coordinate_reference_systems": sorted({s["crs"]["code"] for v in splits.values() for s in v}),
+                    "family_manifest_sha256": file_hash(scenarios_dir / "manifest.json"),
+                    "terrain_sha256": file_hash(terrain_path) if terrain_path else None,
+                    "training": training, "scenario_count": sum(map(len, splits.values())) + bool(terrain),
+                    "replay_count": sum(r["horizon_s"] > 0 for r in replays),
+                    "static_map_count": sum(r["horizon_s"] == 0 for r in replays),
+                    "episode_splits": ["development"] if episodes else [],
+                    "scenario_hashes": {s["scenario_id"]: s["scenario_hash"] for v in splits.values() for s in v}}
+        manifest["artifacts"] = [{"path": p.name, "sha256": file_hash(p)} for p in sorted(stage.glob("*.json"))]
+        (stage / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False))
+        write_viewer_html(replays, stage / "index.html", title="Pandion · Wildfire laboratory",
+                          imagery_dirs=[*(display_imagery_dirs or []), *([imagery_dir] if imagery_dir else [])])
+        from .experiment_catalog import scan_catalog, write_catalog
+        roots = [stage] + ([checkpoint, training_report] if checkpoint else [])
+        catalog = scan_catalog(roots)
+        catalog["roots"][0] = str(output_dir.resolve())
+        for entry in catalog["entries"]:
+            path = Path(entry["path"])
+            if path.parent == stage.resolve():
+                entry["path"] = str(output_dir.resolve() / path.name)
+        catalog["entries"].sort(key=lambda entry: (entry["kind"] != "checkpoint", Path(entry["path"])))
+        write_catalog(catalog, stage / "experiments.json", stage / "experiments.html")
     return manifest
 
 
@@ -234,13 +244,14 @@ def build_fold_workspace(scenarios_dir: Path, folds_dir: Path, output_dir: Path,
     from .identity import incident_group
     if episodes < 1:
         raise ValueError("fold workspace requires at least one episode per fold")
-    if output_dir.exists() and any(output_dir.iterdir()):
-        raise ValueError("output-dir must be new or empty")
+    check_new_directory(output_dir, ValueError)
+    manifest_path = scenarios_dir / "manifest.json"
+    validate_manifest_counts(read_json_object(manifest_path), manifest_path)
     scenarios = load_geographic_split("development", scenarios_dir, synthetic=synthetic)
     by_id = {s["scenario_id"]: s for s in scenarios}
     plans = []
     for report_path in sorted(folds_dir.glob("*.json")):
-        report = json.loads(report_path.read_text())
+        report = read_json_object(report_path)
         if report.get("schema_version") != "nightjar-geographic-ppo-selection-0.1" or not report.get("holdout"):
             continue
         checkpoint = report_path.with_suffix(".pt")
@@ -263,39 +274,39 @@ def build_fold_workspace(scenarios_dir: Path, folds_dir: Path, output_dir: Path,
             raise ValueError(f"fold {fold}: no held-out rows")
         plans.append((fold, checkpoint, report_path, selected))
     if not plans:
-        raise ValueError("no completed fold reports found")
+        raise ValueError(f"{folds_dir}: no completed fold reports found")
     missing = set(scenario_ids or []) - {case["scenario_id"] for plan in plans for case in plan[3]}
     if missing:
         raise ValueError(f"not held out by any fold: {', '.join(sorted(missing))}")
-    output_dir.mkdir(parents=True, exist_ok=True)
-    replays, training_runs = [], []
-    for fold, checkpoint, report_path, selected in plans:
-        model, training = load_policy(checkpoint, report_path, scenarios, imagery_dir=imagery_dir,
-                                      device=device, skip_forced=skip_forced)
-        training.update(label=f"PPO · {folds_dir.name} · fold {fold}",
-                        checkpoint_name=checkpoint.name, fold=fold)
-        training_runs.append(training)
-        for case in selected:
-            episodes_here = [policy_replay(model, case)]
-            episodes_here.extend(reference_replays(case, training["inference"]))
-            for replay in episodes_here:
-                decorated = decorate(replay, case, training=training if replay["policy"] == "Geographic PPO" else None)
-                replays.append(decorated)
-                name = f"{case['scenario_id']}-{len(replays):02d}.json"
-                (output_dir / name).write_text(json.dumps(decorated, ensure_ascii=False, allow_nan=False))
-            print(f"{fold}: {case['scenario_id']} · {checkpoint.name}", flush=True)
-        del model
-    manifest = {"schema_version": SCHEMA_VERSION, "created_at_utc": datetime.now(timezone.utc).isoformat(),
-                "units": {"coordinates": "m", "time": "s", "area": "ha", "elevation": "m"},
-                "family_manifest_sha256": file_hash(scenarios_dir / "manifest.json"),
-                "mode": "held_out_folds", "training_runs": training_runs,
-                "scenario_count": sum(len(p[3]) for p in plans), "replay_count": len(replays),
-                "static_map_count": 0, "episode_splits": ["development"],
-                "scenario_hashes": {r["scenario_id"]: r["scenario_hash"] for r in replays}}
-    manifest["artifacts"] = [{"path": p.name, "sha256": file_hash(p)} for p in sorted(output_dir.glob("*.json"))]
-    (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False))
-    write_viewer_html(replays, output_dir / "index.html", title=f"Pandion · {folds_dir.name}",
-                      imagery_dirs=[*(display_imagery_dirs or []), *([imagery_dir] if imagery_dir else [])])
+    with staged_directory(output_dir) as stage:
+        replays, training_runs = [], []
+        for fold, checkpoint, report_path, selected in plans:
+            model, training = load_policy(checkpoint, report_path, scenarios, imagery_dir=imagery_dir,
+                                          device=device, skip_forced=skip_forced)
+            training.update(label=f"PPO · {folds_dir.name} · fold {fold}",
+                            checkpoint_name=checkpoint.name, fold=fold)
+            training_runs.append(training)
+            for case in selected:
+                episodes_here = [policy_replay(model, case)]
+                episodes_here.extend(reference_replays(case, training["inference"]))
+                for replay in episodes_here:
+                    decorated = decorate(replay, case, training=training if replay["policy"] == "Geographic PPO" else None)
+                    replays.append(decorated)
+                    name = f"{local_filename(case['scenario_id'], scenarios_dir)}-{len(replays):02d}.json"
+                    (stage / name).write_text(json.dumps(decorated, ensure_ascii=False, allow_nan=False))
+                print(f"{fold}: {case['scenario_id']} · {checkpoint.name}", flush=True)
+            del model
+        manifest = {"schema_version": SCHEMA_VERSION, "created_at_utc": datetime.now(timezone.utc).isoformat(),
+                    "units": {"coordinates": "m", "time": "s", "area": "ha", "elevation": "m"},
+                    "family_manifest_sha256": file_hash(scenarios_dir / "manifest.json"),
+                    "mode": "held_out_folds", "training_runs": training_runs,
+                    "scenario_count": sum(len(p[3]) for p in plans), "replay_count": len(replays),
+                    "static_map_count": 0, "episode_splits": ["development"],
+                    "scenario_hashes": {r["scenario_id"]: r["scenario_hash"] for r in replays}}
+        manifest["artifacts"] = [{"path": p.name, "sha256": file_hash(p)} for p in sorted(stage.glob("*.json"))]
+        (stage / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False))
+        write_viewer_html(replays, stage / "index.html", title=f"Pandion · {folds_dir.name}",
+                          imagery_dirs=[*(display_imagery_dirs or []), *([imagery_dir] if imagery_dir else [])])
     return manifest
 
 
@@ -336,8 +347,8 @@ def main() -> None:
                                        checkpoint=args.checkpoint, training_report=args.training_report, synthetic=args.synthetic, imagery_dir=args.imagery_dir,
                                        display_imagery_dirs=args.display_imagery_dir,
                                        device=args.device, skip_forced=args.skip_forced, scenario_ids=args.scenario)
-    except (OSError, ValueError) as exc:
-        p.error(str(exc))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
+        p.error(f"{args.scenarios_dir} / {args.output_dir}: {exc}")
     print(f"Workspace: {args.output_dir / 'index.html'} ({manifest['scenario_count']} scenarios)")
 
 

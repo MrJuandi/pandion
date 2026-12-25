@@ -11,6 +11,8 @@ from statistics import median
 
 from pandion.rothermel import fm1_components
 
+from .policy_artifact import protect_cli_inputs
+
 
 EXPECTED_SHA256 = "4425d11fe970e263d400b7a9d089b8eea70bda4de4a1e29cbeedea28bc727934"
 
@@ -70,6 +72,7 @@ def main() -> None:
     parser.add_argument("--table", type=Path, default=Path("data/raw/annaburroo/Plot_Average_Data.csv"))
     parser.add_argument("--output", type=Path, default=Path("runs/annaburroo-fm1-diagnostic.json"))
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.table)
     result = compare(args.table)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")

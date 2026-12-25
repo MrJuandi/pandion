@@ -73,6 +73,55 @@ Regression coverage checks deterministic serial/batched inputs, masks, actions, 
 
 Before integration, `OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m unittest discover -s tests -v` ran 302 tests in 53.37 s: **OK, four skipped** because external Annaburroo/CEMS source files and a local pilot artifact were absent. No failed tests were waived. The real two-update MPS CLI was also checked for a finite saved checkpoint/loss and recorded collection settings. The current integration's suite and CLI results are recorded above. `git diff --check` passed.
 
+## Faster flights with the same numbers (2026-12-25)
+
+In the current training most of an update is flights on CPU workers: collected episodes and, above all, the branches of `pandion/vine.py`. Four changes cut their CPU time by about 36 % without changing a bit of any result.
+
+**Where the time went.** CPU samples of the two worker tasks (one collected episode; four branched decisions with four actions each), with the options of `experiments/headline-d107/train.sh`, the first D-107 network and six training scenarios that end between 4 and 329 ha. Shares include what each part calls, so they overlap. The branches were sampled in a process that already held the learned speed maps, so their cost there is not visible.
+
+| Part | Collected episode | Branches |
+|---|---:|---:|
+| Learned arrival map (`burn_outputs`) | 35 % | 33 % |
+| Policy network | 22 % | 19 % |
+| Learned speed map (`learned_head_speed`) | 13 % | not sampled |
+| Environment steps, including the simulator | 11 % | 24 % |
+| — copies of the observation | 6 % | 10 % |
+| — building the fire view | 3 % | 6 % |
+| Candidate cells, worked out about eight times per decision | 3 % | 8 % |
+| Target features | 3 % | 7 % |
+| RGB and thermal views | 4 % | 4 % |
+
+**What changed.** Each row is compared with the row above it.
+
+| Change | CPU time, median ratio [range] | Instructions |
+|---|---:|---:|
+| Arrival map: patches of the dilated convolutions gathered in one copy before the same matrix product; terrain and fuel channels kept while the grids do not change | 0.83 [0.82–0.84] | −23 % |
+| Branches hand back the learned speed maps they compute, so the next branch does not repeat them | 0.90 [0.88–0.92] | −10 % |
+| Observations copied by rows and cells instead of through pickle and `deepcopy` | 0.90 [0.79–1.00] | −18 % |
+| Mask, orders and candidate cells worked out once per decision and passed on | 0.92 [0.77–1.30] | −7 % |
+
+Together, old against new code on the six scenarios (CPU seconds of three scenarios, seven alternations):
+
+| Scenarios | Task | Old | New |
+|---|---|---:|---:|
+| EMSR913, EMSR545, EMSR597 | collected episodes | 4.58 [4.09–5.32] | 3.52 [3.22–4.02] |
+| | branches | 11.96 [11.29–13.15] | 7.58 [6.53–8.08] |
+| | both, ratio | 1 | **0.65** [0.61–0.69] |
+| EMSR656, EMSR522, EMSR704 | collected episodes | 4.32 [3.65–4.65] | 3.36 [2.70–3.62] |
+| | branches | 12.68 [11.45–13.86] | 7.37 [6.27–9.56] |
+| | both, ratio | 1 | **0.63** [0.60–0.75] |
+
+Times are process CPU time of the worker and its branches on an M3 Pro, one thread, old and new code alternating, with the caches of learned maps and reference curves emptied before each task. Another training was using the machine, hence the wide ranges; the last two steps are not established by CPU time alone (a repeat of the last one gave 0.97 [0.80–1.00]). Instructions executed hardly depend on the load (two runs differ by about 1 %) and were counted on three scenarios. The duration of a whole training update was not measured.
+
+**Equality.** Reference outputs of the previous code were recorded for 28 scenarios of 21 areas (one and two aircraft, water on burning cells or not, capped and free drops, a lost aircraft, all map orientations, 22 with real-time and 6 with delayed observations): replays of five rules, observations, rewards and masks at every step, every input tensor, actions, log-probabilities, values and branch returns. The 14,779 digests are identical after each of the four changes. The delayed cases use the legacy inputs, as image inputs need real-time observations. No scenario of EMSR837, EMSR590, EMSR592 or EMSR600 was used. `tests/test_performance_equivalence.py` keeps small versions of these checks.
+
+The whole set of changes of that night was checked again apart: one of every 40 scenarios of the main family (35, reserved fires left out), each flown without aircraft, with two rules and with one D-107 network, with the
+published code (`2df5075`) and with the new one. The 140 flights have the same orders, tracks, drops, arrival and burnout times (`runs/checks-20261225/same_flights.py`).
+
+The product that replaces the dilated convolutions gives torch's own bits on this build (torch 2.14, Apple Accelerate). `learned_burn` checks that once per process and grid size, and uses the ordinary convolution when it does not hold.
+
+**Left out**, for saving under 3 % of CPU time or not being exact: redrawing only the changed pixels of the views (−2 % of instructions), an in-place activation in the speed map (−2 %), reusing the arrival map between equal consecutive inputs (one or two decisions per hundred), and computing the image encoder by strips (different last digits, no faster). Skipping unreached cells when the fire view is built saves 5 % of instructions but only about 2 % of CPU time in the part timings; it was exact and can be reconsidered. What remains is mostly the matrix products of the networks.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.

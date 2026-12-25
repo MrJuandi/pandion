@@ -107,6 +107,8 @@ Opened on 2026-12-24 at 14:41 UTC from commit `da552f4`, in one run, with no fai
 
 > On two reserved fires, opened once, the policy burned 1.69 ha less than the rule with the same information; it is not worse than direct attack alone by more than 1 ha.
 
+Read it with two conditions: "the same information" leaves out the learned maps, which the rule does not get, and the fair rule is weak because of its order ([audit](EVALUATION.md#audit-of-the-simulator-and-the-training-d-128-2026-12-24), written after this test).
+
 | Criterion | Upper limit | Both fires below 0 | Met |
 |---|---|---|---|
 | Primary: better than the fair rule | −0.50 ha (needed < 0) | Yes | **Yes** |
@@ -132,7 +134,7 @@ Networks alone: 3.54, 3.50 and 3.63 ha for seeds 42, 43 and 44.
 - **The primary result repeats what was seen on the 312 unseen scenarios:** the policy never burned more than the fair rule in any of the 24 scenarios. The reduction is smaller in hectares because these fires are much smaller.
 - **These fires were easy, so "not worse" says little.** They start with 3.21 ha burned on average, and direct attack stopped 22 of the 24 with no further growth. A controller could hardly do better, and few chances were left to do worse. The 1 ha margin was chosen from fires that burned 35 ha; here it is more than a quarter of the burned area. It was fixed before the flight and is not changed, but this test does not show that the two are equal on difficult fires.
 - **The policy was never better than direct attack here,** and was slightly worse in three scenarios.
-- Two fires, one simulator, no rekindling. Nothing here is evidence about real fires.
+- Two fires, one simulator, no rekindling. Nothing here is evidence about real fires. The upper limits resample configurations inside these two fires, so they do not cover how much another fire could differ (added on 2026-12-25). With eight configurations there are only 65,536 possible resamples; counting them all, the limit against the fair rule is −0.46 and not −0.50. The verdict is the same.
 
 ### Files
 

@@ -2,6 +2,8 @@
 
 This is a starting reading list, not a systematic review. Claims and implementation details should be checked against full papers, software versions, and dataset documentation before publication.
 
+The review of related studies, with forty-eight opened sources and what they mean for this project, is in [RELATED_WORK.md](RELATED_WORK.md).
+
 ## Environments and decision methods
 
 - [Rothermel (1972), USDA Forest Service](https://research.fs.usda.gov/treesearch/32533): original surface-fire spread model; source for the initial candidate equation.
@@ -80,15 +82,19 @@ Exact local export hashes, sampling conventions and diagnostic limits are in [PI
 ### Rapid Mapping incidents and CORINE fuel, consulted 2026-10-06
 
 - [CEMS Rapid Mapping public activations API](https://rapidmapping.emergency.copernicus.eu/backend/dashboard-api/public-activations/?code=EMSR921): AOIs, DEL product versions, delivery times and download paths for activations from 2023 on (D-75).
-- [EEA CORINE Land Cover 2018 vector service](https://image.discomap.eea.europa.eu/arcgis/rest/services/Corine/CLC2018_WM/MapServer/0): `Code_18` polygons queried per incident by `cems_catalog fetch-landcover`; © European Union, Copernicus Land Monitoring Service, European Environment Agency.
+- [EEA CORINE Land Cover 2018 vector service](https://image.discomap.eea.europa.eu/arcgis/rest/services/Corine/CLC2018_WM/MapServer/0): `Code_18` polygons queried per incident by `cems_catalog fetch-landcover`; © European Union, Copernicus Land Monitoring Service, European Environment Agency. It answered 403 on 2026-12-24.
+- [CORINE Land Cover 2018 GeoPackage, copy on Zenodo](https://zenodo.org/records/11549846) (CC BY 4.0, consulted 2026-12-25): read locally with `--clc2018`; not the official download ([NEW_FIRES.md](NEW_FIRES.md#corine-from-a-local-file)).
 
 ## Research interface references
 
 The 2026-10-01 layout review used the [Fire2a QGIS simulator parameter groups](https://fire2a.github.io/docs/qgis-toolbox/algo_simulator.html) and [IFTDSS Map Studio task separation](https://iftdss.firenet.gov/firenetHelp/help/pageHelp/content/10-mapstudio/mapstudioabout.htm). These sources inform UI workflow choices; they do not validate Pandion physics or policy outcomes.
 
+## Fire progression datasets, consulted 2026-12-24
 
-### Additional development incidents and scooping sources, consulted 2026-10-05
+Only the papers' text or abstracts and the data pages were read; no data file was downloaded or opened. Comparison and use:
+[RELATED_WORK.md](RELATED_WORK.md#5-learned-spread-and-open-data-on-real-fires).
 
-- [CEMS activation list API](https://mapping.emergency.copernicus.eu/activations/api/activations/): wildfire activations in Spain, screened for delineation vector packages under `static/activations/{code}/{code}_AOI{nn}_DEL_PRODUCT_r1_RTP01_v{n}_vector.zip` (D-71). Registered packages are SHA-256 pinned in `pandion.cems_catalog`.
-- [CEMS Rapid Mapping public activations API](https://rapidmapping.emergency.copernicus.eu/backend/dashboard-api/public-activations/?code=EMSR921): products from 2023 on; their DEL packages (e.g. EMSR921 AOI01) contain areaOfInterestA, observedEventA and imageFootprintA but no naturalLandUseA or hydrography, so they cannot be built with the CEMS land-use fuel path.
-- [OpenStreetMap Overpass API](https://overpass-api.de/): `natural=water` and `landuse=reservoir` within 30 km of each tactical window, screened with the D-70 CL-415 thresholds; data © OpenStreetMap contributors, ODbL.
+- [PT-FireSprd, Benali et al. (2023)](https://doi.org/10.5194/essd-15-3791-2023): progression of 80 large Portuguese fires, 2015–2021, [data v1](https://doi.org/10.5281/zenodo.7495506), CC BY 4.0. [Version 2](https://doi.org/10.5281/zenodo.16279793) has 155 fires, but its page asks not to use it before its paper is published.
+- [FireSpread_MedEU, Müller et al. (2026)](https://doi.org/10.1038/s41597-026-06965-2): 103 fires, 2017–2023, mostly daily, [data](https://doi.org/10.5281/zenodo.18200075), CC BY 4.0.
+- [Unified European dataset, Olivera Prieto et al. (2026)](https://doi.org/10.3390/eesp2026046013): isochrones of extreme fires, not public yet. It includes Massarosa 2022, the reserved fire EMSR600.
+- Any European collection may hold the reserved fires EMSR592 and EMSR600 or the unseen areas of EMSR837 and EMSR590. Filter by place and date before opening a perimeter.

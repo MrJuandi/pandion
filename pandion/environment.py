@@ -12,6 +12,8 @@ from typing import Callable
 
 SCHEMA_VERSION = 'nightjar-environment-0.1'
 MOISTURE_KEYS = ('dead_1h', 'dead_10h', 'dead_100h', 'dead_herbaceous', 'live_herbaceous', 'live_woody')
+DEFAULT_WIND_TO_M_S = (1.5, 1.5)
+DEFAULT_MOISTURE = dict(zip(MOISTURE_KEYS, (0.04, 0.05, 0.07, 0.04, 0.30, 0.60), strict=True))
 VARIABLES = {
     'air_temperature': ('air_temperature_c', '°C', -80, 70),
     'relative_humidity': ('relative_humidity_pct', '%', 0, 100),
@@ -203,6 +205,14 @@ def delivered_weather(forcing: list[dict], time_s: float) -> dict | None:
     """Expose only a completed interval; never return future forcing rows."""
     ready=[s for s in forcing if s['available_at_s']<=time_s]
     return deepcopy(ready[-1]) if ready else None
+
+
+def without_end(segment: dict | None, time_s: float) -> dict | None:
+    """The interval as a controller sees it: when it will end, and so when the weather changes, is not told."""
+    if segment is None or segment['end_s']<=time_s:
+        return segment
+    hidden={'end_s','interval_end_utc'} | ({'available_at_s'} if segment['available_at_s']>time_s else set())
+    return {k: v for k, v in segment.items() if k not in hidden}
 
 
 def edge_arrival(start_s: float, distance_m: float, forcing: list[dict], speed_at: Callable[[int], float]) -> float:

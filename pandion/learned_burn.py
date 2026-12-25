@@ -19,30 +19,42 @@ from .policies import _is_burnable_fuel, treated_counts
 NUM_CHANNELS = 25
 
 
+_STATIC: list[Any] = [None, None]  # the last (fuel, elevation, cell size) seen and its channels
+
+
+def _static_channels(observation: dict) -> np.ndarray:
+    """Channels fixed by terrain and fuel; the others are zero. Rebuilt only when those grids change."""
+    from .policy_inputs import elevation_gradient, fuel_family
+    key = (observation["fuel_model"], observation["elevation_m"], float(observation["cell_size_m"]))
+    if _STATIC[0] == key:
+        return _STATIC[1]
+    elevation = np.asarray(key[1], dtype=np.float64)
+    gx, gy = elevation_gradient(elevation, key[2])
+    x = np.zeros((NUM_CHANNELS, *elevation.shape), dtype=np.float32)
+    for r, line in enumerate(key[0]):
+        for c, value in enumerate(line):
+            x[8 + fuel_family(int(value)), r, c] = 1.0
+            x[24, r, c] = float(_is_burnable_fuel(str(int(value))))
+    x[5] = (elevation - elevation.min()) / max(float(elevation.max() - elevation.min()), 1.0)
+    x[6], x[7] = np.clip(gx, -1.0, 1.0), np.clip(gy, -1.0, 1.0)
+    _STATIC[:] = [([list(line) for line in key[0]], [list(line) for line in key[1]], key[2]), x]
+    return x
+
+
 def burn_channels(observation: dict, horizon_s: float) -> np.ndarray:
     """float32 [NUM_CHANNELS, rows, cols] of observed values (same order as the training script)."""
-    from .policy_inputs import elevation_gradient, fuel_family
-    cells = observation["fire"]["cells"]
-    rows, cols, now = len(cells), len(cells[0]), float(observation["time_s"])
-    elevation = np.asarray(observation["elevation_m"], dtype=np.float64)
-    gx, gy = elevation_gradient(elevation, float(observation["cell_size_m"]))
-    fuel = [[int(v) for v in line] for line in observation["fuel_model"]]
-    x = np.zeros((NUM_CHANNELS, rows, cols), dtype=np.float32)
-    for r in range(rows):
-        for c in range(cols):
-            cell = cells[r][c]
+    now = float(observation["time_s"])
+    x = _static_channels(observation).copy()
+    for r, line in enumerate(observation["fire"]["cells"]):
+        for c, cell in enumerate(line):
             if cell["fire_detected"]:
                 x[0, r, c] = 1.0
                 x[3, r, c] = min(max(now - (cell["arrival_time_s"] or 0.0), 0.0) / 3600.0, 1.0)
             if cell["visible_state"] == "burning":
                 x[1, r, c] = 1.0
                 x[2, r, c] = (cell["thermal_byte"] or 0) / 255.0
-            x[8 + fuel_family(fuel[r][c]), r, c] = 1.0
-            x[24, r, c] = float(_is_burnable_fuel(str(fuel[r][c])))
     for (r, c), n in treated_counts(observation).items():
         x[4, r, c] = min(n, 3) / 3.0
-    x[5] = (elevation - elevation.min()) / max(float(elevation.max() - elevation.min()), 1.0)
-    x[6], x[7] = np.clip(gx, -1.0, 1.0), np.clip(gy, -1.0, 1.0)
     east, north = observation["midflame_wind_to_m_s"]
     x[15], x[16] = east / 10.0, north / 10.0
     for k, key in enumerate(MOISTURE_KEYS):
@@ -80,6 +92,29 @@ def load_net(path: str) -> tuple[Any, Any, Any]:
         return net.eval(), data["mu"], data["sd"], minutes
 
 
+def _patch_product(conv: Any, x: Any) -> Any:
+    """``conv(x)`` for a 3x3 dilated convolution of one image: the matrix product torch does, with the
+    patches gathered by one strided copy instead of one element at a time."""
+    import torch
+    d, (channels, rows, cols) = conv.dilation[0], x.shape[1:]
+    padded = torch.nn.functional.pad(x, (d, d, d, d))
+    width = cols + 2 * d
+    patches = padded.as_strided((channels, 3, 3, rows, cols), ((rows + 2 * d) * width, d * width, d, width, 1))
+    product = torch.addmm(conv.bias[:, None], conv.weight.flatten(1), patches.reshape(9 * channels, rows * cols))
+    return product.reshape(1, -1, rows, cols)
+
+
+@lru_cache(maxsize=16)
+def _product_is_exact(path: str, rows: int, cols: int) -> bool:
+    """Whether ``_patch_product`` gives torch's own bits here; other builds may convolve another way."""
+    import torch
+    net = load_net(path)[0]
+    x = torch.randn((1, 32, rows, cols), generator=torch.Generator().manual_seed(0))
+    with torch.no_grad():
+        return all(torch.equal(_patch_product(conv, x), conv(x))
+                   for block in net.blocks for conv in (block[0], block[2]) if conv.dilation[0] > 1)
+
+
 def burn_outputs(observation: dict, horizon_s: float, path: str | Path) -> tuple[np.ndarray, np.ndarray]:
     """([K, rows, cols] probabilities, [K] minutes): reached within each number of minutes (1e9: by the end).
 
@@ -89,10 +124,15 @@ def burn_outputs(observation: dict, horizon_s: float, path: str | Path) -> tuple
     import torch
     net, mu, sd, minutes = load_net(str(path))
     x = burn_channels(observation, horizon_s)
+    exact = _product_is_exact(str(path), *x.shape[1:])
+
+    def convolve(conv: Any, h: Any) -> Any:
+        return _patch_product(conv, h) if exact and conv.dilation[0] > 1 else conv(h)
+
     with torch.no_grad():
         h = torch.nn.functional.silu(net.inp(torch.from_numpy((x - mu[:, None, None]) / sd[:, None, None])[None].float()))
         for block in net.blocks:
-            h = torch.nn.functional.silu(h + block(h))
+            h = torch.nn.functional.silu(h + convolve(block[2], torch.nn.functional.silu(convolve(block[0], h))))
         logit = net.out(h)[0].numpy()
     prob = 1.0 / (1.0 + np.exp(-np.clip(logit, -30, 30)))
     out = np.where(x[0][None] > 0, 1.0, np.where(x[24][None] > 0, prob, 0.0))

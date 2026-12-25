@@ -15,7 +15,6 @@ import json
 import math
 from pathlib import Path
 import subprocess
-from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
 import numpy as np
@@ -25,6 +24,8 @@ from .environment_family import WCS_BASE, _assert_family_grids, _read_dem, terra
 from .geographic_ppo import load_geographic_split
 from .geodesy import utm_to_wgs84, wgs84_to_utm
 from .landscape import read_ascii_grid, sample_points
+from .geographic_family import validate_manifest_counts
+from .policy_artifact import check_new_directory, read_json_object, staged_directory
 
 NATIVE_COVERAGE, NATIVE_CRS, NATIVE_ZONE, NATIVE_STEP_M = 'Elevacion25830_25', 'EPSG:25830', 30, 25
 
@@ -60,8 +61,10 @@ def _write_aligned(path: Path, grid, heights: np.ndarray) -> None:
 
 def acquire_terrain(scenarios_dir: Path, output_dir: Path, activations=None) -> dict:
     """Acquire terrain for every incident in the family, or only ``activations`` when given."""
-    if output_dir.exists() and any(output_dir.iterdir()):
-        raise ValueError('terrain output must be new or empty')
+    check_new_directory(output_dir, ValueError)
+    manifest_path = scenarios_dir / 'manifest.json'
+    if manifest_path.exists():
+        validate_manifest_counts(read_json_object(manifest_path), manifest_path)
     scenarios=[]
     for split in ('development','validation','reserved'):
         scenarios.extend(load_geographic_split(split,scenarios_dir))
@@ -72,13 +75,10 @@ def acquire_terrain(scenarios_dir: Path, output_dir: Path, activations=None) -> 
             raise ValueError('activations absent from family: '+', '.join(sorted(missing)))
         present=[a for a in present if a in activations]
     groups={a:[s for s in scenarios if s['activation_id']==a] for a in present}
-    output_dir.parent.mkdir(parents=True,exist_ok=True)
-    with TemporaryDirectory(dir=output_dir.parent,prefix=f'.{output_dir.name}-') as temporary:
-        staging_dir=Path(temporary)/output_dir.name  # its own folder: the temporary one is private to this user
-        staging_dir.mkdir()
-        sources=_acquire_crops(groups,staging_dir)
-        staging_dir.replace(output_dir)
-    return sources
+    if not groups:
+        raise ValueError(f"{scenarios_dir}: no incidents selected")
+    with staged_directory(output_dir) as stage:
+        return _acquire_crops(groups, stage)
 
 
 def _acquire_crops(groups, output_dir: Path) -> dict:
@@ -91,7 +91,11 @@ def _acquire_crops(groups, output_dir: Path) -> dict:
             xs,ys=native_cell_centres(grid)
             url=native_dem_url(xs,ys)
             native_path=path.with_name(path.stem+'-native.asc')
-            subprocess.run(['curl','--fail','--silent','--show-error','--max-time','50',url,'-o',str(native_path)],check=True)
+            try:
+                subprocess.run(['curl', '--fail', '--silent', '--show-error', '--max-time', '50', url, '-o', str(native_path)],
+                               check=True, capture_output=True, text=True)
+            except subprocess.CalledProcessError as exc:
+                raise ValueError(f"{native_path.name}: download failed: {exc.stderr or f'curl exited {exc.returncode}'}") from exc
             native=read_ascii_grid(native_path)
             if abs(native[3]-NATIVE_STEP_M)>1e-6:
                 raise ValueError(f'IGN WCS returned {native[3]} m cells instead of {NATIVE_STEP_M} m')
@@ -148,6 +152,10 @@ def main():
     p.add_argument('--scenarios-dir',type=Path,required=True)
     p.add_argument('--output-dir',type=Path,required=True)
     p.add_argument('--activations',nargs='+',help='Acquire only these incidents (default: all in the family)')
-    a=p.parse_args();acquire_terrain(a.scenarios_dir,a.output_dir,a.activations)
+    a = p.parse_args()
+    try:
+        acquire_terrain(a.scenarios_dir, a.output_dir, a.activations)
+    except (OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
+        p.error(f"{a.scenarios_dir}: {exc}")
 
 if __name__=='__main__':main()

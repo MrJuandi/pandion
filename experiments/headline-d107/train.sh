@@ -11,6 +11,9 @@
 #   WORKERS  [9]              rollout workers (seeds 43 and 44 used 5)
 #   MAPS, HOLDOUT, EXCLUDE, UPDATES   learned maps, held-out fire, other fires left out and length; the
 #                             defaults are the recipe, and experiments/generalisation/train.sh changes them
+#   STATE    [none]           file with the whole training state (D-134): run the same command again after an
+#                             interruption and it goes on from the last update, adding to the same log
+#   EXTRA    [none]           more options for the command, after the recipe (experiments/teams/train.sh)
 #
 # The recorded networks were trained from commit cad7d58 (code archived with the runs), before the
 # fixes of D-111 and D-116. Training on a GPU is not bit-for-bit deterministic, so a new run reproduces
@@ -32,7 +35,7 @@ FIFO="$OUT/seed$SEED.pipe.$$"
 trap 'rm -f "$FIFO"' EXIT
 rm -f "$FIFO"
 mkfifo "$FIFO"
-tee "$LOG" < "$FIFO" &
+tee ${STATE:+-a} "$LOG" < "$FIFO" &
 TEE_PID=$!
 set +e
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTORCH_ENABLE_MPS_FALLBACK=1 "$PYTHON" -u -m pandion.geographic_ppo --select --candidates 1 \
@@ -47,7 +50,8 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTORCH_ENABLE_MPS_FALLBACK=1 "$PYTHON" -u -
   ${HOLDOUT:+--holdout-activation "$HOLDOUT"} ${EXCLUDE:+--exclude-activations $EXCLUDE} --selection-activations EMSR719 EMSR892 EMSR632 EMSR457 \
   --updates "$UPDATES" --episodes-per-update 32 --checkpoint-every 25 --eval-every 25 \
   --rollout-workers "$WORKERS" --vine-states 4 --vine-actions 4 --seed "$SEED" \
-  --checkpoint "$OUT/seed$SEED.pt" --output "$OUT/seed$SEED.json" > "$FIFO" 2>&1
+  ${STATE:+--state "$STATE" --continue-state} \
+  --checkpoint "$OUT/seed$SEED.pt" --output "$OUT/seed$SEED.json" ${EXTRA:-} > "$FIFO" 2>&1
 STATUS=$?
 set -e
 wait "$TEE_PID" || true

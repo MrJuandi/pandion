@@ -2,7 +2,7 @@
    Colour carries meaning only: orange = fire, water blue = aircraft, drops and the learned policy, plumage white = controls. */
 :root{
   --bg:#0a0e13;--panel:#0d1218;--panel-2:#151c25;--card:#10161e;--sunken:#0a0f15;
-  --line:#1b242f;--line-2:#2a3644;--line-3:#435366;
+  --line:#1b242f;--line-2:#2a3644;--line-3:#435366;--control-edge:#697687;
   --ink:#e9ece6;--soft:#c5ccd3;--muted:#97a3b0;--quiet:#7f8b99;
   --water:#4cc3e0;--water-2:#8fdcef;--fire:#ff6b2c;--fire-2:#ff9152;
   --glass:rgba(10,14,19,.82);
@@ -19,7 +19,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 var(--sans);o
 button,select,input{font:inherit;color:inherit}button{cursor:pointer}select option{background:var(--panel-2);color:var(--ink)}[hidden]{display:none!important}
 button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 
-.context-field select,.legend-controls select,.fleet-picker select,.transport select{appearance:none;-webkit-appearance:none;background:var(--sunken) var(--chevron) no-repeat right 9px center/9px 6px;border:1px solid var(--line-2);border-radius:var(--r-sm);padding:0 26px 0 9px;color:var(--ink);text-overflow:ellipsis;transition:border-color var(--fast) var(--ease)}
+.context-field select,.legend-controls select,.fleet-picker select,.timeline select{appearance:none;-webkit-appearance:none;background:var(--sunken) var(--chevron) no-repeat right 9px center/9px 6px;border:1px solid var(--control-edge);border-radius:var(--r-sm);padding:0 26px 0 9px;color:var(--ink);text-overflow:ellipsis;transition:border-color var(--fast) var(--ease)}
 .context-field select:hover,.legend-controls select:hover,.fleet-picker select:hover,.transport select:hover{border-color:var(--line-3)}
 select:disabled{opacity:.55;cursor:not-allowed}
 
@@ -36,7 +36,7 @@ select:disabled{opacity:.55;cursor:not-allowed}
 .context-field{display:flex;align-items:center;gap:8px;min-width:0}
 .context-field label{font-size:12px;color:var(--muted);white-space:nowrap}
 #policy-count{display:none}
-.context-field select{height:32px;font-size:13px;font-weight:540}
+.context-field label{flex:none}.context-field select{min-width:0;height:32px;font-size:13px;font-weight:540}
 .scenario-field select{width:clamp(150px,18vw,290px)}
 .policy-field select,.compare-policy-field select{width:clamp(130px,13vw,200px)}
 
@@ -69,6 +69,7 @@ select:disabled{opacity:.55;cursor:not-allowed}
 /* ------------------------------------------------------------------ On the map */
 .map-heading{position:absolute;z-index:5;top:14px;left:16px;max-width:min(520px,calc(100% - 110px));display:flex;flex-direction:column;align-items:flex-start;gap:3px;pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.9),0 0 14px rgba(0,0,0,.7)}
 .map-heading b{font-size:17px;font-weight:640;letter-spacing:-.015em;line-height:1.25}
+#map-kind{color:var(--soft);font-size:12px}
 .map-heading #hud-conditions{font-size:12.5px;color:var(--soft)}
 .badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;text-shadow:none}
 .badge{font-size:11.5px;color:var(--soft);background:var(--glass);border:1px solid var(--line-2);border-radius:var(--r-sm);padding:2px 8px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -98,8 +99,8 @@ select:disabled{opacity:.55;cursor:not-allowed}
 .legend-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px 12px 4px}
 .legend-controls label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--muted);min-width:0}
 .legend-controls select{height:30px;font-size:12.5px;width:100%}
-.legend-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;padding:10px 12px 12px}
-.legend-grid label{display:flex;align-items:center;gap:7px;font-size:12px;line-height:1.25;color:var(--soft);cursor:pointer;min-width:0}
+.legend-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;padding:8px 12px 10px}
+.legend-grid label{display:flex;min-height:24px;align-items:center;gap:7px;font-size:12px;line-height:1.25;color:var(--soft);cursor:pointer;min-width:0}
 .legend-grid input{margin:0;width:14px;height:14px;flex:0 0 auto;accent-color:var(--ink)}
 .legend-grid em{font-style:normal;color:var(--quiet);font-size:11px}
 .sw{width:11px;height:11px;border-radius:2px;flex:0 0 auto;display:inline-block}
@@ -125,6 +126,7 @@ select:disabled{opacity:.55;cursor:not-allowed}
 .timeline{position:absolute;z-index:6;left:0;right:0;bottom:0;height:var(--tl);display:flex;align-items:center;gap:18px;padding:0 16px;background:var(--bg);border-top:1px solid var(--line)}
 .transport{display:flex;align-items:center;gap:8px;flex:0 0 auto}
 .transport select{height:32px;width:72px;font-size:12.5px;font-variant-numeric:tabular-nums}
+#drop-jump{height:32px;width:148px;flex:none;font-size:12px}
 .time-now{display:flex;align-items:baseline;gap:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .time-now strong{font-size:20px;font-weight:640;letter-spacing:-.01em}.time-now em{font-style:normal;color:var(--muted);font-size:12px}.time-now b{font-weight:400}
 .slider-wrap{position:relative;flex:1;height:44px;display:flex;align-items:flex-end;min-width:0}
@@ -132,8 +134,10 @@ select:disabled{opacity:.55;cursor:not-allowed}
 .ticks{position:absolute;left:7px;right:7px;top:25px;height:6px;pointer-events:none}
 .ticks i{position:absolute;top:2px;width:1px;height:4px;background:var(--line-3)}
 .ticks i.drop{background:var(--water);width:2px;height:6px;top:0;transform:translateX(-.5px)}
-input[type=range]{appearance:none;width:100%;height:4px;background:linear-gradient(90deg,var(--ink) var(--progress,0%),var(--line-2) var(--progress,0%));border-radius:3px;margin:0 0 7px;cursor:pointer}
-input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;border-radius:50%;background:var(--ink);border:3px solid var(--bg);box-shadow:0 0 0 1.5px var(--ink)}
+input[type=range]{appearance:none;width:100%;height:24px;background:transparent;margin:0 0 -3px;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:3px;background:linear-gradient(90deg,var(--ink) var(--progress,0%),var(--control-edge) var(--progress,0%))}
+input[type=range]::-moz-range-track{height:4px;border-radius:3px;background:linear-gradient(90deg,var(--ink) var(--progress,0%),var(--control-edge) var(--progress,0%))}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:var(--ink);border:3px solid var(--bg);box-shadow:0 0 0 1.5px var(--ink)}
 input[type=range]::-moz-range-thumb{width:9px;height:9px;border-radius:50%;background:var(--ink);border:3px solid var(--bg);box-shadow:0 0 0 1.5px var(--ink)}
 input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 .time-step{font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -165,6 +169,7 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 .chart-legend{display:grid;gap:4px;margin-top:8px;font-size:12px;color:var(--soft)}
 .chart-legend span{display:flex;align-items:center;gap:8px}.chart-legend i{width:14px;height:3px;border-radius:2px;display:inline-block}
 .chart-foot{margin-top:7px;font-size:12px;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap}
+.inspector-card{margin-top:12px}
 #inspector-action{font-size:15px;font-weight:600}.inspector-card p{margin:3px 0 0;font-size:12.5px;color:var(--muted)}
 .fleet-picker{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted)}
 .fleet-picker select{height:30px;font-size:12.5px}
@@ -185,12 +190,15 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 .totals dt{color:var(--muted)}.totals dd{margin:0;color:var(--soft)}
 .compare-card{padding:18px 0 4px}
 .comparison-results.message{color:var(--soft)}
+.compare-summary{margin:0 0 6px;font-weight:560}
 .compare-table{width:100%;border-collapse:collapse;font-size:12px}
 .compare-table th,.compare-table td{padding:8px 0 8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 .compare-table th{font-weight:500;color:var(--muted);vertical-align:bottom;white-space:normal}
 .compare-table td{color:var(--soft)}
 .compare-table :is(th,td):first-child{text-align:left;padding-left:0;white-space:normal}
-.compare-table td:first-child::before{content:"";display:block;width:14px;height:3px;border-radius:2px;margin-bottom:4px;background:var(--series)}
+.compare-table th[scope="row"]::before{content:"";display:block;width:14px;height:3px;border-radius:2px;margin-bottom:4px;background:var(--series)}
+.compare-table th[scope="row"]{color:var(--soft);vertical-align:middle}
+.compare-note{display:block;color:var(--muted);white-space:normal}
 .compare-table tr.active td{color:var(--ink)}
 
 /* ------------------------------------------------------------------ Pages */
@@ -246,7 +254,8 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
   .header-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;order:4;margin-top:10px}
   .scenario-field{grid-column:1/-1}
   .policy-field:has(+[hidden]){grid-column:1/-1}
-  .hud-hint,#help-toggle{display:none}
+  .viewport{height:60svh;min-height:480px}
+  .map-panels.comparing .map-panel:last-child .map-panel-scale{bottom:47px}
   .context-field{flex-direction:column;align-items:stretch;gap:3px}
   .context-field select,.policy-field select,.compare-policy-field select{width:100%}
   .cam-dock{bottom:calc(var(--tl) + 10px);right:10px;left:auto;transform:none}
@@ -257,7 +266,8 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
   .timeline{flex-wrap:wrap;align-content:center;gap:2px 12px;padding:6px 14px}
   .btn-play{width:36px;height:36px}
   .time-now{margin-left:auto}
-  .slider-wrap{order:3;flex:1 1 100%;height:40px}
+  .slider-wrap{order:3;flex:1 1 calc(100% - 146px);height:40px}
+  #drop-jump{order:4;width:134px}
   .map-panels.comparing{grid-template-columns:1fr;grid-template-rows:1fr 1fr}
   .map-panels.comparing .map-panel:last-child .map-panel-title{top:12px}
   .readout b,.readout.lead b,.with-details .readout b,.with-details .readout.lead b,.with-comparison .readout b,.with-comparison .readout.lead b{font-size:23px}

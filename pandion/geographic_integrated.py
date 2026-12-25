@@ -11,19 +11,20 @@ import argparse
 from copy import deepcopy
 from heapq import heappop, heappush
 import json
-from math import atan2, degrees, hypot, isfinite, log1p
+from math import atan2, degrees, hypot, log1p
 from pathlib import Path
 from random import Random
 from typing import Any
 
 from pyretechnics import fuel_models, surface_fire
 
-from .environment import MOISTURE_KEYS, delivered_weather, edge_arrival, validate_forcing
+from .environment import DEFAULT_MOISTURE, DEFAULT_WIND_TO_M_S, MOISTURE_KEYS, delivered_weather, edge_arrival, without_end
 from .observation import build_reports, observe
 from .policies import MAX_STACKED_DROPS, candidate_cells, choose_order
+from .policy_artifact import protect_cli_inputs
+from .scenario_check import OBSERVATION_MODES, check_scenario
 
 REPLAY_SCHEMA_VERSION = "nightjar-geographic-replay-0.4"
-OBSERVATION_MODES = ("realtime", "scheduled")
 
 # 8-neighbor grid connectivity: (drow, dcol)
 NEIGHBORS = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1))
@@ -73,7 +74,7 @@ def thermal_byte(intensity_kw_m: float) -> int:
 
 
 POLICIES = ("no_intervention", "random_valid", "heuristic", "containment_heuristic", "hold_aware_heuristic",
-            "blind_hold_aware_heuristic")
+            "blind_hold_aware_heuristic", "finish_dimmest_heuristic", "finish_urgent_heuristic")
 
 
 def run_geographic_integrated(
@@ -91,7 +92,8 @@ def run_geographic_integrated(
     Parameters:
     - scenario: dict matching 'nightjar-geographic-scenario-0.1/0.2' or 'nightjar-cems-scenario-0.1'.
     - policy: one of POLICIES ('no_intervention', 'random_valid', 'heuristic',
-      'containment_heuristic', 'hold_aware_heuristic' or 'blind_hold_aware_heuristic').
+      'containment_heuristic', 'hold_aware_heuristic', 'blind_hold_aware_heuristic',
+      'finish_dimmest_heuristic' or 'finish_urgent_heuristic').
     - policy_seed: optional integer seed for randomized policies.
     - observation_mode: 'realtime' (default; full grid and current weather at
       every decision, no delivery delay) or 'scheduled' (legacy delayed
@@ -107,7 +109,6 @@ def run_geographic_integrated(
     episode = geographic_episode(scenario, policy, policy_seed=policy_seed, observation_mode=observation_mode,
                                  truncated=_stop_after_steps is not None,
                                  record_observations=_record_observations)
-    rng = Random(scenario.get("seed", 42) if policy_seed is None else policy_seed)
     behavior = None
     if policy == "hold_aware_heuristic":
         from .action_features import ObservedFireBehavior  # lazy: action_features imports this module
@@ -115,6 +116,7 @@ def run_geographic_integrated(
     step = 0
     try:
         observation, _, _ = next(episode)
+        rng = Random(scenario.get("seed", 42) if policy_seed is None else policy_seed)
         while True:
             if _stop_after_steps is not None and step >= _stop_after_steps:
                 order = None
@@ -149,19 +151,14 @@ def geographic_episode(
     chooses orders. ``run_geographic_integrated`` is the batch driver and
     ``GeographicTrainingEnv`` the step driver.
     """
+    forcing = check_scenario(scenario, observation_mode)
     observation_mode = observation_mode or scenario.get("observation_mode", "realtime")
-    if observation_mode not in OBSERVATION_MODES:
-        raise ValueError(f"Unknown observation_mode: {observation_mode}")
     water_model = scenario.get("water_model", {})
     max_stacked_drops = water_model.get("max_stacked_drops", MAX_STACKED_DROPS)
-    if max_stacked_drops is not None and (
-        isinstance(max_stacked_drops, bool)
-        or not isinstance(max_stacked_drops, int)
-        or max_stacked_drops < 1
-    ):
-        raise ValueError("water_model.max_stacked_drops must be a positive integer or None")
     water_on_burning = water_model.get("burning_cells", False)
     burning_only = water_on_burning and water_model.get("candidates") == "burning_only"
+    record_held_burning_drops = water_model.get("record_held_burning_drops", False)
+    drop_failure = water_model.get("drop_failure")
 
     # Extract grid and fire parameters
     grid_meta = scenario["grid"]
@@ -172,14 +169,12 @@ def geographic_episode(
 
     # Fuel grid: integer codes (Scott & Burgan)
     fire_dict = scenario.get("fire", scenario)
+    along_slope = fire_dict.get("spread_distance") == "along_slope"
     fuel_grid = fire_dict["fuel_grid"]
     init_mask = fire_dict.get("burn_mask", fire_dict.get("initial_burn_mask"))
     horizon_s = float(fire_dict.get("horizon_s", scenario.get("horizon_s", 3600.0)))
-    wind_to = fire_dict.get("wind_to_m_s", (1.5, 1.5))
-    moisture = fire_dict.get("moisture", {
-        "dead_1h": 0.04, "dead_10h": 0.05, "dead_100h": 0.07,
-        "dead_herbaceous": 0.04, "live_herbaceous": 0.30, "live_woody": 0.60,
-    })
+    wind_to = fire_dict.get("wind_to_m_s", DEFAULT_WIND_TO_M_S)
+    moisture = fire_dict.get("moisture", DEFAULT_MOISTURE)
 
     # Elevation & gradient calculation (flat default if omitted)
     elevation_input = fire_dict.get("elevation_m")
@@ -188,10 +183,12 @@ def geographic_episode(
     else:
         elevation = elevation_input
 
-    if len(elevation) != rows or any(len(row) != cols for row in elevation):
-        raise ValueError("elevation must match geographic grid dimensions")
-    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not isfinite(v) for row in elevation for v in row):
-        raise ValueError("geographic elevation must contain finite metres; gaps are not substituted")
+    def copy_grid(grid: Any) -> Any:
+        return [row[:] for row in grid] if all(isinstance(row, list) for row in grid) else deepcopy(grid)
+
+    fuel_names = [[str(val) for val in row] for row in fuel_grid]
+    observed_elevation = elevation_input if elevation_input is not None else scenario.get(
+        "elevation_m", [[0.0] * cols for _ in range(rows)])
 
     gradients = []
     for r in range(rows):
@@ -205,7 +202,6 @@ def geographic_episode(
         gradients.append(line)
 
     wind = (float(wind_to[0]), float(wind_to[1]))
-    forcing = validate_forcing(scenario.get("environment"), horizon_s)
     physical_segments = forcing or [{"start_s": 0.0, "end_s": horizon_s,
                                      "midflame_wind_to_m_s": list(wind), "moisture": moisture}]
     unique_codes = {int(code) for row in fuel_grid for code in row if code != 0}
@@ -258,7 +254,10 @@ def geographic_episode(
         norm = hypot(dc, dr, gx * dc + gy * dr)
         direction = (dc / norm, dr / norm, (gx * dc + gy * dr) / norm)
         res = surface_fire.calc_surface_fire_behavior_in_direction(behavior, direction)
-        rate_cache[key] = max(0.001, float(res["spread_rate"]) / 60.0)
+        rate_m_s = max(0.001, float(res["spread_rate"]) / 60.0)
+        if along_slope and direction[2]:
+            rate_m_s *= hypot(direction[0], direction[1])
+        rate_cache[key] = rate_m_s
         intensity_cache[key] = float(res["fireline_intensity"])
 
     def spread_rate(r: int, c: int, dr: int, dc: int, index: int = 0) -> float:
@@ -312,6 +311,10 @@ def geographic_episode(
         if behavior is None:
             return 0.0
         head_rate_m_s = max(0.001, float(behavior["max_spread_rate"]) / 60.0)
+        if along_slope:
+            x, y, z = behavior["max_spread_direction"]
+            if z:
+                head_rate_m_s *= hypot(x, y)
         return cell_size / head_rate_m_s + anderson_residence_s(int(fuel_grid[r][c]), index)
 
     def is_burnable(r: int, c: int) -> bool:
@@ -321,15 +324,7 @@ def geographic_episode(
     ac_config = scenario.get("aircraft", {})
     capacity_l = int(ac_config.get("tank_capacity_l", DEFAULT_CAPACITY_L))
     cruise_speed = float(ac_config.get("cruise_speed_m_s", DEFAULT_CRUISE_SPEED_M_S))
-    try:
-        refill_service_s = float(ac_config.get("refill_service_time_s", DEFAULT_REFILL_SERVICE_S))
-    except (TypeError, ValueError, OverflowError) as exc:
-        if max_stacked_drops is not None:
-            raise
-        raise ValueError("aircraft.refill_service_time_s must be positive and finite with unlimited drops") from exc
-    # An instantaneous refill at the target can otherwise repeat a drop indefinitely.
-    if max_stacked_drops is None and (not isfinite(refill_service_s) or refill_service_s <= 0):
-        raise ValueError("aircraft.refill_service_time_s must be positive and finite with unlimited drops")
+    refill_service_s = float(ac_config.get("refill_service_time_s", DEFAULT_REFILL_SERVICE_S))
 
     # Refill location in grid local meters [x, y]
     # If coordinates given in UTM, translate relative to origin
@@ -493,6 +488,14 @@ def geographic_episode(
     drops_log: list[dict[str, Any]] = []
     known_burning_drops: list[list[int]] = []
 
+    def drop_fails(aircraft_index: int) -> bool:
+        """Whether this drop misses. The n-th drop of an aircraft has the same luck under every controller and every rate."""
+        if drop_failure is None:
+            return False
+        number = sum(drop["aircraft_index"] == aircraft_index for drop in drops_log)
+        luck = Random(f"{scenario.get('scenario_id')}:{drop_failure['seed']}:{aircraft_index}:{number}").random()
+        return luck < drop_failure["rate"]
+
     def apply_water_drop(drop_time: float, target_x_m: float, target_y_m: float, aircraft_index: int) -> list[list[int]]:
         """Add one CL-415 drop to the target cell (D-74, D-76); it may stack on earlier drops."""
         target_c = int(round(target_x_m / cell_size))
@@ -500,7 +503,8 @@ def geographic_episode(
         treated = []
         burning_drop = False
         r, c = target_r, target_c
-        if is_burnable(r, c):
+        failed = drop_fails(aircraft_index)
+        if is_burnable(r, c) and not failed:
             reached_at = arrival[r][c]
             if reached_at is None:
                 times = drop_times.setdefault((r, c), [])
@@ -514,6 +518,8 @@ def geographic_episode(
                     known_burning_drops.append([r, c])
                     burning_drop = True
                     update_knockdown(r, c)
+            elif water_on_burning and record_held_burning_drops and reached_at <= drop_time and (r, c) not in knocked_down and front_open(r, c):
+                known_burning_drops.append([r, c])
         drops_log.append({
             "time_s": round(drop_time, 2),
             "aircraft_index": aircraft_index, "water_l": capacity_l,
@@ -524,6 +530,8 @@ def geographic_episode(
         })
         if water_on_burning:
             drops_log[-1]["burning_drop"] = burning_drop
+        if failed:
+            drops_log[-1]["failed"] = True
         return treated
 
     # Observation schedule
@@ -550,20 +558,8 @@ def geographic_episode(
     # free aircraft, and drops take effect when that aircraft reaches the target.
     # With one aircraft this reproduces the original sequential loop exactly.
     fleet_size = int(ac_config.get("fleet_size", 1))
-    if fleet_size < 1:
-        raise ValueError("aircraft.fleet_size must be at least 1")
     availability_field = "fleet_available_until_s"
     available_until = ac_config.get(availability_field, [None] * fleet_size)
-    if not isinstance(available_until, list) or len(available_until) != fleet_size:
-        raise ValueError(f"aircraft.{availability_field} must be a list with one entry per aircraft")
-    for time in available_until:
-        if time is not None and (
-            isinstance(time, bool) or not isinstance(time, (int, float))
-            or time < 0 or isinstance(time, float) and not isfinite(time)
-        ):
-            raise ValueError(f"aircraft.{availability_field} entries must be null or finite nonnegative seconds")
-    if None not in available_until:
-        raise ValueError(f"aircraft.{availability_field} must leave at least one aircraft available (null)")
     extra_starts = ac_config.get("fleet_initial_positions_utm") or []
     starts = [(init_ac_x, init_ac_y)]
     for i in range(1, fleet_size):
@@ -767,16 +763,16 @@ def geographic_episode(
                 "target_m": None,
                 "refill_remaining_s": 0.0,
             },
-            "fuel_model": [[str(val) for val in row] for row in fuel_grid],
+            "fuel_model": copy_grid(fuel_names),
             "water_sources": [[refill_x, refill_y]],
             "water_source_m": [refill_x, refill_y],
             "midflame_wind_to_m_s": list(reported_wind),
-            "environment_weather": weather_report,
+            "environment_weather": without_end(weather_report, cur_sim_time),
             "weather_status": weather_status,
             "fuel_moisture": fuel_moisture,
             "observation_mode": observation_mode,
             "cell_size_m": cell_size,
-            "elevation_m": deepcopy(elevation_input) if elevation_input is not None else deepcopy(scenario.get("elevation_m", [[0.0] * cols for _ in range(rows)])),
+            "elevation_m": copy_grid(observed_elevation),
             "known_treated_cells": known_treated_cells,
             "max_stacked_drops": max_stacked_drops,
         }
@@ -1000,6 +996,8 @@ def geographic_episode(
         "decisions": decisions_log,
         "drops": drops_log,
     }
+    if along_slope:
+        result["spread_distance"] = "along_slope"
     if availability_field in ac_config:
         for state in result["aircraft_initial_state"]:
             stop = stopped_at(state["index"])
@@ -1017,6 +1015,7 @@ def main() -> None:
     parser.add_argument("--observation-mode", choices=OBSERVATION_MODES)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    protect_cli_inputs(parser, args.output, args.scenario)
 
     scenario_data = json.loads(args.scenario.read_text())
     result = run_geographic_integrated(scenario_data, policy=args.policy, policy_seed=args.seed,

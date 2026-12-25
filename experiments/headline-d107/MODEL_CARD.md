@@ -9,7 +9,8 @@ reports the mean result of three independently trained networks.
 The policy sees the current thermal image, terrain, fuel and weather, plus maps of fire
 speed, water effect and fire arrival learned from simulated fires. The observation
 assumes a full view of the current grid with no delay or noise. The surface-fire spread
-formula is separate from the policy inputs. The policy chooses where and when aircraft
+formula is separate from the policy inputs, but the brightness of the thermal image comes
+from the simulator's own fire intensity, which the rules read too. The policy chooses where and when aircraft
 drop water, including on burning cells or ahead of the fire. Aircraft take time to
 travel, drop, return and refill. [README](https://github.com/MrJuandi/pandion/blob/main/README.md)
 
@@ -22,16 +23,23 @@ activations. The unseen evaluation used 312 scenarios from two activations, with
 aircraft: EMSR837, nine separate burnt areas, and EMSR590, one area. These weights saw
 neither during training. Both were used in earlier comparisons of this project, and
 EMSR590 also chose the weights of earlier policies.
-[README results](https://github.com/MrJuandi/pandion/blob/main/README.md#results)
+[README scope](https://github.com/MrJuandi/pandion/blob/main/README.md#scope-and-limitations)
 
 ## Results
+
+In this simulator the networks do about as well as a good simple rule and are not shown to
+do better.
 
 - On the unseen activations, mean final burned area was 35.02 ha for the policy, 38.68 ha for
   the fair rule (same observation, without the learned maps, any target), and 35.35 ha for direct attack,
   which targets only burning cells. The policy's advantage over direct attack is not
   established. The paired difference was −0.33 ha, with a 95% scenario-resampled interval
   of [−0.66, +0.06] ha. Most of the margin over the fair rule is a weakness of that rule: the
-  same rule told to take burning cells first, written after seeing the results, burns 35.45 ha.
+  same rule told to take burning cells first, written after seeing the results, burns 35.45 ha
+  ([audit](https://github.com/MrJuandi/pandion/blob/main/docs/EVALUATION.md#audit-of-the-simulator-and-the-training-d-128-2026-12-24)).
+  A better written rule, which finishes a started cell before a new one, burns 35.31 ha, and the policy
+  is not shown to beat it on any set of fires, its own training fires included (−0.29 [−0.77, +0.06] ha
+  here, by mapped area).
   [README results](https://github.com/MrJuandi/pandion/blob/main/README.md#results)
 - In the reserved test, by the preset criterion, the policy was not worse than direct
   attack by more than 1 ha; the test does not show that they are equal. The policy averaged
@@ -62,9 +70,10 @@ Extract it into a directory named `release-inputs`. From the Pandion checkout wi
 the evaluation dependencies installed, run the evaluation.
 
 ```sh
-RUNS=release-inputs OUT=headline-results experiments/headline-d107/evaluate.sh
+RUNS=release-inputs SUMS=release-inputs/SHA256SUMS OUT=headline-results experiments/headline-d107/evaluate.sh
 ```
 
+`SUMS` points to the checksums inside the ZIP, where local paths were removed from some files.
 The script checks the inputs and scores the frozen networks and rules without training.
 Compare `headline-results/summary.json` with the checkout's
 `experiments/headline-d107/expected-summary.json`. This evaluates the unseen activations and

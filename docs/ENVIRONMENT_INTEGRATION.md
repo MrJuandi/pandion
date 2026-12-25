@@ -1,6 +1,6 @@
 # Geographic heights and environmental forcing
 
-**Implemented, 2026-10-01:** the derived `nightjar-geographic-environment-family-0.1` contains 24 scenario-0.2 cases with sourced heights. Geographic replay 0.3 records the physical forcing and each decision's causally delivered weather separately. The Spanish offline viewer exposes 3D terrain, altitude/slope colors, cell height/slope tooltips, UTC time, wind, station temperature/RH/rain and estimated dead-fuel moisture. This is an exploratory environment, not a validated incident reconstruction or operational tool.
+**Implemented, 2026-10-01:** the derived `nightjar-geographic-environment-family-0.1` contains 24 scenario-0.2 cases with sourced heights. Geographic replay 0.3 records the physical forcing and each decision's causally delivered weather separately. The offline viewer shows 3D terrain, altitude/slope colors, cell height/slope tooltips, UTC time, wind, station temperature/RH/rain and estimated dead-fuel moisture. This is an exploratory environment, not a validated incident reconstruction or operational tool.
 
 ## Corrected source identity
 
@@ -43,7 +43,7 @@ Limits: TCI is a display product and not radiometrically calibrated reflectance.
 
 ## Multi-focus, shifting-wind family (D-60)
 
-`python3 -m pandion.multi_ignition_family --scenarios-dir PARENT --output-dir OUT` derives, for each parent scenario, scenarios with 2–4 separated foci inside the CEMS burned area and synthetic wind that shifts every 900 s. The wind is stored as `weather_mode: "synthetic_intervals"` forcing, validated to be continuous, to cover the horizon and to be known at each interval's start. Parents with measured station intervals keep them. The viewer labels the mode "Viento sintético variable".
+`python3 -m pandion.multi_ignition_family --scenarios-dir PARENT --output-dir OUT` derives, for each parent scenario, scenarios with 2–4 separated foci inside the CEMS burned area and synthetic wind that shifts every 900 s. The wind is stored as `weather_mode: "synthetic_intervals"` forcing, validated to be continuous, to cover the horizon and to be known at each interval's start. Parents with measured station intervals keep them. The viewer labels the mode "Variable synthetic wind".
 
 ## Physics and observation separation
 
@@ -77,6 +77,7 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python -m unittest discover -s tes
 PANDION_PYTHON=.venv/bin/python node tests/viewer_browser.cjs
 PANDION_PYTHON=.venv/bin/python node tests/scene_browser.cjs
 PANDION_PYTHON=.venv/bin/python node tests/landscape_browser.cjs
+PANDION_PYTHON=.venv/bin/python node tests/catalog_browser.cjs
 ```
 
 Python: 216 tests passed, no skips. Browser: scenario/policy boundaries, rectangular 2D/3D, altitude/slope colors, delivered-weather timing, distinct current/completed intervals, synthetic-weather blanks, comparisons, static controls, orbit/playback and 390 px overflow checks passed. The browser command requires resolvable Playwright/Chromium; local verification used bundled Node 24.19.0 and Playwright Chromium 151.0.7922.34, and the same test passed with system Chrome. Actual workspace inspection at 1440 and 390 px reported zero page errors and zero horizontal overflow. Fixtures are deterministic and do not establish statistical policy performance. Missing/nonfinite/misaligned heights, variable gaps/units/quality, duplicate weather rows and premature delivery are rejected by focused tests.

@@ -90,7 +90,7 @@ class PolicyArtifactTests(unittest.TestCase):
                thermal=False, skip_forced=False, drop_distances=(0,), action_features=False, action_skip=False,
                measured_intensity=False, learned_speed=None):
         import torch
-        from test_policy_inputs import write_imagery
+        from tests.test_policy_inputs import write_imagery
         parent = scenario()
         items = with_fleet([parent], fleet)
         imagery = root / "imagery"; imagery.mkdir(exist_ok=True)
@@ -213,6 +213,24 @@ class PolicyArtifactTests(unittest.TestCase):
             checkpoint.write_bytes(original)
             value = json.loads(report.read_text()); value["seed"] = 999; report.write_text(json.dumps(value))
             with self.assertRaisesRegex(ValueError, "sidecar/report"):
+                load_policy_artifact(checkpoint, report, [parent])
+
+    def test_corrupt_and_nan_weights_are_rejected(self):
+        import torch
+        with tempfile.TemporaryDirectory() as tmp:
+            parent, _, checkpoint, report, _ = self._write(Path(tmp))
+            value = json.loads(report.read_text())
+            del value["artifact"]
+            report.write_text(json.dumps(value))
+            Path(f"{checkpoint}.artifact.json").unlink()
+            load_policy_artifact(checkpoint, report, [parent])
+            state = torch.load(checkpoint, weights_only=True)
+            next(iter(state.values())).view(-1)[0] = float("nan")
+            torch.save(state, checkpoint)
+            with self.assertRaisesRegex(ValueError, "model.pt.*NaN"):
+                load_policy_artifact(checkpoint, report, [parent])
+            checkpoint.write_bytes(checkpoint.read_bytes()[:200])
+            with self.assertRaisesRegex(ValueError, "model.pt.*invalid checkpoint"):
                 load_policy_artifact(checkpoint, report, [parent])
 
     def test_catalog_verifies_weights_without_loading_them(self):
