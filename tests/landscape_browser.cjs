@@ -1,5 +1,5 @@
 // Browser checks for replays drawn inside their real surroundings (pandion.landscape).
-const {chromium} = require('playwright');
+const {launch, quietLoop, settle} = require('./browser_helpers.cjs');
 const {execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -25,24 +25,15 @@ land = replay(arrival_time_s=arrival, aircraft_track=track, aircraft_initial_sta
 plain = replay(scenario_id='plain', origin_m=[0, 0], arrival_time_s=arrival)
 (folder / 'index.html').write_text(build_viewer_html([land, {**land, 'policy': 'ppo'}, plain], landscape_dirs=[folder / 'x']), encoding='utf-8')
 `;
-// Advance the camera without drawing every step: software rendering of a landscape is slow.
-const settle = (page, frames = 90) => page.evaluate((n) => {
-  for (const {renderer} of PandionViewer.views) {
-    const gl = renderer.renderer, draw = gl.render;
-    gl.render = () => {};
-    try { for (let i = 0; i < n; i++) renderer.frame(performance.now() + i * 16); } finally { gl.render = draw; }
-    renderer.frame(performance.now()); gl.getContext().finish();
-  }
-}, frames);
 
 (async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pandion-landscape-'));
   let browser;
   try {
     execFileSync(process.env.PANDION_PYTHON || 'python3', ['-c', fixture, directory], {cwd: path.resolve(__dirname, '..')});
-    browser = await chromium.launch({headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-      ...(process.env.PANDION_CHROMIUM_EXECUTABLE ? {executablePath: process.env.PANDION_CHROMIUM_EXECUTABLE} : {})});
+    browser = await launch();
     const page = await browser.newPage({viewport: {width: 800, height: 520}});
+    await quietLoop(page);
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });

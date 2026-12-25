@@ -3,6 +3,7 @@ const {chromium} = require('playwright');
 const {createServer} = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const {pathToFileURL} = require('node:url');
 const assert = require('node:assert/strict');
 
 const site = path.join(__dirname, '..', 'site');
@@ -22,6 +23,7 @@ const server = createServer((request, response) => {
   const errors = [];
   const open = async (options) => {
     const page = await browser.newPage(options);
+    page.setDefaultTimeout(120000);
     page.on('pageerror', (error) => errors.push(String(error)));
     await page.route(/fonts\.g/, (route) => route.abort());
     await page.goto(url); return page;
@@ -38,6 +40,8 @@ const server = createServer((request, response) => {
     const hero = await page.evaluate(() => ({at: document.getElementById('hero-video').currentTime, time: document.getElementById('h-time').textContent}));
     const seconds = Number(hero.time.split(':')[0]) * 60 + Number(hero.time.split(':')[1]);
     assert(Math.abs(seconds - (1500 + hero.at * 50)) < 12, `hero clock ${hero.time} at ${hero.at}`);
+    await page.getByRole('button', {name: 'Pause preview'}).press('Enter');
+    assert.equal(await page.locator('#hero-video').evaluate(v => v.paused), true);
 
     await page.evaluate(() => document.querySelector('.panels').scrollIntoView({behavior: 'instant'}));
     await page.waitForFunction(() => !document.getElementById('play').disabled);
@@ -58,11 +62,43 @@ const server = createServer((request, response) => {
     }
     assert.deepEqual((await state(page)).panels.map((p) => p.ha), [141, 152, 336]);
 
-    const calm = await open({viewport: {width: 390, height: 844}, reducedMotion: 'reduce'});
+    const calm = await open({viewport: {width: 390, height: 844}, reducedMotion: 'reduce', hasTouch: true, isMobile: true});
     await calm.evaluate(() => document.querySelector('.panels').scrollIntoView());
     await calm.waitForFunction(() => !document.getElementById('play').disabled);
     const still = await calm.evaluate(() => ({hero: document.getElementById('hero-video').currentSrc, paused: [...document.querySelectorAll('.panel video')].every((v) => v.paused), wide: document.documentElement.scrollWidth}));
     assert.equal(still.hero, ''); assert(still.paused); assert(still.wide <= 390);
+    await calm.getByRole('button', {name: 'Play replay'}).tap();
+    await calm.getByRole('button', {name: 'Pause replay'}).tap();
+    assert.equal(await calm.getByRole('button', {name: 'Play replay'}).isVisible(), true);
+
+    const offline = await browser.newPage({offline: true, reducedMotion: 'reduce'});
+    offline.setDefaultTimeout(120000);
+    await offline.goto(pathToFileURL(path.join(site, 'index.html')).href);
+    await offline.locator('.panels').scrollIntoViewIfNeeded();
+    await offline.waitForFunction(() => !document.getElementById('scrub').disabled);
+    await offline.locator('#play').focus();
+    await offline.keyboard.press('Tab');
+    assert.equal(await offline.locator('#scrub').evaluate(el => el.matches(':focus-visible')), true);
+    await offline.keyboard.press('Home');
+    assert.deepEqual((await state(offline)).panels.map(p => p.ha), [3, 3, 3]);
+    await offline.keyboard.press('End');
+    assert.deepEqual((await state(offline)).panels.map(p => p.ha), [141, 152, 336]);
+    for (const width of [390, 768, 1280, 1920]) {
+      await offline.setViewportSize({width, height: 844});
+      assert.equal(await offline.evaluate(() => document.documentElement.scrollWidth), width);
+    }
+
+    // Without the videos the posters stay, and the figures are those of the posters.
+    const broken = await browser.newPage();
+    broken.setDefaultTimeout(120000);
+    await broken.route(/\.mp4/, (route) => route.abort());
+    await broken.goto(url);
+    await broken.locator('.panels').scrollIntoViewIfNeeded();
+    await broken.waitForFunction(() => !document.getElementById('clip-status').hidden);
+    assert.match(await broken.locator('#clip-status').textContent(), /minute 30/);
+    const posters = (await state(broken));
+    assert.equal(posters.shown, 1800);
+    for (const p of posters.panels) assert.equal(p.ha, p.expected[0], `${p.key} poster figure`);
     assert.deepEqual(errors, []);
     console.log('project page checks passed');
   } finally { await browser.close(); server.close(); }
