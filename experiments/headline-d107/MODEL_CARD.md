@@ -60,8 +60,8 @@ The model is not for operational use.
 [README scope](https://github.com/MrJuandi/pandion/blob/main/README.md#scope-and-limitations)
 [Reserved test results](https://github.com/MrJuandi/pandion/blob/main/docs/RESERVED_TEST.md#result)
 
-The generalisation check is under way.
-[Generalisation plan](https://github.com/MrJuandi/pandion/blob/main/docs/GENERALISATION_PLAN.md)
+The generalisation check gave no clear answer on whether networks like these memorise their training fires.
+[Result of the generalisation check](https://github.com/MrJuandi/pandion/blob/main/docs/GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
 
 ## How to evaluate
 

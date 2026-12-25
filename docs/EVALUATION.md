@@ -18,7 +18,7 @@ Written on 2026-12-24, last changed on 2026-12-25. Differences are hectares burn
 | Does it beat dropping only on burning cells (direct attack)? | **Not established** | −0.33 [−0.71, +0.03] unseen; +0.06 reserved |
 | Does it beat the finishing rule, the best of a search that was not allowed to use the three-drop limit? | **Not established on average on any set**, not even on its training fires | −0.29 [−0.82, +0.10] unseen; −0.19 [−0.77, +0.36] training |
 | Does it beat direct attack on difficult fires? | Yes where it trained; **not established** elsewhere. The finishing rule does the same | −5.55 [−7.24, −3.83] against −0.93 [−2.33, +0.71] |
-| Has it memorised its fires? | **Being measured** with five folds | [GENERALISATION_PLAN.md](GENERALISATION_PLAN.md) |
+| Has it memorised its fires? | **Not clear.** Networks that did not train on a fire kept 80 % of the advantage over direct attack, with a very wide interval | +0.83 [−1.01, +3.35] outside minus inside ([result](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)) |
 | Would any of this hold on a real fire? | **Unknown.** The fire and water models were never validated for it | [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md) |
 
 The intervals of the first, third and fourth rows resample mapped areas and training seeds; the second, mapped areas; the fifth, starting configurations.
@@ -126,7 +126,7 @@ Policy (mean of three seeds) minus direct attack, in hectares; intervals are 95 
 - **The seeds disagree:** in 39 % of the difficult unseen cases they differ by more than 5 ha. One case (`emsr837_aoi07-06-mf01`: 227, 345 and 225 ha against 227) moves the mean from −1.65 to −0.93.
 - **Against the fair rule** the policy is better in every band of growth: −8.63 ha over 50 ha on the unseen scenarios.
 
-Reading: either the network has memorised part of its fires or the unseen areas differ in some other way. A later comparison supports the second: a rule without weights loses its advantage there too ([FIRE_TYPES](FIRE_TYPES.md#networks-against-direct-attack)). EMSR837 has 51 of the 56 difficult unseen cases, in four separate burnt areas, where the mean difference goes from −2.3 to +0.3 ha. Among the training activations with five or more difficult cases it goes from −14 to +1 ha, so a single one says little. The selection fires, which were not trained on, point to the second explanation, but they chose the weights and are optimistic. [GENERALISATION_PLAN.md](GENERALISATION_PLAN.md) proposes the experiment that separates both (D-126).
+Reading: either the network has memorised part of its fires or the unseen areas differ in some other way. A later comparison supports the second: a rule without weights loses its advantage there too ([FIRE_TYPES](FIRE_TYPES.md#networks-against-direct-attack)). EMSR837 has 51 of the 56 difficult unseen cases, in four separate burnt areas, where the mean difference goes from −2.3 to +0.3 ha. Among the training activations with five or more difficult cases it goes from −14 to +1 ha, so a single one says little. The selection fires, which were not trained on, point to the second explanation, but they chose the weights and are optimistic. The experiment made to separate both (D-126) ended "not clear": it shows no strong memorising and does not rule it out ([result](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)).
 
 Limits: `gap.py` was written after seeing the first table and is exploratory. The training and selection flights were made before the fixes of D-116. A split by map edge, chosen after seeing the data: 24 of the 56 difficult unseen fires reach the edge of the map without aircraft, and there the difference is +0.57 ha [−1.99, +3.35] (resampling starting configurations), against −2.06 [−3.60, −0.46] in the other 32; training does not support that the edge is the cause (−6.01 with edge, −5.47 without).
 
@@ -160,7 +160,7 @@ This matters for the generalisation check (D-126). On its ten training fires, th
 | 10 to 50 ha | 64 | −2.55 [−4.28, −1.43] | −1.51 [−2.70, −0.47] |
 | All | 384 | −3.93 [−6.62, −1.98] | −1.19 [−2.28, −0.22] |
 
-About three quarters of the advantage on difficult fires, even where the networks trained, is a weakness of direct attack. The question of D-126 stays as written, but what is at stake is smaller than 5.9 ha.
+About three quarters of the advantage on difficult fires, even where the networks trained, is a weakness of direct attack. The question of D-126 stayed as written, but what was at stake is smaller than 5.9 ha. In its [result](GENERALISATION_PLAN.md#result-2026-12-25-not-clear), the five new networks do not beat this rule on the difficult cases, nor on the fires they trained on.
 
 **The fire runs too fast on slopes.** Pyretechnics gives the rate along the ground, and the grid divides the horizontal distance by it. The missing factor is 1/√(1 + s²), where s is the slope in the direction of travel. On an inclined plane without wind, Pandion is 4 % too fast at a slope of 0.3 and 16 % at 0.6 against Pyretechnics' own solver, which agrees with the formula. Flown again with the factor:
 
@@ -291,7 +291,7 @@ The simulator assumes that a drop never fails and gives one wind, one fuel moist
 - **The finishing rule stays ahead in every condition** on the 264 scenarios. Without the design fires it is ahead in all of them too, but losing an aircraft after 10 minutes leaves the difference unproven. A t interval over activations also leaves unproven, without the design fires, losing it after 30 minutes and wind × 1.5.
 - **The weather matters far more than the rule.** Half the moisture adds about 20 ha and wind × 1.5 about 17; losing an aircraft from the start adds between 4 and 5; 30 % of failed drops, about 3.
 - These are 16 comparisons of the same scenarios, not 16 independent confirmations.
-- The three networks have not flown these conditions yet. Their flights wait for the training to leave the computer free, and will be read as fixed beforehand.
+- The three networks have not flown these conditions yet. Their flights are pending and will be read as fixed beforehand.
 
 Records: `runs/stress-20261225` (`PLAN.md`, `rules-*.json`, `rules_table.py`).
 

@@ -40,6 +40,6 @@ The networks are left in `$RUNS/teams/<arm>/seed<seed>.pt`, with the report, the
 
 ## Results
 
-The six trainings have not been done yet. They wait for the training of the generalisation folds (D-126) to finish.
+The six trainings have not been done yet. The training they waited for (D-126) has finished; the owner decides when they start.
 
 What can be said without training is in [EVALUATION](../../docs/EVALUATION.md#one-network-for-both-aircraft-or-one-for-each-what-can-be-said-without-training-2026-12-25): the published networks show no loss when each aircraft is flown by a different one (−0.10 ha [−0.37, +0.09]). When they cannot see the other aircraft they lose 0.49 ha [+0.06, +0.98], just under the 0.5 that the criterion asked for, and part of it may be the surprise of missing an input they were trained with.
