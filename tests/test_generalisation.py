@@ -1,9 +1,13 @@
 """Checks for the generalisation experiment of docs/GENERALISATION_PLAN.md: folds, leaks and verdict. No training."""
+import contextlib
 from hashlib import sha256
 import importlib.util
+from importlib.util import find_spec
+import io
 import json
 import os
 from pathlib import Path
+import pickle
 import subprocess
 import sys
 import tempfile
@@ -93,6 +97,13 @@ class VerdictTests(unittest.TestCase):
         next(row for row in swapped if row["fire"] == "EMSR375" and row["growth_ha"] < 50)["growth_ha"] = 80.0
         with self.assertRaisesRegex(ValueError, "per fold differ"):
             G.score(swapped)
+        for value in (float("nan"), None):
+            broken = rows()
+            broken[3]["fold2"] = value
+            if value is None:
+                del broken[3]["fold2"]
+            with self.assertRaisesRegex(ValueError, "without an area"):
+                G.score(broken)
 
 
 def fold_files(fold, trained=None, chosen=G.SELECTION):
@@ -114,6 +125,14 @@ class LeakTests(unittest.TestCase):
             G.check_fold(2, report, {**maps, "excluded": ["EMSR375"]})
         with self.assertRaisesRegex(ValueError, "chosen on"):
             G.check_fold(2, fold_files(2, chosen={"EMSR457", "EMSR632", "EMSR719", "EMSR375"})[0], maps)
+
+    def test_folds_share_their_code_and_start_from_nothing(self):
+        report = {"execution": {"source_sha256": "a"}, "training_settings": {"resume_checkpoint_sha256": None}}
+        G.check_same_training({1: report, 2: report})
+        with self.assertRaisesRegex(ValueError, "different code"):
+            G.check_same_training({1: report, 2: {**report, "execution": {"source_sha256": "b"}}})
+        with self.assertRaisesRegex(ValueError, r"other weights: \[2\]"):
+            G.check_same_training({1: report, 2: {**report, "training_settings": {"resume_checkpoint_sha256": "c"}}})
 
     def test_report_weights_and_maps_must_belong_together(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -216,6 +235,34 @@ class MapTests(unittest.TestCase):
             self.assertFalse(partial.exists())
             with self.assertRaisesRegex(ValueError, "already exists"):
                 maps.fit(data, out, ())
+
+    @unittest.skipUnless(find_spec("torch"), "requires torch")
+    def test_maps_of_two_experiments_with_the_same_folder_name_are_told_apart(self):
+        maps = load("fit_maps")
+        fires = np.repeat([f"EMSR{i}" for i in range(5)], 4)
+        level = lambda folder: 0.9 if "first" in str(folder) else 0.4  # noqa: E731
+        zeros = (None, np.zeros(1), np.ones(1), (10.0,))
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            water = np.zeros((20, 21), np.float32)
+            water[:, maps.DROPS] = np.arange(20) % 4 / 3
+            np.savez(data / "hold.npz", X=water, y=np.ones(20), fire=fires)
+            np.save(data / "arrival_fire.npy", fires)
+            np.save(data / "arrival_X.npy", np.ones((20, 1, 4, 4), np.float32))
+            np.save(data / "arrival_minutes.npy", np.ones((20, 4, 4)))
+            np.save(data / "arrival_mask.npy", np.ones((20, 4, 4)))
+            grid = {"fuel": np.ones((2, 2)), "elev": np.ones((2, 2)), "forcing": [{"midflame_wind_to_m_s": [1, 0], "moisture": {}}]}
+            (data / "speed.pkl").write_bytes(pickle.dumps([{**grid, "activation_id": fire} for fire in sorted(set(fires))]))
+            with (patch("pandion.learned_hold.burn_probability", lambda x, path: np.full(len(x), level(path))),
+                  patch("pandion.learned_burn.load_net", lambda path: zeros), patch.object(maps, "_arrival_logits", lambda net, x: x),
+                  patch("pandion.learned_spread.learned_head_speed", lambda observation, path: np.full((2, 2), level(path))),
+                  contextlib.redirect_stdout(io.StringIO())):
+                same = maps.compare(data, [data / "first/maps-all", data / "second/maps-all"])
+                apart = maps.compare(data, [data / "first", data / "second"])
+        self.assertEqual(list(apart), ["first", "second"])
+        self.assertEqual(list(same), [str(data / "first/maps-all"), str(data / "second/maps-all")])
+        self.assertEqual(list(same.values()), list(apart.values()))
+        self.assertLess(same[str(data / "second/maps-all")]["speed_log_ratio_to_first"]["mean"], -0.5)
 
     def test_parts_are_whole_areas_and_disjoint(self):
         maps = load("fit_maps")

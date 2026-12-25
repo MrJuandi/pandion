@@ -57,6 +57,24 @@ Added on 2026-12-24, after an audit and before any result was seen: the same tab
 
 Added on 2026-12-25, with two folds trained and no fold flown: the same table against `finish_urgent_heuristic`, the best written rule found ([D-131](EVALUATION.md#the-networks-against-the-best-written-rule-d-131-2026-12-25)). The published networks do not beat it on their own training fires, so the advantage that this experiment divides into memory and skill is over direct attack only.
 
+### Settled before any fold was flown (2026-12-25, three folds trained)
+
+An independent audit read the verdict code, looked for leaks in the first three folds and simulated the verdict 1,000 to 2,000 times per case. It found no leak, and the code does what the
+table above says. Four points were open and are fixed here. The conditions of the table do not change.
+
+- **How to read the labels.** "It generalises" means that at least half of the advantage over direct attack was kept. It does not mean that nothing was
+  memorised, nor that the networks beat a good written rule. If the outside network only played as well as direct attack that finishes started cells, the
+  label would still be "it generalises" in 91 % of the draws. So the result is given in this order: outside minus inside in hectares, the share with its interval,
+  the label, and beside it the tables against the two better rules.
+- **Precision.** With nothing lost, one seed per fold already moves outside minus inside by about ±1.8 ha (95 % of the draws), and an interval from only ten fires is too narrow. The t interval by
+  fire is reported beside the bootstrap one, and a loss is not called established from the bootstrap interval alone.
+- **Second seed.** Only if the label is "not clear": seed 43 in the five folds, with the same recipe. "Outside" is then the mean of the two networks that did not see the fire and "inside" the mean of
+  the eight that did. Both labels are published, the first one first.
+- **No verdict.** If "inside" is not below 0, the checks of `generalisation.py check` are repeated and the result is published as "no verdict". The folds are not trained again under this plan.
+
+The flights and the label come from the version of the scripts that trained the folds (commit 1996108). `generalisation.py check`, from the current version, is run
+before reading them: fires, weights, maps, updates, same code in the five folds and no fold started from other weights.
+
 ## Chance of a clear answer
 
 Simulated with the three published networks on these ten fires, 1,500 draws per row. Memorising was modelled as losing the same share of the advantage in every case, which is a simplification.
@@ -88,6 +106,7 @@ Commands, with `PYTHON` and `RUNS` pointing to the environment and the recorded 
 ```sh
 experiments/generalisation/run_maps.sh 1 2 3 4 5     # collects the flights once, fits the maps
 experiments/generalisation/train.sh 1 2 3 4 5        # a fold that has finished is skipped if run again
+PYTHONPATH=. "$PYTHON" experiments/generalisation/generalisation.py check --out "$RUNS/generalisation-d126" 1 2 3 4 5
 PYTHONPATH=. "$PYTHON" experiments/generalisation/generalisation.py evaluate --runs "$RUNS" --out "$RUNS/generalisation-d126"
 ```
 

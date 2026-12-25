@@ -27,7 +27,7 @@ import numpy as np
 from pandion.augmentation import NUM_TRANSFORMS, transform_grid, transform_vector
 from pandion.environment import MOISTURE_KEYS
 from pandion.identity import incident_group
-from pandion.policy_artifact import file_hash
+from pandion.policy_artifact import file_hash, staged_file
 
 FAMILY = "geographic-multi-ignition-family-d73-20261006"
 UNSEEN = "EMSR837"
@@ -271,7 +271,8 @@ def _speed_data(folder: Path, *, write_cache: bool = True) -> tuple[list[dict], 
         samples = _speed_samples(data)
         if not write_cache:
             return data, samples
-        torch.save(samples, cache)
+        with staged_file(cache) as stage:
+            torch.save(samples, stage)
     return data, torch.load(cache, weights_only=True)
 
 
@@ -591,14 +592,17 @@ def compare(data: Path, folders: list[Path]) -> dict:
     from pandion.learned_burn import load_net
     from pandion.learned_hold import burn_probability
     from pandion.learned_spread import learned_head_speed
-    result: dict[str, dict] = {str(folder.name): {} for folder in folders}
+    names = {folder: folder.name for folder in folders}
+    if len(set(names.values())) < len(folders):  # maps-all of two experiments
+        names = {folder: str(folder) for folder in folders}
+    result: dict[str, dict] = {name: {} for name in names.values()}
     with np.load(data / "hold.npz") as z:
         test = _parts(z["fire"], np.random.default_rng(0))["test"]
         x, y = z["X"][test], z["y"][test]
     for folder in folders:
         p = burn_probability(x, folder / MAPS[1])
-        result[folder.name]["hold_log_loss"] = round(_log_loss(p, y), 4)
-        result[folder.name]["hold_risk_by_drops"] = [round(float(p[np.abs(x[:, DROPS] - k / 3) < 1e-3].mean()), 3) for k in range(4)]
+        result[names[folder]]["hold_log_loss"] = round(_log_loss(p, y), 4)
+        result[names[folder]]["hold_risk_by_drops"] = [round(float(p[np.abs(x[:, DROPS] - k / 3) < 1e-3].mean()), 3) for k in range(4)]
     fires = np.load(data / "arrival_fire.npy")
     rows = np.flatnonzero(_parts(fires, np.random.default_rng(0))["test"])[::4]
     grids, minutes, mask = (np.load(data / f"arrival_{name}.npy", mmap_mode="r")[rows] for name in ("X", "minutes", "mask"))
@@ -609,8 +613,8 @@ def compare(data: Path, folders: list[Path]) -> dict:
         with torch.no_grad():
             p = torch.cat([torch.sigmoid(_arrival_logits(net, torch.from_numpy((grids[i:i + 64].astype(np.float32) - mu[None, :, None, None]) / sd[None, :, None, None])))
                            for i in range(0, len(grids), 64)]).numpy()
-        result[folder.name]["arrival_near_log_loss"] = {f"{limit:g} min": round(_log_loss(p[:, k][near], (minutes <= limit)[near]), 4) for k, limit in enumerate(limits)}
-    speeds = {folder.name: [] for folder in folders}
+        result[names[folder]]["arrival_near_log_loss"] = {f"{limit:g} min": round(_log_loss(p[:, k][near], (minutes <= limit)[near]), 4) for k, limit in enumerate(limits)}
+    speeds = {folder: [] for folder in folders}
     areas = set(fires[_parts(fires, np.random.default_rng(0))["test"]].tolist())
     for scenario in pickle.loads((data / "speed.pkl").read_bytes()):
         if scenario["activation_id"] not in areas:
@@ -619,12 +623,12 @@ def compare(data: Path, folders: list[Path]) -> dict:
         observation = {"fuel_model": scenario["fuel"].tolist(), "elevation_m": scenario["elev"].tolist(), "cell_size_m": 100.0,
                        "midflame_wind_to_m_s": first["midflame_wind_to_m_s"], "fuel_moisture": first["moisture"]}
         for folder in folders:
-            speeds[folder.name].append(learned_head_speed(observation, folder / MAPS[0]).ravel())
-    reference = np.concatenate(speeds[folders[0].name])
+            speeds[folder].append(learned_head_speed(observation, folder / MAPS[0]).ravel())
+    reference = np.concatenate(speeds[folders[0]])
     burnable = reference > 0
     for folder in folders:
-        ratio = np.log(np.concatenate(speeds[folder.name])[burnable] / reference[burnable])
-        result[folder.name]["speed_log_ratio_to_first"] = {"mean": round(float(ratio.mean()), 4), "mean_abs": round(float(np.abs(ratio).mean()), 4),
+        ratio = np.log(np.concatenate(speeds[folder])[burnable] / reference[burnable])
+        result[names[folder]]["speed_log_ratio_to_first"] = {"mean": round(float(ratio.mean()), 4), "mean_abs": round(float(np.abs(ratio).mean()), 4),
                                                            "p99_abs": round(float(np.percentile(np.abs(ratio), 99)), 4)}
     print(json.dumps(result, indent=1))
     return result
