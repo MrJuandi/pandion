@@ -11,19 +11,20 @@
   Almost half of that remains when the wind and the moisture are a little different from those of the search ([experiments/ceiling](../experiments/ceiling/README.md)).
 - **Part of that room does not need the exact weather.** Orders fixed in advance for several possible hours burn 4.2 ha less than the rule [2.6, 6.2] in hours that were not used to find them, on 40 training cases
   ([result](../experiments/ceiling/README.md#can-fixed-orders-gain-without-the-exact-weather)). A network that looks at the fire could aim for that; whether it can learn it is not known.
-- **The training stopped while it was still improving** ([below](#had-the-training-finished)).
+- **The training may have stopped too soon,** although the last network finished says otherwise ([below](#had-the-training-finished)).
 - **The networks do not agree with each other.** With several burning cells to choose from, two of them take the same one 52 % of the time.
 - **More of the same tuning of rules does not help.** 116 written variants were tried in two rounds; the second found nothing worth flying.
 
 ## Had the training finished?
 
-Mean burned area on the selection fires, every 25 updates, of the six networks with this recipe (three of D-107 and the first three folds of D-126):
+Mean burned area on the selection fires, every 25 updates, of the seven networks with this recipe (three of D-107 and the first four folds of D-126):
 
 | Update | 25 | 50 | 75 | 100 | 125 | 150 | 175 | 200 | 225 | 250 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Hectares | 76.3 | 75.1 | 75.6 | 75.3 | 74.8 | 74.5 | 74.0 | 73.0 | 72.6 | 72.3 |
+| Hectares | 76.1 | 75.1 | 75.6 | 75.5 | 74.7 | 74.3 | 73.8 | 72.8 | 72.6 | 72.4 |
 
-From update 150 to 250 the area falls 2.3 ha per 100 updates [−3.7, −0.9] (t interval over the six), and in none of the six is the best checkpoint before update 225.
+From update 150 to 250 the area falls 2.0 ha per 100 updates [−3.4, −0.6] (t interval over the seven). In the last fifty updates the direction is not clear: −0.7 [−3.4, +2.0].
+The first six networks have their best checkpoint at update 225 or 250. The seventh, fold 4, has it at 200 and ends 1.9 ha worse.
 The finishing rule burns 71.5 ha on those fires.
 
 It does not show that a longer training would go on improving. The exploration bonus falls to its final value exactly at update 250, so the end of the curve may
