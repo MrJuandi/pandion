@@ -42,7 +42,7 @@ Inside this simulator, with three networks trained from different random seeds (
 - **Nothing about imperfect information.** Controllers see the whole grid's fire and the current weather, with no delay or noise (D-49).
 - **The water rules favour direct attack.** Water may fall on burning cells, with no limit on drops per cell, and a cell that is put out never lights again. Crown fire and spotting are not modelled (D-108, D-109).
 - **Few test fires.** Both unseen activations had been used before, and EMSR590 chose the weights of earlier networks. One area, EMSR837 AOI17, is almost one fire repeated 32 times; without it the margins are −3.05 against the fair rule and −0.42 against direct attack.
-- **A known error.** Fire runs too fast on slopes: areas are about 3 % too large, but differences hold ([audit](docs/EVALUATION.md#audit-of-the-simulator-and-the-training-d-128-2026-12-24)).
+- **A known error.** Fire runs too fast on slopes: areas are about 3 % too large, but differences hold ([audit](docs/EVALUATION.md#audit-of-the-simulator-and-the-training-d-128-2026-12-24)). It is corrected for the next training, and there [the rules keep their order](experiments/corrected-family/README.md#results).
 - **An open question.** An experiment on fires left out of training gave [no clear answer](docs/GENERALISATION_PLAN.md#result-2026-12-25-not-clear) on whether the networks memorised theirs.
 
 ## Try it in two minutes

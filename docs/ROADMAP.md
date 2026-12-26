@@ -1,86 +1,47 @@
-# Research and implementation roadmap
+# Roadmap
 
-No dates or performance targets are promised. A stage advances when its evidence gate passes.
+What Pandion is for, where it stands and what comes next. No dates or results are promised. Reviewed on 2026-12-26.
 
-## Current status (2026-12-25)
+## Where it stands
 
-- **Scope:** decision research inside a conventional surface-fire simulator (D-109). Independent physical validation (O-18) and rekindling after direct attack (O-20, D-108) are out of scope and kept as future work.
-- **Stage 0:** the data, geodesy, provenance and reproducibility contract is closed for the geographic families. The physical-evidence part of the gate is not pursued under D-109.
-- **Stage 1:** closed for the provisional synthetic simulator (2026-09-29). Superseded in practice by the geographic two-aircraft work below.
-- **Stage 2:** two identical aircraft fly every reported geographic experiment since D-61–D-63. The main configuration is D-107 (D-121): on two unseen activations it beats the rule that gets the same observation, without the learned maps, and is about as good as direct attack alone (most of the margin over the first rule is a weakness of that rule, D-128), and in the reserved test, on two small fires, it beat that rule and was not worse than direct attack by more than 1 ha (D-125; README, [EVALUATION.md](EVALUATION.md)). The open items are listed under Stage 2. On average it is not shown to beat a two-line written rule on any set of fires (D-131), so the open question is whether a network can decide better than that rule. The order proposed for the next trainings is in [NEXT_TRAINING.md](NEXT_TRAINING.md).
-- **Stage 3:** not started.
+- **Question:** can a network decide where to drop water better than a good written rule, inside a conventional fire simulator?
+- **Answer so far:** it is not shown. The three networks of the main configuration (D-107) do about as well as a two-line rule on every set of fires ([results](EVALUATION.md#where-the-evidence-stands)).
+- **There is room to do better.** Orders fixed in advance, found over several possible hours, burn 4.2 ha less than the rule [2.6, 6.2] in hours that the search did not see ([ceiling](../experiments/ceiling/README.md#can-fixed-orders-gain-without-the-exact-weather)).
+- **Out of scope** (D-108, D-109): validation against real fires, rekindling, crown fire and spotting. Nothing here says how a real fire would behave.
 
-The stage sections below are kept as a chronological record; their entries describe what was done when, not the current state.
+| Stage | Status |
+|---|---|
+| 0. Reproducible data and simulator | Done for the current families. The physical evidence it once asked for is out of scope |
+| 1. One aircraft on invented maps | Closed on 2026-09-29. [Record](history/ROADMAP_STAGES_0_1.md) |
+| 2. Two aircraft on real maps | **In progress** |
+| 3. More kinds of resources | Not started |
 
-## Stage 0 — reproducible foundation
+## Next
 
-- Specify the first candidate spread equation and aircraft reference, including their limits, in [PHYSICAL_MODEL_V0.md](PHYSICAL_MODEL_V0.md).
-- Implemented first slice: a versioned synthetic one-aircraft movement and water-accounting episode with deterministic replay and invariant tests. Physical calibration and the full Stage 0 gate remain open.
-- Implemented second slice: a separate unmitigated synthetic grid-arrival episode with directional wind/slope test factors and deterministic checks. Its test-rate model remains available for interface checks.
-- Implemented third slice: the one-size dead-fuel Rothermel/Albini FM1 rate and published directional extension, with a fixed-domain resolution comparison. Broader fuel models, heterogeneous grid studies, independent spread validation, real sensor latency, and calibration remain open.
-- Added an optional synthetic standard-fuel path using Pyretechnics, GR1/SH1 codes, and fixed moisture/wind. Its [physical-evidence plan](STANDARD_FUEL_PATH.md) begins with a pilot data inventory and candidate fuel crosswalk, then aligned weather/moisture, numerical comparison, held-out perimeter validation, and integration.
-- Implemented the real geographic pilot data pipeline and fuel crosswalk for Copernicus EMSR578 AOI01 (`pandion.pilot_emsr578`, Decision D-32). Establishes sub-millimeter ETRS89 / UTM Zone 31N geodesy, translates all 13 CORINE Land Cover classes to Scott & Burgan 40 fuel models with documented botanical rationales, extracts waterbody waypoints for CL-415 scooping, rasterizes perimeters at 100 m resolution, and implements spatial overlap verification metrics (IoU, Dice, commission, omission).
-- Implemented exploratory EMSR578 surface-fire spatial diagnostics (`pandion.pilot_simulation`, D-33): the historical one-hour area fit does not match the day-later observation time or establish physical validation. D-41 adds aligned terrain ingestion and historical station-coverage audit, plus matching-time labels, newly burned area and an initial-only baseline. Time-varying forcing, fuel moisture, active-front/intervention evidence, numerical sensitivity and separate-incident validation remain open.
-- Implemented and end-to-end verified universal geodesy (`pandion.geodesy`), multi-incident CEMS catalog (`pandion.cems_catalog`), and incident-separated geographic scenario family (`pandion.geographic_family`, Decisions D-34, D-37–D-39). The exact reproduction command is `.venv/bin/python -m pandion.geographic_family --raw-dir data/raw/cems --output-dir runs/geographic-family-real-v2` (requires all four verified local ZIPs and a new/empty destination). Independent verification generated 24 maps, validated all four registered ZIP digests, matched persisted/content/embedded/manifest hashes, and directly reconstructed EMSR578 development-00 (SHA-256 `ed1c1b200a9eb3bb5cddc0b205ba6b2c9ad3cd52279bc84c63ab424a92024cb1`) and EMSR590 validation-00 (`c22c9b1116a5958d9efc9df5961dd6fc72c402a797a8a433793f5e674513d04a`), including parent hashes. EMSR578 is development, EMSR590 validation, and EMSR592/EMSR600 reserved; reserved data were generated as static scenarios only, with no reserved episodes run. The CORINE-to-Scott & Burgan mapping remains inferred and source coverage is not a nodata mask. The 2026-10-01 audit supersedes the earlier geographic-identity claim: three labels/times and the Massarosa CRS were corrected. The new environmental family attaches sourced heights; physical validation and operational readiness remain open.
-- Implemented real-world Geographic Integrated Decision Environment (`pandion.geographic_integrated`) and multi-policy benchmark (`pandion.geographic_benchmark`, Decision D-35). Couples the real-world Copernicus CEMS scenario suites with CL-415 aerial operations in metric UTM coordinates (80 m/s cruise, 55 m/s drop, 180 s refill service) and physical Rothermel fire spread across Scott & Burgan fuels. Implements strict zero-leakage observation filtering and evaluates deterministic baseline policies (`no_intervention`, `random_valid`, `heuristic`, `containment_heuristic`).
-- Implemented a seven-case synthetic resolution audit and an independent-source audit of three Copernicus EMSR578 AOI01 burned-area products. The audit documents why those observations do not yet validate FM1 or close the Stage 0 gate.
-- Implemented a no-fit external rate diagnostic against 120 eligible CSIRO Annaburroo grass plots. Its 0.5264 m/s mean absolute error shows the need for additional physical work; it is not a Spanish incident or grid-perimeter validation.
-- Implemented a synthetic observation-timing component with explicit coverage, capture, delivery, age, and leakage tests. The integrated episode uses it for aircraft decisions; sensor error remains open.
-- Implemented a small event-driven integrated episode with one aircraft, an explicitly provisional permanent water barrier, and observation-matched no-intervention, random, and heuristic comparisons. A deterministic reset/step wrapper now exposes its observed action choices and incremental area reward for exploratory controller work. This closes an interface smoke test, not physical validation or the Stage 0 gate.
-- Implemented a versioned eight-variant synthetic scenario family with development and reserved labels, paired 35/55 m water radii, three observation-matched baselines, full replays, and a descriptive report. The heuristic's identical outcome across all four base configurations at a given radius motivated the harder observation and geometry challenge used for the first learned-policy experiment. The first family's reserved outcomes have been inspected and cannot serve as an untouched future test.
-- Implemented a separate 1,200 s synthetic decision challenge with seeded obstacles and delayed surveys. The heuristic beat the random mean in two inspected development cases and lost in two; since the simulator fix of D-111 it wins all four. Four independently generated cases were kept unopened until the first selected learned controller was tested, and are now opened. This is a useful action-choice check within a provisional simulator, not a physical or geographic validation.
-- A prior exploratory linear-controller trial opened four reserved challenge cases and found no convincing advantage. The controller and its training-only scenario generator were removed; those outcomes remain documented and cannot be reused as an untouched test.
-- Implemented the `nightjar-discrimination-family-0.1` synthetic benchmark with 24 scenarios across disjoint splits (development, validation, unopened reserved). It features two simultaneous ignitions, edge water refill locations, dynamic observation delays, and non-trivial spread (>= 4.0 ha unmitigated, 10.44 ha mean) to force spatial trade-offs and eliminate floor effects.
-- Implemented the `containment_heuristic` reference baseline and predeclared quantitative improvement criteria (MRE >= 0.50 ha vs heuristic, non-inferiority vs containment, paired dominance >= 50%, zero rejected orders) prior to future model search.
-- Define units, coordinates, time steps, map resolution, scenario format, and provenance manifest.
-- Extend the headless integrated experiment beyond its synthetic smoke case with a justified water-effect model, scenario loader for sourced layers, uncertainty, and numerical sensitivity.
-- Audit for hidden-state leakage and test physical invariants, time accounting, termination, action feasibility, and deterministic seed replay.
-- Calibrate unmitigated spread and aircraft/drop assumptions against identified evidence or mark uncertain parameters and ranges.
+The order, the cost and the criterion of each step are in [NEXT_TRAINING.md](NEXT_TRAINING.md). The owner decides each training.
 
-**Gate:** another developer can load a versioned scenario, reproduce an episode, distinguish true from observed state, and regenerate physical calibration figures.
+1. **How long to train.** Seed 42 met its criterion with 500 updates. Seeds 43 and 44 are being trained.
+2. **The next training, on corrected fires.** The physics is corrected (D-129) and there are 23 more areas (D-153, D-155). The rules have [already flown the corrected cases](../experiments/corrected-family/README.md) and keep their order. The three learned maps have to be fitted again.
+3. **The final test,** once, on ten new difficult areas that nobody has flown, with a [criterion written before](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) and a [program that opens it only once](../experiments/final-test/README.md).
 
-The geographic landscape/data contract (incident sources, provenance, axes, crop alignment, position semantics, and reproducible static-family generation) is verified as a narrower gate than all of Stage 0. The [development-only geographic PPO technical verification](GEOGRAPHIC_PPO_VERIFICATION.md) also passed: PyTorch-enabled tests, a seeded smoke, weights round-trip, and deterministic reload. These two technical checks are closed. The full Stage 0 physical-evidence gate remains open; this evidence does not establish operational readiness or policy performance. The current status of physical and result-bearing training requirements is tracked in [TRAINING_READINESS.md](TRAINING_READINESS.md). The existing integrated FM1 episode is frozen as the provisional environment for an exploratory decision-interface experiment; this does not mark Stage 0 complete.
+## Open questions of stage 2
 
-## Stage 1 — one aircraft decision research
+- **Does a network beat `finish_limited_heuristic`?** It is the reference since D-146.
+- **One network or one for each aircraft?** The [comparison](../experiments/teams/README.md) is written and waits for the length of training.
+- **Do networks memorise their fires?** The experiment ended [without a clear answer](GENERALISATION_PLAN.md#result-2026-12-25-not-clear), and it will not be repeated.
+- **Do networks hold when drops fail, the wind is stronger or an aircraft is lost?** The rules [keep their order](EVALUATION.md#does-the-finishing-rule-survive-other-conditions-d-130-and-d-132-2026-12-25); the networks have not flown those conditions.
+- **What does each aircraft do?** The [tool](EVALUATION.md#per-aircraft-activity) is ready; the flights on all the development scenarios are not done.
 
-- Designed and verified the new untouched test family (`discrimination_family`) and stronger baseline (`containment_heuristic`) with predeclared improvement criteria before the next model-selection run. Keep learned-policy claims exploratory and simulator-specific.
-- Extend the implemented synthetic no-intervention, random-valid, and observation-matched heuristic baselines to validated scenarios.
-- Freeze primary metric, splits, and evaluation script.
-- Implemented an exploratory minimal CNN + non-spatial encoder PPO path: smoke mode trains on development only, while selection mode records deterministic validation metrics, provenance, and a selected checkpoint without evaluating reserved scenarios. It is not physical or geographic evidence. Add recurrence only as a measured experiment.
-- Completed the L1/L2 exploratory PPO diagnostic and matched-budget comparison. The old selected checkpoint lost on validation-01 (`+0.5 ha`) and validation-03 (`+1.0 ha`) after divergent initial `DROP` targets, so later actions are not causal evidence. At 16x8, seed `2` was selected (`8.625 ha` mean), reducing the heuristic by `0.53125 ha` (5 wins/2 losses/1 tie), with `0.21875 ha` reduction versus containment and zero rejected orders; all predeclared criteria passed on validation, but validation was reused adaptively after 8x8.
-- Completed the strictly one-time blind evaluation on the eight reserved scenarios (`discrimination-reserved-00` to `07`) using the selected 16x8 checkpoint (`c8825858...`). While PPO maintained zero rejected orders across all episodes and improved over valid random choice (`6.719 ha` vs `7.013 ha`, 6 wins), it failed the predeclared criteria against transparent heuristics on held-out scenarios (`6.719 ha` PPO vs `6.531 ha` greedy heuristic and `6.281 ha` containment heuristic, losing 4/8 cases vs greedy and 3/8 vs containment). These eight scenarios are now opened and cannot be reused as an untouched benchmark; shortcomings and trajectory divergences are documented in `docs/EVALUATION_HISTORY.md`.
-- Implemented Recurrent PPO with LSTM temporal memory core (`recurrent=True`) and Backpropagation Through Time (BPTT) in `pandion.model` and `pandion.ppo` to resolve delayed observation amnesia, combined with procedural domain randomization (`generate_domain_randomized_scenario`) in `pandion.discrimination_family` to prevent geometric overfitting. Pure reinforcement learning without behavioral cloning or imitation.
-- Implemented Tactical Action Abstraction (`TacticalActionMapper`, `action_mode="tactical"`) providing structured macro-actions (`HOLD`, `RETURN_TO_REFILL`, `ATTACK_HEAD_NEAREST`, `ATTACK_HEAD_LARGEST`, `ATTACK_CONTAINMENT_NEAREST`, `ATTACK_FLANK_LEFT`, `ATTACK_FLANK_RIGHT`, `ATTACK_REAR`, `ATTACK_CLOSEST`). Eliminates cross-map transit oscillation and spatial pixel-hunting. Combined with forward physical Spread Risk Heatmap (Channel 10) in `ObservationTensorizer`, reduced 32-scenario validation mean burned area to `7.4219 ha`, surpassing both `containment_heuristic` (`7.6484 ha`, `0.2266 ha` reduction, 53.1% wins) and greedy `heuristic` (`7.7266 ha`, `0.3047 ha` reduction, 53.1% wins) with 100% zero rejected orders.
-- Completed the strictly one-time blind evaluation on 32 fresh, untouched held-out scenarios (`discrimination-reserved-v2-00` to `31`, schema `nightjar-reserved-evaluation-0.2`) with the recurrent tactical PPO policy (`runs/ppo-tactical-v2.pt`). PPO achieved 7.7734 ha mean affected area vs 8.0234 ha greedy heuristic (59.4% wins, 18.8% losses, 95% bootstrap CI [-0.0156, +0.5234] ha) and 8.0312 ha containment heuristic (50.0% wins, 18.8% losses, 95% bootstrap CI [0.0000, +0.5469] ha), with 100% zero rejected orders. Direct diagnostic on the 8 opened v1 cases confirmed resolution of the prior reserved-06 amnesia failure (PPO 5.75 ha vs old PPO 8.25 ha, saving 2.50 ha). Shortcomings and per-scenario records are documented in `docs/EVALUATION_HISTORY.md`.
-- Implemented and later retired (D-48) a 2D offline research workstation with Replay, Compare, Models and Records views; the 3D viewer (`pandion.viewer`, D-47) is now the only replay viewer. This closed no scientific gate.
-- The offline workspace (`pandion.workspace`, D-43; English UI since D-87) adds the verified four-incident map catalogue, development-only policy comparisons and numeric 3D terrain display. The legacy pilot overlay remains separate. D-45 adds sourced heights to physics/PPO observations and time-dependent dry station conditions for Artesa; the environmental panel follows the timeline and distinguishes delivered weather. Static validation/reserved views have no evaluated outcomes. Terrain integration is implemented; calibration and physical validation remain open (O-18).
-- Implemented Geographic Reinforcement Learning pipeline: `GeographicTrainingEnv` and `pandion.geographic_ppo` (Decision D-36). Bridges tactical action abstraction (9 macro-actions) and recurrent LSTM memory to real Copernicus CEMS wildfire suites. Generalizes observation tensorization to Scott & Burgan 40 fuels and enables training on development (EMSR578) with candidate selection on validation (EMSR590) with zero latent leakage and zero rejected orders.
+**Stage 2 ends** when the evidence says whether a network, and coordination between two aircraft, improves the result, or that it does not.
 
-**Gate:** comparison against baselines is reproducible, accompanied by raw records and uncertainty intervals; shortcomings are documented. **[CLOSED for provisional synthetic simulator, 2026-09-29]** Transition to Stage 2 (two aircraft coordination) is open.
+## Stage 3: more kinds of resources
 
-## Stage 2 — two aircraft coordination
+- Reconnaissance drones, with real coverage and delay, to measure what information is worth.
+- Ground crews, once access and work rates have sources.
+- One decision maker against several, with the same budget.
 
-- Done: a fleet of identical aircraft (`--fleet-size`, D-62) with an event-driven decision loop, and a rule that no drop may overlap another aircraft's pending drop, applied to every policy (D-63).
-- Done: uncoordinated and coordinated (D-63) heuristic baselines; one central learned controller decides for whichever aircraft is free. Results from D-61 onwards are two-aircraft results.
-- Done: the reserved test, opened once on 2026-12-24 (D-125, [RESERVED_TEST.md](RESERVED_TEST.md#result)). D-107 beat the rule with the same observation, without the learned maps. By the preset criterion it was not worse than direct attack by more than 1 ha; the test does not show that they are equal. Both fires were easy.
-- Open: whether the advantage of D-107 over direct attack on difficult fires survives on fires it did not train on (D-126). The experiment ended "not clear": networks that did not train on a fire kept 80 % of the advantage, with an interval too wide to say more ([result](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)).
-- Done: a stronger written rule (`finish_urgent_heuristic`, D-131). On average the D-107 networks are not shown to beat it on any set of fires, their own training fires included. Told the three-drop limit (`finish_limited_heuristic`, D-146) it is slightly better, and it is the reference of the next training.
-- Open: a policy that beats that rule, or a set of fires that separates them. There is room: orders fixed in advance, searched over several possible hours, burn 4.2 ha less than the rule [2.6, 6.2] in hours that the search did not see ([experiments/ceiling](../experiments/ceiling/README.md#can-fixed-orders-gain-without-the-exact-weather)). A new confirmation needs new reserved fires.
-- Open: whether the comparison between controllers survives conditions that no training used (D-130): drops that fail 10, 20 or 30 % of the time, wind 1.25 or 1.5 times as strong, dead fuel with 0.75 or 0.5 times the moisture. The two best rules have flown them and [keep their order](EVALUATION.md#does-the-finishing-rule-survive-other-conditions-d-130-and-d-132-2026-12-25); the networks have not.
-- Open, for the next family of scenarios (D-128): correct the spread rate on slopes, ask for a minimum of different starting cells in every area, and decide whether to fit the learned maps with turned copies, which waits for a complete fit with several seeds (D-140). All three need new training and are ready as options (D-129, `fit_maps.py --turns`). The new difficult fires already have their cases with the first two (D-153).
-- Open: measure duplicate work, response time, utilization and resource balance per aircraft. The tool is ready (`pandion.fleet_metrics`, [definitions](EVALUATION.md#per-aircraft-activity)); the flights on all the development scenarios are pending.
-- Open: evaluate variable starting positions, different speeds, and loss of one aircraft. The two best rules have flown them and [keep their order](EVALUATION.md#does-the-finishing-rule-survive-other-conditions-d-130-and-d-132-2026-12-25); the networks have not (D-132). The load is left out: a drop wets one cell whatever the tank holds.
+Each new resource needs its own tested behaviour and a measured contribution.
 
-**Gate:** evidence explains whether joint coordination improves outcomes and when it does not.
+## Left for later
 
-## Stage 3 — sensing and heterogeneous resources
-
-- Add UAV reconnaissance with explicit coverage, latency, and uncertainty; test its causal value using ablations.
-- Add ground crews only after access/travel and construction dynamics are sufficiently specified.
-- Compare flat, hierarchical, and other coordination architectures under the same environment and budget.
-
-**Gate:** each added resource has a validated executor and a measured contribution; the controller can handle a variable roster.
-
-## Deferred until evidence warrants them
-
-Desktop application packaging, full 3D rendering, many simultaneous aircraft, detailed ember transport, complex airspace deconfliction, GPU simulator rewrite, and any operational deployment. These remain documented research candidates, not implicit Stage 1 requirements.
+A desktop application, many aircraft at once, ember transport, airspace rules, a simulator on the GPU and any operational use.

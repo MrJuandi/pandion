@@ -9,7 +9,7 @@ How policies are compared, and the results of the main configuration (D-107). Ev
 
 ## Where the evidence stands
 
-Written on 2026-12-24, last changed on 2026-12-25. Differences are hectares burned by the policy (mean of three networks) minus the rule; negative means the policy burns less. All of it is inside this simulator.
+Written on 2026-12-24, last changed on 2026-12-26. Differences are hectares burned by the policy (mean of three networks) minus the rule; negative means the policy burns less. All of it is inside this simulator.
 
 | Question | Answer | Evidence |
 |---|---|---|
@@ -19,6 +19,7 @@ Written on 2026-12-24, last changed on 2026-12-25. Differences are hectares burn
 | Does it beat the finishing rule, the best of a search that was not allowed to use the three-drop limit? | **Not established on average on any set**, not even on its training fires | −0.29 [−0.82, +0.10] unseen; −0.19 [−0.77, +0.36] training. Against the rule that knows the limit: −0.27 [−0.81, +0.12] unseen |
 | Does it beat direct attack on difficult fires? | Yes where it trained; **not established** elsewhere. The finishing rule does the same | −5.55 [−7.24, −3.83] against −0.93 [−2.33, +0.71] |
 | Has it memorised its fires? | **Not clear.** Networks that did not train on a fire kept 80 % of the advantage over direct attack, with a very wide interval | +0.83 [−1.01, +3.35] outside minus inside ([result](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)) |
+| Do the rules keep their order when the slope error is corrected? | **Yes.** On 960 training cases every rule burns about 1.5 ha less, in the same order. The networks have not flown the corrected cases | Finishing rule with the limit: 46.58 before, 45.12 after ([detail](../experiments/corrected-family/README.md#results)) |
 | Would any of this hold on a real fire? | **Unknown.** The fire and water models were never validated for it | [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md) |
 
 The intervals of the first, third and fourth rows resample mapped areas and training seeds; the second, mapped areas; the fifth, starting configurations.
@@ -209,7 +210,7 @@ On the fires that grow over 50 ha without aircraft: −1.22 [−2.25, +0.82] uns
 - **What it changes:** the advantage of the networks over direct attack on training and selection (−2.25 and −3.00) comes from something that a two-line rule also does. A later claim that a network decides better has to be made against this rule.
 - **Limits:** the test on the unseen fires is not fully blind, because a similar rule of the audit had flown there; the selection fires chose the weights of the networks; the rule was designed on half of the training fires. The recorded network flights were used, before the fixes of D-116, which change one flight of 936 by 3 ha.
 
-`python -m experiments.rules.against_networks` repeats the flights and the table ([what it needs](USAGE.md#development-and-use)). The records are in `runs/rules-20261225` and the criterion in `runs/rules-unseen-20261225`.
+`python -m experiments.rules.against_networks` repeats the flights and the table ([what it needs](USAGE.md#compare-rules-and-networks)). The records are in `runs/rules-20261225` and the criterion in `runs/rules-unseen-20261225`.
 
 ### One network for both aircraft or one for each: what can be said without training (2026-12-25)
 
@@ -226,7 +227,7 @@ Today one network gives the orders of both aircraft. Before training separate on
   surprise of missing it, because the networks never flew without it. Their memory still received the turns of the other aircraft, so it is not an upper limit either.
 - **Corrected on 2026-12-25.** The first version of this table said +0.63, +1.07 and +0.80 ha and concluded that it did matter. The script hid the other aircraft but still left out of the inputs the cells it was flying to. An
   independent review found it; 141 of the 657 flights change, 80 of them in burned area.
-- **What it does not answer:** whether separate agents would learn better. Three arms with one recipe (`one`, `separate`, `blind`) are waiting for the processor, with their criterion already written ([experiments/teams](../experiments/teams/README.md)).
+- **What it does not answer:** whether separate agents would learn better. Three arms with one recipe (`one`, `separate`, `blind`) wait for the [length of training](NEXT_TRAINING.md#proposed-order) to be decided, with their criterion already written ([experiments/teams](../experiments/teams/README.md)).
 
 Check: of the 657 flights with the same network in both aircraft, 656 repeat the recorded area. The other is the one that the fixes of D-116 change by 3 ha.
 
@@ -322,21 +323,32 @@ Limits: later policies (D-91 to D-107) were not scored again; EMSR592 and EMSR60
 
 ## Protocol
 
-The [research workflow](RESEARCH_WORKFLOWS.md) adds content/source/runtime
-comparability audits and groups AOIs of the same CEMS activation for future
-holdout exclusion. Historical AOI-specific scores are not reinterpreted as
-group-excluded results. `fold_report` exposes missing legacy provenance,
-scenario-conditional intervals, separate incident-group intervals and
-descriptive seed variation. Workspace/evaluation inference share execution;
-these changes do not supply new policy-quality evidence or open reserved tests.
+What every comparison since D-107 follows. The first version, written before there were real maps, is in the Git history.
 
-**Status:** physical-evaluation protocol to freeze before model selection on geographic incidents. Synthetic controller experiments may precede it under the separate limits below.
+**Measure.** Hectares burned after one hour, counted in the true state of the simulator, starting cells included. Reward is only for watching a training. Everything else (drops, flight time, damage) is secondary.
 
-## 1. Endpoints
+**References.** All fly the same scenario, with the same fleet and water:
 
-Declare one primary endpoint, initially **affected area at a fixed horizon** in hectares, computed from simulator true state. Secondary endpoints: damage to valued assets, time to containment, water/retardant use, flight time, invalid or failed orders, useful-drop rate, and worst-case loss. In two-aircraft experiments add duplicate assignments, idle time, workload imbalance, and refill congestion.
+| Reference | Why |
+|---|---|
+| No aircraft | How hard the scenario is |
+| Fair rule (`blind_hold_aware_heuristic`) | Same observation as the network, without its learned maps |
+| Direct attack | What dropping only on burning cells already gives |
+| `finish_limited_heuristic` | The best rule known, told the three-drop limit. **A network has to beat this one** (D-146) |
 
-Report reward for training diagnostics only. Report outcomes per scenario and by severity group, including cases where a learned policy loses to a baseline. Define containment and affected area once and version any later change.
+A controller that simulates the future may be measured as a ceiling, never as a rival (D-91, D-139).
+
+**Fires.** Training, selection and test are separated by Copernicus activation and not by scenario (D-73). Selection fires choose the weights, so a result on them is optimistic. A test fire is flown once, after everything else is fixed, with its criterion written before. [Which fires are which](DATA_AND_VALIDATION.md#fires).
+
+**Seeds.** A claim about a recipe needs three networks from different seeds. Report their mean and each one, not the best.
+
+**Figures.** Give the paired difference with its 95 % interval by mapped area, and the number of scenarios, areas and networks. Scenarios of one map are not independent. If the claim is about the recipe, resample the training seeds too. An interval that includes zero means "not established", not "equal". Say which comparisons were thought of after seeing the results.
+
+**Criterion first.** Before flying, write what would count as success, on which fires and with how many hectares, and commit it or keep it with the run.
+
+**Limits of any result.** It holds inside this simulator. Show also where the network loses.
+
+[RESEARCH_WORKFLOWS.md](RESEARCH_WORKFLOWS.md#comparable-reports) explains when two reports can be compared.
 
 ### Per-aircraft activity
 
@@ -350,42 +362,7 @@ Report reward for training diagnostics only. Report outcomes per scenario and by
 
 The means of the summary use, for each value, only the scenarios where every controller has it (`n`); a flight without drops has no response time.
 
-Check (2026-12-24): on 48 development scenarios, the three D-107 networks, the fair rule and direct attack burned exactly the recorded areas, and at most 0.26 s per aircraft stayed unaccounted for. Results on all the development scenarios are pending.
-
-## 2. Baselines
-
-- No intervention: establishes scenario difficulty and marginal benefit.
-- Valid random controller: samples only actions available to the learned agent.
-- Transparent heuristic: uses the same observation, latency, and candidate set as the policy.
-- Hold-aware heuristic (geographic episodes, D-83): the transparent heuristic that also uses the stacked drops a front needs, from the same observation; the reference a learned policy should match before a gain over `heuristic` is read as target selection.
-- Informed dispatch or short-horizon planner, if available: use the same forecast inputs and disclose computation budget.
-- Two aircraft: independent heuristic, centralized assignment heuristic or auction, and a central learned controller.
-
-An oracle with full simulator state may be reported separately as an upper-information reference; it must never be presented as a fair observation-matched baseline.
-
-## 3. Splits and repeated runs
-
-Freeze training, validation, and test by **incident or geographic region**, not only by random seed within the same map. Add held-out wind/fuel regimes and resource-failure conditions as separate generalization tests. Keep checkpoint choice, reward tuning, and architecture choice within training/validation. Open the reserved test after those choices are fixed.
-
-Train each architecture from multiple independent initialization seeds. Evaluate controllers on matched scenario and simulator-randomness seeds. Report the distribution across both evaluation scenarios and training runs; a single favorable checkpoint is insufficient. Store all configurations, code commit, data manifest hashes, model checkpoints, and raw per-episode results.
-
-## 4. Statistical reporting
-
-For the primary endpoint, report paired differences versus each baseline, confidence intervals, number of independent scenarios, number of simulator replicates, and number of training runs. Do not count repeated stochastic realizations of the same map as independent geographic incidents. Describe any multiple-comparison adjustment or label secondary tests exploratory.
-
-Include plots of per-scenario outcomes, extreme failures, and resource trajectories. If performance changes under another plausible spread-model parameterization, report that sensitivity rather than selecting the favorable model.
-
-## 5. Release gates
-
-For the EMSR578 exploratory pilot, three daily cumulative maps provide two growth intervals, not continuously observed arrival times or three independent incidents. Compare at the actual 88,860 s and 174,960 s from the initial image, disclose initialization/interventions/weather assumptions, and report `growth_only` alongside cumulative overlap and `initial_only_baseline`. The evaluator identifies comparison acquisition time by reviewed ZIP digest and labels unknown or mismatched timing; matching time alone does not establish physical validity. An area fit obtained by choosing a shorter horizon cannot pass a physical gate. The [pilot record](PILOT_ENVIRONMENT.md) describes the new diagnostics and open protocol questions; no new physical acceptance threshold or held-out result is claimed.
-
-Simulator-conditional comparisons must state the fixed scenario and assumptions and pass leakage and equal-information checks. No claim about physical superiority until the environment passes physics checks and the evaluation script can regenerate summary tables from raw episode records. No claim of real-world operational suitability follows solely from simulator results.
-
-## Workspace comparisons
-
-The offline workspace is an inspection interface, not a new evaluation protocol. It can replay deterministic inference from the source-bound geographic smoke checkpoint and existing baselines on the first requested development cases. The final area, water, flight-distance and drop counts come from each simulator replay; scrubbing the timeline does not create new endpoint measurements. Validation and reserved cases are static maps only in this workflow. Legacy visual DEM overlays do not change the flat-terrain environment, dataset splits, checkpoint selection or previously reported results. The new D-45 environment experiment uses fresh development weights and changed scenario hashes; it must be reported separately. No geographic performance/generalization claim is made by adding these views.
-
-The 2026-10-01 derived environment experiment is recorded in [ENVIRONMENT_INTEGRATION.md](ENVIRONMENT_INTEGRATION.md): six recurrent PPO updates on development only, sourced heights, and dry time-dependent Baldomar weather under explicit wind/moisture assumptions. Its first development rollout reached 1,356 ha with zero rejected orders. The environment and hashes differ from old flat-terrain runs, so this is no controlled evidence of an improvement; no validation/reserved episodes or model selection were performed.
+Check (2026-12-24): on 48 development scenarios, the three D-107 networks, the fair rule and direct attack burned exactly the recorded areas, and at most 0.26 s per aircraft stayed unaccounted for. The flights on all the development scenarios have not been done (2026-12-26).
 
 ## Runs that no longer exist
 

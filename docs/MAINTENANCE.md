@@ -14,8 +14,20 @@ Documentation is part of each change. A change is complete only when the public 
 | A new document or a word used without explaining it | `docs/README.md` or `docs/GLOSSARY.md` |
 | Data sources, transformations, assumptions, or validation evidence | `docs/DATA_AND_VALIDATION.md` and `docs/REFERENCES.md` |
 | Metrics, baselines, splits, or reported results | `docs/EVALUATION.md`, starting with its table of where the evidence stands. Results of a configuration that is no longer the main one move to `docs/EVALUATION_HISTORY.md` |
+| An experiment | Its own `experiments/<name>/README.md`: question, criterion, result and command. `docs/EVALUATION.md` takes only the conclusion |
+| A training that starts, ends or is dropped | `docs/NEXT_TRAINING.md` and `docs/ROADMAP.md` |
 | Scope, sequencing, or milestone status | `docs/ROADMAP.md` |
 | A settled design choice or a newly discovered open question | `docs/DECISIONS.md` |
+
+## Today and history
+
+- **`docs/`** describes the project of today. If something stops being true, correct it there; do not add a note below it.
+- **`docs/history/`** holds documents of one past moment. They are not updated, except for their links.
+- When a document stops describing the project, move it to `docs/history/`, say so in its first lines and change its place in `docs/README.md`.
+- Some documents stay in `docs/` because the code names them, such as `EVALUATION_HISTORY.md` and `PHYSICAL_MODEL_V0.md`.
+- Words like "pending", "not yet" or "waiting" get old. Write the date beside them.
+
+## Every change
 
 Update the relevant document in the same change as the code or experiment. Remove claims that become outdated. Record source, date, version, and limitations for new data or results. If a change genuinely needs no documentation update, explain why in the pull request.
 

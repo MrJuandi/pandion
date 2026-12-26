@@ -1,8 +1,6 @@
-# Reproducible research workspace
+# Reproducible research
 
-This workflow adds deterministic scenario derivation, current-policy inference,
-multi-aircraft replay, artifact indexing and incident-group evaluation. It does
-not change the provisional spread or suppression assumptions.
+How seeds, files, weights and reports are tied together, so that a result can be repeated and two results can be compared. Reviewed on 2026-12-26. The checks made when this was built are in [history](history/FIRST_REAL_FAMILIES.md#workspace-checks-of-2026-10-06).
 
 ## Scenario identity and experimental seeds
 
@@ -33,59 +31,22 @@ can therefore share a content digest and a draw while retaining distinct full
 child hashes. The 0.2 generator is a new experimental configuration, not an
 exact reproduction of the 0.1 draw algorithm.
 
-## Current checkpoint inference
+The recorded October family was drawn before this rule, so today's generator does not repeat it ([detail](../experiments/corrected-family/README.md#the-paired-cases)). It is kept by its hashes.
 
-Workspace and evaluation use the same model factory and rollout executor.
-Supported configurations are legacy tactical, image/cell inputs, tactical/
-spatial/parametric actions, recurrence, ROS/thermal channels, raw slot features,
-forced-step skipping and multiple aircraft. Inference collects no PPO training
-records and performs no weight updates.
+## Weights and their report
 
-```sh
-python -m pandion.workspace --scenarios-dir runs/family --output-dir runs/workspace-new \
-  --checkpoint runs/model.pt --training-report runs/selection.json \
-  --imagery-dir runs/images --episodes 1
-python -m pandion.geographic_ppo --eval --scenarios-dir runs/family \
-  --checkpoint runs/model.pt --training-report runs/selection.json \
-  --split development --output runs/evaluation-new.json
-```
+A weights file is only numbers. Its report says how to use them, and `<checkpoint>.artifact.json` ties both by hash.
 
-With `--training-report` the settings come from the report. An option for the
-water, the fleet or the team that contradicts it stops the evaluation.
+- **A report records** the hash of the weights, the options needed to fly them, the learned maps with their hashes, the code files, the package versions, and the scenarios and images used.
+- **With `--training-report`,** evaluation and workspace take the options from it. An option that contradicts it stops the command.
+- **Old reports** without hashes still load, with a warning. If they do not say `skip_forced`, give it by hand with `--skip-forced` or `--no-skip-forced`.
+- **Best weights.** A selection report also records the hash of `<checkpoint>.best`. With several candidates each one keeps `<checkpoint>.seed<S>.best` and `.partial`, and only the chosen one is copied (D-115).
+- **Training state** (`--state`) is another file, with everything needed to go on. It is accepted only with the same options, data, code and packages (D-134).
+- **While a report is replaced,** the `.artifact.json` accepts the old and the new one, so a run killed at that moment leaves a report that loads.
 
-The workspace executes development episodes only. Validation and reserved
-entries remain static maps. Baselines use the same fleet override as the model;
-replay identity retains the actual executed scenario's hash. Each aircraft has
-its own track, tank, callsign, decision history and water releases in both the
-3D and compatibility maps. The fleet selector chooses the chase-camera target.
-New replay audit fields record initial capacity/water per aircraft and the
-aircraft index and litres of every executed drop. Display interpolation remains
-an inspection aid rather than a measured continuous trajectory.
+Evaluation, workspace and folds fly the network with the same code, without collecting training data.
 
-New smoke/train/selection reports written with a checkpoint contain its hash,
-inference settings, source-file fingerprint, package versions and dataset
-identity. When a policy uses auxiliary learned-feature weights (`learned_*`),
-the artifact also records their SHA-256 digests under `auxiliary_sha256` and
-verifies those files at load time; historical path-only reports still load
-with a warning and `auxiliary_inputs: "unverified"`. `<checkpoint>.artifact.json`
-also binds the exact report bytes. Raw
-tensor checkpoint format is preserved; loading uses `weights_only=True`.
-Evaluation outputs bind the checkpoint without replacing its training sidecar.
-A selection report also records the hash of the `.best` weights its own run
-selected. With several candidates, each one keeps its intermediate files at
-`<checkpoint>.seed<S>.best` and `.partial`, and only the selected candidate's
-weights are copied to `<checkpoint>.best` (D-115). `.partial` files are never bound.
-
-Legacy weights remain usable with a compatible, dataset-bound report. Their
-association is explicitly labelled caller-supplied. Missing raw slot features
-can be reconstructed from the parametric head shape; missing `skip_forced`
-cannot be inferred from weights. It defaults to false with an explicit note;
-use workspace `--skip-forced` or `--no-skip-forced` when its historical setting
-is known. Bound reports reject conflicting overrides. Legacy imagery remains
-checked by the existing array/grid loader; new reports additionally bind the
-imagery manifest content. A relocated directory must retain those contents.
-
-## Artifact catalog
+## Catalogue of experiments
 
 ```sh
 python -m pandion.experiment_catalog runs/experiment-a runs/experiment-b \
@@ -103,7 +64,7 @@ comes from manifests. Existing legacy weights are listed as unbound rather than
 paired by filename. Each newly built workspace also emits `experiments.json`
 and `experiments.html`, with hashes of its replay artifacts in `manifest.json`.
 
-## Comparable incident-group reports
+## Comparable reports
 
 `--holdout-activation EMSR602_AOI02` now excludes **all AOIs of EMSR602** from
 training and scores that group after selection on validation. This changes the
@@ -132,57 +93,4 @@ Scenario bootstrap intervals are conditional on the observed groups and the
 mean over available training seeds. A separate pooled interval resamples
 incident groups and their scenarios. Per-seed means and sample standard
 deviations are descriptive; one available seed yields no estimate of seed
-variation. Neither interval closes the physical-validation gate.
-
-## Verification recorded on 2026-10-06
-
-- Python suite: 335 tests, OK, four optional external-data skips (Python 3.12,
-  existing local PyTorch/Pyretechnics environment).
-- Browser regression: WebGL and compatibility map, two independent aircraft
-  tracks/tanks, exact water totals, chase selection, comparison, mobile layout
-  and zero runtime errors passed with Chromium 151.
-- A saved D-70 recurrent image/thermal parametric two-aircraft checkpoint loaded
-  through the workspace and the report-driven evaluation CLI. Both scored the
-  same first development scenario at 398 ha, with identical fleet/forced-step
-  configuration. This is execution parity, not new policy-quality evidence.
-- Catalog inspection of the existing D-70/D-71 fold directories indexed 36
-  artifacts without loading models or altering their files. Legacy associations
-  remain unbound. A development-only preview and catalog are generated under
-  ignored `runs/research-workspace-review/`; no training campaign or reserved
-  evaluation was run.
-
-
-## Fold workspace correction (2026-10-06)
-
-The earlier preview used D-70 `EMSR583.pt`, not the six D-71 checkpoints.
-`workspace --folds-dir` loads each completed selection report's same-stem `.pt`
-and selects that report's held-out development cases. The training family and
-held-out scenario hashes are checked after the fleet override; validation and
-reserved scenarios are not run. It rejects missing weights, unmatched held-out
-cases and incompatible family content. `--episodes` applies per fold. Checkpoint
-name, fold and weights hash appear in the viewer and each PPO replay's metadata.
-Archived reports remain marked legacy; their original association is not
-retroactively certified. For D-71 use `--skip-forced`, as recorded in `run.sh`.
-
-The D-71 registered catalog entries are carried forward from the training
-commit `79d5a7b` (unpublished working commit; `da057c3` has the same catalogue) so its twenty development areas
-pass source/partition checks.
-This adds no new acquisitions and preserves the original package hashes.
-Refill arrivals and service intervals are separate track events. Missions still
-in progress at the horizon retain their actual position and water; completion
-is not moved earlier to the episode boundary. The policy still chooses HOLD
-when its trained action distribution prefers waiting.
-
-
-Verification after correction: `OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python3 -m
-unittest discover -s tests -v` passed 339 tests with four optional-data skips.
-`PANDION_PYTHON=... node tests/viewer_browser.cjs` passed with Chromium 151;
-the generated D-71 viewer also showed the correct checkpoint, two aircraft and
-no page errors. All six first-case PPO areas matched the archived fold rows
-(201, 74, 61, 68, 27, 215 ha); all 24 replay tracks ended within the horizon.
-The first D-71 EMSR578 case executes 17 drops, compared with four in the older
-D-70 preview. These are matched-input checks, not a claim of winning every case.
-
-After integrating the current training-batching main, the complete suite passed
-353 tests with four optional-data skips. The six first-case D-71 areas were
-checked again and still matched; all 24 tracks remained within the horizon.
+variation.

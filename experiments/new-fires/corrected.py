@@ -4,8 +4,9 @@
     corrected.py fly --out DIR                               growth of each case without aircraft
     corrected.py report --out DIR
 
-DIR of --raw holds the packages and CORINE extracts with the names of the catalogue; DIR of --terrain is the one that
-scenarios.py wrote. Do not fly anything over final-test until the recipe and the weights are fixed (docs/NEW_FIRES.md).
+With --training-areas JSON, build and fly only the registered development areas listed in that file.
+DIR of --raw holds the packages and CORINE extracts with the names of the catalogue. Terrain can be grouped by area
+or share one sources.json. Do not fly anything over final-test until the recipe and the weights are fixed.
 """
 from __future__ import annotations
 
@@ -30,12 +31,24 @@ FAMILIES = {"final-test": ("final_test", incidents_for_split("final_test")), "tr
 DIFFICULT_HA = 10.0
 
 
+def training_families(path: Path) -> dict:
+    areas = json.loads(path.read_text())
+    development = set(incidents_for_split("development"))
+    if (not isinstance(areas, list) or not areas
+            or any(not isinstance(key, str) or key not in development for key in areas)
+            or len(areas) != len(set(areas))):
+        raise ValueError(f"{path}: expected a nonempty list of distinct development areas")
+    return {"training": ("development", tuple(areas))}
+
+
 def area_cases(key: str, split: str, raw: Path, terrain: Path) -> list[dict]:
     """A training area gets the seeds that geographic_family gives it with every development area."""
     position = incidents_for_split(split).index(key)
     base = build_cems_scenario(key, raw / raw_package_name(key), landcover_path=raw / landcover_filename(key))
     parents = [generate_geographic_scenario(base, i, split, seed_offset=DEVELOPMENT_SEED_STRIDE * position) for i in range(DRAWS)]
     grid = environment._assert_family_grids(parents, key)
+    if not (terrain / "sources.json").is_file():
+        terrain = terrain / key
     elevation, source = environment._read_dem(terrain / environment.terrain_filename(key), grid, key,
                                               read_json_object(terrain / "sources.json")[key])
     parents = [environment._enrich_scenario(p, elevation, source, audit=None, pilot_scenario=None, station_wind_factor=1.0,
@@ -43,8 +56,8 @@ def area_cases(key: str, split: str, raw: Path, terrain: Path) -> list[dict]:
     return [derive_scenario(p, i, min_candidates=MIN_CANDIDATES, corrected=True) for p in parents for i in range(FOCI_DRAWS)]
 
 
-def build(raw: Path, terrain: Path, out: Path) -> None:
-    for name, (split, areas) in FAMILIES.items():
+def build(raw: Path, terrain: Path, out: Path, families: dict = FAMILIES) -> None:
+    for name, (split, areas) in families.items():
         check_new_directory(out / name)
         cases = [case for key in areas for case in area_cases(key, split, raw, terrain)]
         manifest = {
@@ -67,16 +80,28 @@ def grown(path: Path) -> dict:
             "growth_ha": round(end["final_burned_ha"] - end["initial_burned_ha"], 4)}
 
 
-def fly(out: Path, workers: int) -> None:
-    paths = [path for name, (split, _) in FAMILIES.items() for path in sorted((out / name / split).glob("*.json"))]
-    with get_context("spawn").Pool(workers) as pool:
-        rows = pool.map(grown, paths, chunksize=4)
-    atomic_write(out / "growth.json", json.dumps(rows, indent=1))
+def fly(out: Path, workers: int, families: dict = FAMILIES) -> None:
+    paths = []
+    for name, (split, areas) in families.items():
+        for path in sorted((out / name / split).glob("*.json")):
+            if read_json_object(path)["activation_id"] not in areas:
+                raise ValueError(f"{path}: area outside the requested family")
+            paths.append(path)
+    if not paths:
+        raise ValueError("no cases to fly")
+    if workers == 1:
+        rows = list(map(grown, paths))
+    else:
+        with get_context("spawn").Pool(workers) as pool:
+            rows = pool.map(grown, paths, chunksize=4)
+    target = out / "training" if families is not FAMILIES else out
+    atomic_write(target / "growth.json", json.dumps(rows, indent=1))
 
 
-def report(out: Path) -> None:
-    rows = json.loads((out / "growth.json").read_text())
-    for name, (_, areas) in FAMILIES.items():
+def report(out: Path, families: dict = FAMILIES) -> None:
+    target = out / "training" if families is not FAMILIES else out
+    rows = json.loads((target / "growth.json").read_text())
+    for name, (_, areas) in families.items():
         total = 0
         for key in areas:
             growth = np.array([row["growth_ha"] for row in rows if row["area"] == key])
@@ -93,15 +118,17 @@ def main() -> None:
     parser.add_argument("--terrain", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--training-areas", type=Path)
     args = parser.parse_args()
+    families = training_families(args.training_areas) if args.training_areas else FAMILIES
     if args.step == "build":
         if args.raw is None or args.terrain is None:
             parser.error("--raw and --terrain are needed")
-        build(args.raw, args.terrain, args.out)
+        build(args.raw, args.terrain, args.out, families)
     elif args.step == "fly":
-        fly(args.out, args.workers)
+        fly(args.out, args.workers, families)
     else:
-        report(args.out)
+        report(args.out, families)
 
 
 if __name__ == "__main__":

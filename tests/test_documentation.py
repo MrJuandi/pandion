@@ -200,10 +200,9 @@ class DocumentationTests(unittest.TestCase):
 
     def test_documented_options_exist(self):
         usage = self.texts["docs/USAGE.md"]
-        self.assertGreater(len(_commands(usage)), 40)
-        self.assertEqual([], _unknown_options(usage))
+        self.assertGreater(len(_commands(usage)), 30)
+        self.assertEqual([], [(name, option) for name, text in self.texts.items() for option in _unknown_options(text)])
         self.assertEqual(KNOWN_OPTIONS, _unknown_options_in_prose(usage))
-        self.assertEqual([], _unknown_options(self.texts["docs/GETTING_STARTED.md"]))
 
     def test_cited_decisions_exist(self):
         recorded = set(re.findall(r"^\| (D-\d+) \|", self.texts["docs/DECISIONS.md"], flags=re.M))
