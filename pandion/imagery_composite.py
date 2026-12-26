@@ -14,6 +14,7 @@ Arrays follow the scenario grid convention: row 0 is the southern edge.
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import json
 from pathlib import Path
 
@@ -54,6 +55,23 @@ def _bilinear_upsample(grid: np.ndarray, px_per_cell: int) -> np.ndarray:
     return rows[:, c0] * (1.0 - wc)[None, :] + rows[:, c1] * wc[None, :]
 
 
+@lru_cache(maxsize=8)
+def _offset_distances(rows: int, cols: int) -> np.ndarray:
+    """Length in cells of every offset between two cells of the grid; [rows - 1, cols - 1] is no offset."""
+    table = np.hypot(np.arange(1 - rows, rows)[:, None], np.arange(1 - cols, cols)[None, :])
+    table.flags.writeable = False
+    return table
+
+
+def _distance_to_nearest(cells: np.ndarray, rows: int, cols: int) -> np.ndarray:
+    """[rows, cols] distance in cells to the nearest of ``cells`` (an [n, 2] array of rows and columns)."""
+    distances = _offset_distances(rows, cols)
+    nearest = np.full((rows, cols), np.inf)
+    for r, c in cells.tolist():
+        np.minimum(nearest, distances[rows - 1 - r:2 * rows - 1 - r, cols - 1 - c:2 * cols - 1 - c], out=nearest)
+    return nearest
+
+
 def thermal_view(observation: dict, px_per_cell: int, cell_size_m: float,
                  masks: dict[str, np.ndarray] | None = None, measured: bool = False,
                  state_key: str = "fire_state") -> np.ndarray:
@@ -78,13 +96,8 @@ def thermal_view(observation: dict, px_per_cell: int, cell_size_m: float,
                 field[r, c] = THERMAL_BURNED_PEAK * np.exp(-age / THERMAL_COOLING_S)
     burning = np.argwhere(masks["burning"])
     if len(burning):
-        grid = np.argwhere(np.ones((rows, cols), dtype=bool))
-        nearest = np.full(len(grid), np.inf)
-        for start in range(0, len(burning), 512):
-            block = burning[start:start + 512]
-            d = np.hypot(grid[:, None, 0] - block[None, :, 0], grid[:, None, 1] - block[None, :, 1])
-            nearest = np.minimum(nearest, d.min(axis=1))
-        halo = THERMAL_HALO_PEAK * np.exp(-nearest.reshape(rows, cols) * cell_size_m / THERMAL_HALO_LENGTH_M)
+        nearest = _distance_to_nearest(burning, rows, cols)
+        halo = THERMAL_HALO_PEAK * np.exp(-nearest * cell_size_m / THERMAL_HALO_LENGTH_M)
         field = np.maximum(field, halo)
     if measured:
         field *= THERMAL_GROUND_MAX / THERMAL_BURNED_PEAK  # burned ground and halo stay well under any burning cell (D-96)
@@ -126,8 +139,11 @@ def state_masks(observation: dict, state_key: str = "fire_state") -> dict[str, n
         for c, cell in enumerate(line):
             if not isinstance(cell, dict) or "fire_state" not in cell:
                 raise ValueError("composite requires real-time observations with fire_state per cell")
-            burning[r, c] = cell[state_key] == "burning"
-            burned[r, c] = cell[state_key] == "burned"
+            state = cell[state_key]
+            if state == "burning":  # most cells are neither, and each write to an array costs
+                burning[r, c] = True
+            elif state == "burned":
+                burned[r, c] = True
     treated = np.zeros((rows, cols), dtype=bool)
     for r, c in observation.get("known_treated_cells", []):
         treated[r, c] = True

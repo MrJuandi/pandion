@@ -132,6 +132,10 @@ def run_geographic_integrated(
         return finished.value
 
 
+class SpentFronts(set):
+    """Reached cells whose front cannot advance. It stays so: arrivals and water are never taken back."""
+
+
 def geographic_episode(
     scenario: dict[str, Any],
     policy: str,
@@ -653,6 +657,8 @@ def geographic_episode(
             if r not in delivered_reports:
                 delivered_reports.append(r)
 
+    spent_fronts, spent_open_fronts = SpentFronts(), SpentFronts()  # the second with water aside, as the camera sees it
+
     def front_active(r: int, c: int) -> bool:
         """True while fire can still advance from (r, c) into a neighbour (D-67).
 
@@ -662,14 +668,24 @@ def geographic_episode(
         whether the scheduled arrival is finite depends on future forcing and
         the horizon, so it must not decide what the controller observes.
         """
-        return is_burnable(r, c) and any(
+        if (r, c) in spent_fronts:
+            return False
+        active = is_burnable(r, c) and any(
             can_spread(r, c, dr, dc) and arrival[r + dr][c + dc] is None for dr, dc in NEIGHBORS)
+        if not active:
+            spent_fronts.add((r, c))
+        return active
 
     def front_open(r: int, c: int) -> bool:
         """Like ``front_active`` but water plays no part: whether a drop will hold a front is the
         simulator's knowledge and must not show in what the camera sees (D-95)."""
-        return is_burnable(r, c) and any(
+        if (r, c) in spent_open_fronts:
+            return False
+        active = is_burnable(r, c) and any(
             linked(r, c, dr, dc) and arrival[r + dr][c + dc] is None for dr, dc in NEIGHBORS)
+        if not active:
+            spent_open_fronts.add((r, c))
+        return active
 
     def is_burning(r: int, c: int, time_s: float) -> bool:
         """Whether a reached cell is still burning at the given time."""

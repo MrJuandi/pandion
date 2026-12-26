@@ -134,12 +134,8 @@ def _candidate_cells(observation: dict) -> list[list[int]]:
     cols = len(cells[0]) if rows else 0
     if len(fuel) != rows or any(len(row) != cols for row in cells) or any(len(row) != cols for row in fuel):
         raise ValueError("fire.cells and fuel_model must have matching rectangular shapes")
-    reached = {
-        (r, c)
-        for r in range(rows)
-        for c in range(cols)
-        if isinstance(cells[r][c], dict) and cells[r][c].get("fire_detected") is True
-    }
+    reached = {(r, c) for r, line in enumerate(cells) for c, record in enumerate(line)
+               if isinstance(record, dict) and record.get("fire_detected") is True}
     full = full_cells(observation)
     forbidden = claimed_cells(observation)
     candidates = set()
@@ -148,7 +144,8 @@ def _candidate_cells(observation: dict) -> list[list[int]]:
         for r, c in reached:
             for dr, dc in _DROP_FOOTPRINT[1:]:
                 nr, nc = r + dr, c + dc
-                if not (0 <= nr < rows and 0 <= nc < cols):
+                # Most neighbours are reached themselves, which rules them out, or already taken.
+                if not (0 <= nr < rows and 0 <= nc < cols) or (nr, nc) in reached or (nr, nc) in candidates:
                     continue
                 record = cells[nr][nc]
                 if (nr, nc) not in full and (nr, nc) not in forbidden and _is_burnable_fuel(fuel[nr][nc]) and isinstance(record, dict) and record.get("fire_detected") is False:

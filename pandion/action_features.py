@@ -248,8 +248,9 @@ def target_feature_array(observation: dict, mapper: ParametricActionMapper, fuel
     size = mapper.cell_size_m
     east, north = (float(v) for v in observation.get("midflame_wind_to_m_s", [0.0, 0.0]))
     if arrival is not None:
-        from .learned_burn import reached_before
+        from .learned_burn import arrival_curves, reached_before
         probs, minutes, cruise = arrival
+        curves = arrival_curves(probs, minutes)
         ax, ay = (float(v) for v in observation["aircraft"]["position_m"])
 
     def heat(r: int, c: int) -> int:
@@ -310,8 +311,8 @@ def target_feature_array(observation: dict, mapper: ParametricActionMapper, fuel
             hold_index.append(index - 2)
         if arrival is not None:
             flight_min = hypot(c * size - ax, r * size - ay) / float(cruise) / 60.0
-            row[arrival_col] = reached_before(probs, minutes, nr, nc, flight_min)
-            row[arrival_col + 1] = reached_before(probs, minutes, nr, nc, 10.0)
+            row[arrival_col] = reached_before(curves, nr, nc, flight_min)
+            row[arrival_col + 1] = reached_before(curves, nr, nc, 10.0)
     if hold_rows:
         before, after = risk_before_and_after(np.asarray(hold_rows, dtype=np.float32), learned_hold)
         out[hold_index, 1 + NUM_TARGET_FEATURES] = before
