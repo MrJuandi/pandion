@@ -1,5 +1,6 @@
 """Paired October cases and the training-only flight boundary."""
 from importlib import import_module
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -10,6 +11,7 @@ from pandion.geographic_family import canonical_hash, write_family
 
 builder = import_module("experiments.corrected-family.build")
 flights = import_module("experiments.corrected-family.fly")
+new_fires = import_module("experiments.new-fires.corrected")
 
 
 def scenario(area, split, sid):
@@ -38,6 +40,17 @@ def write_fixture(path, splits, **metadata):
 
 
 class CorrectedFamilyTests(unittest.TestCase):
+    def test_explicit_training_areas_refuse_final_test_and_duplicates(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "chosen.json"
+            for areas in (["EMSR673_AOI01"], ["EMSR678_AOI01", "EMSR678_AOI01"]):
+                with self.subTest(areas=areas):
+                    path.write_text(json.dumps(areas))
+                    with self.assertRaisesRegex(ValueError, "distinct development areas"):
+                        new_fires.training_families(path)
+            path.write_text(json.dumps(["EMSR678_AOI01"]))
+            self.assertEqual(new_fires.training_families(path), {"training": ("development", ("EMSR678_AOI01",))})
+
     def setUp(self):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
