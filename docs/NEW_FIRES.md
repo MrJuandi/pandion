@@ -1,6 +1,6 @@
 # New fires: which ones could Pandion use?
 
-Criteria written on 2026-12-24, before looking at any candidate. **Status on 2026-12-26: 33 new difficult areas are ready: [10 for the final test and 2 for training](#simulation-without-aircraft-and-draw-2026-12-25), and [21 more for training](#more-training-areas-2026-12-26). Their [cases with the corrected physics](#cases-of-the-corrected-family-2026-12-25) are built. No rule or network has flown the ten of the final test; the rules have flown the first two of training. The [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel.**
+Criteria written on 2026-12-24, before looking at any candidate. **Status on 2026-12-26: 33 new difficult areas are ready: [10 for the final test and 2 for training](#simulation-without-aircraft-and-draw-2026-12-25), and [21 more for training](#more-training-areas-2026-12-26). Their [cases with the corrected physics](#cases-of-the-corrected-family-2026-12-25) are built. No rule or network has flown the ten of the final test; the rules have flown the first two of training. The [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel. A [list of candidates from 2017 to 2022](#older-fires-2017-to-2022-candidates-only-2026-12-26) was added on 2026-12-26; the owner has not accepted it.**
 
 ## Why
 
@@ -219,11 +219,61 @@ The minimum was 103 starting cells. Of the 672 training cases, 393 grew by more 
 
 All 21 areas passed the same Sentinel-2 screen as the earlier areas. Their images predate their events, have zero unfilled pixels and match every case at 8 and 4 pixels per cell. The images are in `runs/more-training-20261226/images`; scene dates, crop obscuration and pixel shares are in `runs/corrected-family-20261226/new-imagery-scenes.md`.
 
+## Older fires, 2017 to 2022: candidates only (2026-12-26)
+
+**A list from maps that the owner has not accepted.** Nothing entered the catalogue and nothing was simulated. The criteria and thresholds above were applied as written, with the CORINE 2018 file, and 10 km from every window already used, reserved, candidate or likely difficult.
+
+**Source.** The Rapid Mapping catalogue starts at EMSR656. Older activations are in the [former portal](https://mapping.emergency.copernicus.eu/activations/), whose list gives the activation time and not the date of the event, so the period and the counts below go by activation date. The table gives the event date that each map prints. It has 184 wildfires (EMSR) with a country and a position: 29 outside the search, 20 used or reviewed before and 135 searched, with 284 mapped areas.
+
+- From 2019 the burnt area comes as GeoJSON or, in a few packages, only usable as a shapefile. In 2017 and 2018 there are only shapefiles. Each polygon of a delineation is burnt area, also those labelled "Not Affected"; a grading leaves those out.
+- **Checked:** on the published map, 19 of the 20 likely difficult areas print the same burnt area as the package, within 0.5 %. The map of the other has no figure that can be read.
+- **Missing:** four areas have no finished product; ten could not be built, nine because their package has no burnt area and EMSR316 because the portal serves a web page as its delineation (by its grading it would pass, with 7 % of dry shrub). The pages of EMSR263, 529 and 630 list no area.
+
+**Before 2019 the map cannot be trusted.** CORINE 2018 was made from images of 2017 and 2018. In the windows of those fires, 25 % of the burnt cells are already class 334 (burnt areas), which does not burn here; 12 of the 18 areas rejected then as under half burnable have over half of the window in that class. From 2019 on it is 0.2 %.
+
+| Result | Activated 2019 on | Activated 2017–2018 |
+|---|---:|---:|
+| Areas searched | 132 | 152 |
+| Candidates | 58, in 48 fires | 42, in 21 fires |
+| Likely difficult (at least 30 % of dry shrub) | **15, in 14 fires** | 5, unreliable fuel |
+
+Leaving out 2017–2018 altogether, so that none of them takes a place by the 10 km rule, gives 60 candidates and the same 15.
+
+| Area (from 2019) | Place | Country | Event | Dry shrub | Water | Needs the sea |
+|---|---|---|---|---:|---:|---|
+| EMSR370 AOI01 | Huecija | Spain | 2019-07-13 | 88 % | 16.1 km, sea | no |
+| EMSR541 AOI01 | Gonfaron | France | 2021-08-16 | 80 % | 8.5 km | no |
+| EMSR539 AOI01 | Castro Marim | Portugal | not printed | 51 % | 7.8 km | no |
+| EMSR540 AOI01 | Bilia | Greece | 2021-08-16 | 50 % | 11.5 km, sea | yes |
+| EMSR369 AOI01 | Makrichori | Greece | 2019-07-04 | 50 % | 14.6 km, sea | yes |
+| EMSR455 AOI01 | Drosopigi | Greece | not printed | 45 % | 5.8 km, sea | yes |
+| EMSR579 AOI07 | SanMartin | Spain | 2022-06-16 | 45 % | 12.6 km | no |
+| EMSR588 AOI01 | Itea | Greece | 2022-07-04 | 44 % | 4.4 km, sea | no |
+| EMSR530 AOI01 | Fokida | Greece | 2021-08-05 | 44 % | 5.4 km, sea | no |
+| EMSR373 AOI01 | Lecinena | Spain | 2019-07-23 | 37 % | 29.0 km | no |
+| EMSR377 AOI01 | Dualchi | Italy | 2019-08-06 | 37 % | 13.1 km | no |
+| EMSR580 AOI01 | Sierra Culebra | Spain | 2022-06-15 | 36 % | 9.8 km | no |
+| EMSR516 AOI01 | Agia Eirini | Greece | 2021-07-03 | 35 % | 5.6 km, sea | yes |
+| EMSR617 AOI01 | Pedro Bernardo | Spain | 2022-08-05 | 32 % | 24.1 km | no |
+| EMSR579 AOI01 | Sierra Leyre | Spain | 2022-06-16 | 31 % | 9.6 km | no |
+
+"Needs the sea" means no fresh water within 30 km.
+
+Likely difficult before 2019, kept apart: EMSR305 AOI01 (La Drova, Spain, 66 %), EMSR252 AOI01 (Haute Corse, France, 50 %), EMSR210 AOI03 (El Campillo, Spain, 46 %), EMSR254 AOI03 (Perena de la Ribera, Spain, 43 %) and EMSR213 AOI04 (Avola, Italy, 31 %). Their windows have no burnt cell of class 334, but the file cannot say whether another class already shows the fire.
+
+- **Near training.** 13 of the 15 are in Greece, Spain or Portugal, countries with training areas. Six have a training window within 50 km and two within 30 km: Sierra Culebra (16 km) and Pedro Bernardo (14 km).
+- **What it gives.** With the ten of the present test, 15 more would make 25 if all turned out difficult; [about 31 are needed](#rules-for-choosing-and-using-them-2026-12-25) for 1 ha. The share of dry shrub is a guide, and simulation without aircraft would discard some.
+
+Records: `runs/new-fires-2017-2022-20261226` (inventory, log and report with every candidate).
+
 ## Command
 
 ```sh
 experiments/new-fires/run.sh     # PYTHON and OUT can be set; needs only numpy
+experiments/new-fires/run.sh --period 2017-01-01 2022-12-31 --also-used runs/new-fires-third/inventory.json --clc2018 /path/to/U2018_CLC2018_V2020_20u1.gpkg
 ```
+
+`--period` reads the former portal, for activations before 2023; `--also-used` keeps the candidates of an earlier inventory, such as that of the third pass, 10 km away.
 
 ### CORINE from a local file
 
