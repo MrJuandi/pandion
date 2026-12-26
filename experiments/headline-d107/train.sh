@@ -14,6 +14,8 @@
 #                             defaults are the recipe, and experiments/generalisation/train.sh changes them
 #   STATE    [none]           file with the whole training state (D-134): run the same command again after an
 #                             interruption and it goes on from the last update, adding to the same log
+#   ASYNC_SELECTION [none]   set to 1 to run periodic selection during the next learner update
+#   SELECTION_REFERENCE_CACHE [none]   shared SQLite file for --selection-reference
 #   EXTRA    [none]           more options for the command, after the recipe (experiments/teams/train.sh)
 #
 # The recorded networks were trained from commit cad7d58 (code archived with the runs), before the
@@ -30,6 +32,12 @@ WORKERS=${WORKERS:-9}
 MAPS=${MAPS:-$RUNS/geographic-free-water-20261126}
 HOLDOUT=${HOLDOUT-EMSR837_AOI06}
 UPDATES=${UPDATES:-250}
+ASYNC_SELECTION=${ASYNC_SELECTION:-0}
+case "$ASYNC_SELECTION" in
+  0) set -- ;;
+  1) set -- --async-selection ;;
+  *) echo "ASYNC_SELECTION must be 0 or 1" >&2; exit 2 ;;
+esac
 mkdir -p "$OUT"
 LOG="$OUT/seed$SEED.log"
 FIFO="$OUT/seed$SEED.pipe.$$"
@@ -52,6 +60,7 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTORCH_ENABLE_MPS_FALLBACK=1 "$PYTHON" -u -
   --updates "$UPDATES" --episodes-per-update 32 --checkpoint-every 25 --eval-every 25 \
   --rollout-workers "$WORKERS" --vine-states 4 --vine-actions 4 --seed "$SEED" \
   ${STATE:+--state "$STATE" --continue-state} \
+  "$@" ${SELECTION_REFERENCE_CACHE:+--selection-reference-cache "$SELECTION_REFERENCE_CACHE"} \
   --checkpoint "$OUT/seed$SEED.pt" --output "$OUT/seed$SEED.json" ${EXTRA:-} > "$FIFO" 2>&1
 STATUS=$?
 set -e

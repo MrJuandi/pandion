@@ -9,7 +9,7 @@ How policies are compared, and the results of the main configuration (D-107). Ev
 
 ## Where the evidence stands
 
-Written on 2026-12-24, last changed on 2026-12-26. Differences are hectares burned by the policy (mean of three networks) minus the rule; negative means the policy burns less. All of it is inside this simulator.
+Written on 2026-12-24, last changed on 2026-12-26. Differences are hectares burned by the policy (mean of three networks) minus the rule; negative means the policy burns less. All of it is inside this simulator, and before its slope error was corrected unless the row says otherwise.
 
 | Question | Answer | Evidence |
 |---|---|---|
@@ -174,7 +174,7 @@ About three quarters of the advantage on difficult fires, even where the network
 | Fair rule, burning first | 35.45 | 34.41 | −0.42 | −0.41 |
 | No aircraft | 46.13 | 44.87 | −11.11 | −10.87 |
 
-The areas are about 3 % too large and the differences hold. The rules flew all 312 scenarios. The networks flew the 99 where the untreated fire or a rule changed, and 27 of the other 213 as a control, where 1 of 81 flights changed; the rest are taken as unchanged. Nothing was trained with the corrected fire. The error stays in the code for now (D-128).
+The areas are about 3 % too large and the differences hold. The rules flew all 312 scenarios. The networks flew the 99 where the untreated fire or a rule changed, and 27 of the other 213 as a control, where 1 of 81 flights changed; the rest are taken as unchanged. Nothing was trained with the corrected fire. New trainings use the corrected fire (D-129); the main configuration keeps the old one, so that its results can be repeated.
 
 **One unseen area is almost one fire.** EMSR837 AOI17 has few cells where a fire may start: the 87 foci of its 32 scenarios use 18 different cells. It is also the area with the largest margin over the fair rule (−9.04 ha). Without it the margins are −3.05 against the fair rule, −0.42 against direct attack and −0.49 against burning first. The intervals by mapped area already treat it as one block.
 

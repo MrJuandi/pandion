@@ -694,6 +694,11 @@ FIXED_SPLIT_INCIDENTS = {
 }
 
 
+# Development areas set apart to compare networks with the rule, drawn with a seed (2026-12-26):
+# no training and no learned map may use them.
+COMPARISON_AREAS = tuple(f"EMSR{number}_AOI01" for number in (674, 678, 690, 747, 749, 831, 895, 923, 925, 931))
+
+
 def incidents_for_split(split: str) -> tuple[str, ...]:
     """Registered incidents designated for a split; only development grows."""
     if split in FIXED_SPLIT_INCIDENTS:

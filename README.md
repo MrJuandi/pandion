@@ -14,7 +14,7 @@ Early research prototype, **not an operational tool**.
 
 ## Results
 
-Inside this simulator, with three networks trained from different random seeds (configuration D-107):
+Inside this simulator, with three networks trained from different random seeds (configuration D-107). These figures come from the simulator before its slope error was corrected, except where it says so:
 
 - On unseen fires the networks clearly burn less than the **fair rule**, which gets the same observation without the learned maps. Most of that margin is a weakness of the rule: told to take burning cells first (a check made afterwards), it comes within 0.42 ha of them. Part of the rest may come from learned maps the rule lacks (not measured).
 - They are about as good as **direct attack**, which only drops on burning cells.
@@ -35,7 +35,7 @@ Inside this simulator, with three networks trained from different random seeds (
 - **Finishing rule:** designed on half of the training fires and frozen before flying the unseen ones, but a similar rule had flown there before. No established difference does not prove the two are equal. Given the three-drop limit of the water model, which the networks can learn, the rule burns 0.27 ha less on the training fires and 0.02 less on the unseen ones, where the networks are again level with it (−0.27 [−0.76, +0.08]).
 - In 178 of the 312 the fire grows 10 ha or less without aircraft, and nothing separates good controllers.
 
-**Final test, flown once** on 24 scenarios from two fires in France and Italy, with a [criterion written before](docs/RESERVED_TEST.md). The networks burned 1.69 ha less than the fair rule (99 % upper limit −0.50), so the criterion was met. Against direct attack they were not worse by more than 1 ha (+0.06 ha, upper limit +0.15) and not better. **These fires were easy:** direct attack stopped 22 of the 24 with no growth. The limits cover variation within these fires, not between fires.
+**Reserved test, flown once** on 24 scenarios from two fires in France and Italy, with a [criterion written before](docs/RESERVED_TEST.md). The networks burned 1.69 ha less than the fair rule (99 % upper limit −0.50), so the criterion was met. Against direct attack they were not worse by more than 1 ha (+0.06 ha, upper limit +0.15) and not better. **These fires were easy:** direct attack stopped 22 of the 24 with no growth. The limits cover variation within these fires, not between fires.
 
 ## Scope and limitations
 

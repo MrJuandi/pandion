@@ -140,6 +140,7 @@ def geographic_episode(
     observation_mode: str | None = None,
     truncated: bool = False,
     record_observations: bool = True,
+    _branch_growth_pending: list[bool] | None = None,
 ):
     """Step a geographic episode as a generator; simulator state persists between decisions.
 
@@ -719,6 +720,8 @@ def geographic_episode(
         return {"time_s": time_s, "cells": cells}
 
     pending_observation = None
+    # An effect or report can be delivered within one tolerance of the horizon and then advance the fire.
+    last_arrival_s = (horizon_s + 1e-9) + 1e-9
 
     # Main decision and event progression loop
     while True:
@@ -786,6 +789,9 @@ def geographic_episode(
 
         burned_now = sum(1 for r in range(rows) for c in range(cols)
                          if arrival[r][c] is not None and arrival[r][c] <= cur_sim_time + 1e-9)
+        if _branch_growth_pending is not None:
+            # Only processing an arrival can queue another one. Water never adds arrivals.
+            _branch_growth_pending[0] = bool(queue and queue[0][0] <= last_arrival_s)
         order = yield current_obs, round(burned_now * cell_area_ha, 4), drops_log
         if order is None:
             if not truncated:

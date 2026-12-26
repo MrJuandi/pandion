@@ -94,11 +94,13 @@ The [corrected training launcher](../experiments/corrected-family/README.md#inpu
 | Options | Effect |
 |---|---|
 | `--select --candidates N --eval-every N` | Fly the selection fires every N updates and keep the best weights (D-66). `--train` only trains |
+| `--keep-last-evaluations K` | With `--select`, `--eval-every` and `--checkpoint`, also keep the weights of the last K evaluations, the final one included, in `<checkpoint>.update<N>` (`<checkpoint>.seed<S>.update<N>` with several candidates). The selection report lists their names and hashes. A `--state` file holds them too, so they are written again after an interruption. [The corrected launcher](../experiments/corrected-family/train.sh) keeps three |
 | `--selection-activations`, `--holdout-activation`, `--exclude-activations` | Fires that choose the weights (D-84), fire left out and flown at the end (D-68), fires left out and not flown (D-126) |
 | `--selection-reference` | With `--select` and explicit `--selection-activations`, report `finish_limited_heuristic` on those same cases |
 | `--input-mode image --imagery-dir DIR --thermal --measured-intensity` | Image, thermal band and brightness (D-52, D-58, D-97). `--input-mode cells` is the version without the image |
 | `--learned-speed`, `--learned-hold`, `--learned-burn` | The three learned maps (D-92, D-98, D-100) |
 | `--action-mode frontier --action-features --action-skip` | One drop action per candidate cell, with what is known of it (D-82, D-101, D-104). `parametric`, `spatial` and `tactical` are older |
+| `--target-state` | With `--action-features`, add to each drop four values of the cell that gets the water: how hot it looks, how long it has burned, its distance to the aircraft and the drops on it ([inputs](ARCHITECTURE.md#the-network)). Off unless asked for; [the corrected launcher](../experiments/corrected-family/train.sh) asks for it |
 | `--drop-distances`, `--slot-features` | Only for `parametric` actions: drops ahead of the front (D-79) and averages of each front (D-65) |
 | `--fleet-size 2 --water-on-burning --drop-cap none` | Fleet and water of the main configuration (D-62, D-105, D-107) |
 | `--team separate`, `--blind-team` | [One network per aircraft, or inputs that hide the other one](#teams) (D-137) |

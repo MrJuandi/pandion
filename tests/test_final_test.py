@@ -1,6 +1,7 @@
 """Offline checks for final-test scoring and opening guards."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -10,7 +11,7 @@ from unittest.mock import patch
 from pandion import final_test as final, reserved_test
 from pandion.geographic_family import canonical_hash, write_family
 from pandion.imagery_acquire import SCHEMA_VERSION as IMAGERY_SCHEMA
-from pandion.policy_artifact import file_hash, read_json_object
+from pandion.policy_artifact import SCHEMA_VERSION as ARTIFACT_SCHEMA, file_hash, read_json_object
 
 
 def row(area, diff, *, index=0, growth=11, initial=3):
@@ -110,7 +111,6 @@ class OpeningTests(unittest.TestCase):
         self.git_status, self.merged = "", True
 
         self.recipe = {
-            "training_report": self.artifact("report.json", {"recurrent": False, "learned_hold": "old-hold-path"}),
             "checkpoints": {"seed1": self.artifact("weights.pt", "invented checkpoint")},
             "learned_maps": {"learned_hold": self.artifact("hold.pt", "invented map")},
             "images": {"path": "images", "files": {}},
@@ -123,6 +123,7 @@ class OpeningTests(unittest.TestCase):
                                                    "origin_utm_easting_m": 500000, "origin_utm_northing_m": 4200000}},
         }})
         self.recipe["images"]["files"] = {"array.npy": array["sha256"], "sources.json": manifest["sha256"]}
+        self.bind()
         self.make_family("training", "development", self.training)
         self.make_family("final-test", "final_test", self.final_areas)
         self.freeze()
@@ -147,16 +148,31 @@ class OpeningTests(unittest.TestCase):
     def artifact(self, name, value):
         return {"path": name, "sha256": write_json(self.runs / name, value)}
 
-    def make_family(self, folder, split, areas):
+    def bind(self, seed="seed1", report="report.json", **changes):
+        """Write the training report of a seed, naming its checkpoint and maps."""
+        entry = self.recipe["checkpoints"][seed]
+        entry["training_report"] = self.artifact(report, {
+            "recurrent": False, "learned_hold": "old-hold-path", "fleet_size": 2,
+            "water_model": {"burning_cells": True, "max_stacked_drops": None},
+            "artifact": {"schema_version": ARTIFACT_SCHEMA, "checkpoint_sha256": entry["sha256"], "auxiliary_sha256": {
+                key: value["sha256"] for key, value in self.recipe["learned_maps"].items()}},
+            **changes,
+        })
+
+    def make_family(self, folder, split, areas, edit=lambda case: None):
         cases = []
         for area in areas:
             for index in range(2):
-                case = {"scenario_id": f"{area}-{index}", "activation_id": area, "split": split, "seed": index}
+                case = {"scenario_id": f"{area}-{index}", "activation_id": area, "split": split, "seed": index,
+                        "aircraft": {}, "fire": {"horizon_s": 3600, "spread_distance": "along_slope"},
+                        "water_model": {"record_held_burning_drops": True}}
+                edit(case)
                 cases.append({**case, "scenario_hash": canonical_hash(case)})
         entries = [{"scenario_id": case["scenario_id"], "activation_id": case["activation_id"],
                     "seed": case["seed"], "hash": case["scenario_hash"]} for case in cases]
         manifest = {"multi_ignition": {"corrected": True}, "counts": {split: len(cases), "total": len(cases)},
                     "scenarios": {split: entries}}
+        shutil.rmtree(self.family / folder, ignore_errors=True)
         write_family(self.family / folder, manifest, {split: cases})
         self.recipe["family"]["manifests"][folder] = file_hash(self.family / folder / "manifest.json")
 
@@ -302,6 +318,66 @@ class OpeningTests(unittest.TestCase):
                     self.rehearse()
                 path.write_bytes(original)
         self.fly.assert_not_called()
+
+    def assert_refused(self, message):
+        self.freeze()
+        with self.assertRaisesRegex(ValueError, message):
+            self.rehearse()
+        self.fly.assert_not_called()
+
+    def test_wrong_settings_are_refused_before_flying(self):
+        water = {"burning_cells": True, "max_stacked_drops": None}
+        for changes, message in [
+                ({"fleet_size": 1}, "needs 2 aircraft"),
+                ({"water_model": {**water, "burning_cells": False}}, "water on burning cells"),
+                ({"water_model": {**water, "max_stacked_drops": 1}}, "no cap"),
+                ({"water_model": {"burning_cells": True}}, "no cap"),
+                ({"water_model": {}}, "water on burning cells"),
+                ({"artifact": {}}, "not the one named by its training report")]:
+            with self.subTest(changes=changes):
+                self.bind(**changes)
+                self.assert_refused(message)
+
+    def test_checkpoint_and_maps_must_be_the_ones_of_the_report(self):
+        report = read_json_object(self.runs / "report.json")
+        for field, value, message in [("checkpoint_sha256", "another", "not the one named"),
+                                      ("auxiliary_sha256", {"learned_hold": "another"}, "maps are not the ones")]:
+            with self.subTest(field=field):
+                self.bind(artifact={**report["artifact"], field: value})
+                self.assert_refused(message)
+
+    def test_seeds_need_their_own_checkpoint_and_the_same_settings(self):
+        self.recipe["checkpoints"]["seed2"] = dict(self.recipe["checkpoints"]["seed1"])
+        self.assert_refused("same checkpoint")
+        self.recipe["checkpoints"]["seed2"] = self.artifact("weights2.pt", "second checkpoint")
+        self.recipe["checkpoints"]["seed2"]["training_report"] = self.recipe["checkpoints"]["seed1"]["training_report"]
+        self.assert_refused("seed2: the checkpoint is not the one named")
+        self.bind("seed2", "report2.json", skip_forced=True)
+        self.assert_refused("do not share")
+        self.bind("seed2", "report2.json")
+        self.freeze()
+        self.rehearse()
+        self.assertEqual(sorted(self.fly.call_args.args[0].checkpoints), ["seed1", "seed2"])
+
+    def test_every_case_is_checked_before_the_first_flight(self):
+        for edit, message in [
+                (lambda case: case["fire"].update(horizon_s=1800), "horizon of 3600 s"),
+                (lambda case: case["fire"].pop("spread_distance"), "along_slope"),
+                (lambda case: case["water_model"].clear(), "record_held_burning_drops")]:
+            with self.subTest(message=message):
+                self.make_family("training", "development", self.training,
+                                 lambda case: edit(case) if case["scenario_id"] == "TRAIN2_AOI01-1" else None)
+                self.assert_refused(f"TRAIN2_AOI01-1: the test needs .*{message}")
+
+    def test_wrong_final_case_is_refused_before_the_opening_is_used(self):
+        self.make_family("final-test", "final_test", self.final_areas,
+                         lambda case: case["fire"].update(horizon_s=1800))
+        self.freeze()
+        self.rehearse()
+        with self.assertRaisesRegex(ValueError, "horizon"):
+            self.opening()
+        self.assertFalse(self.opened.exists())
+        self.assertEqual(self.fly.call_count, 1)
 
     def test_open_rechecks_inputs_after_the_rehearsal(self):
         self.rehearse()

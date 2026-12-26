@@ -79,7 +79,8 @@ An order is `DROP` on a cell, `RETURN_TO_REFILL` or `HOLD`. `policies.candidate_
 - **Image:** the Sentinel-2 picture from before the fire, at 4 pixels per cell, with the burning, burned and treated cells drawn over it, and a fourth channel with the simulated thermal band. The fire reaches the network through it.
 - **Per cell:** height and its two slopes, fuel family (seven), treated cells, distance to the aircraft that decides and to the other one, the cells other aircraft are flying to, and two learned maps: fire speed, and the probability of arrival in ten minutes and by the end.
 - **For the whole grid:** wind, temperature and humidity when there is a station, the six moistures, water on board, refill time, the share of the hour gone and a summary of the other aircraft.
-- **Per possible drop:** drops already there, neighbours reached, distances, brightness, slope, wind and fuel of the front that reaches it, and the learned effect of the water it has and of one more drop.
+- **Per possible drop:** drops already there, neighbours reached, distances, brightness, slope, wind and fuel of the front that reaches it, and the learned effect of the water it has and of one more drop. For water on a burning cell, most of these describe the unburned neighbour that the drop protects; a flag and the drops on the burning cell, up to three, describe the cell itself.
+- **Per possible drop, with `--target-state`:** four more values, all of the cell that gets the water, so that the network has what the finishing rules sort by. Brightness is `thermal_byte` / 255; time burning is in hours, at most 4; the distance to the aircraft is divided by 10 km, at most 5; the drops *n* on the burning cell enter as *n* / (*n* + 3), which keeps 3, 4 and more apart. Brightness, time and drops are zero for a cell that is not burning. The downwind value of the list above already orders the drops as the rules do. A network keeps the setting it was trained with.
 
 The spread formula, kW/m and the water limits are not inputs. Two things come close and are stated with the results: the brightness is computed from the simulator's intensity, and after a drop everybody sees whether the cell went out.
 
@@ -96,7 +97,7 @@ The spread formula, kW/m and the water limits are not inputs. Two things come cl
 - **Reward:** at each step, how much less the fire grew than with the downwind heuristic in the same scenario, in hectares (D-81). Without discount (D-80), its sum is the difference in final area.
 - **Branched advantages** (D-85, `pandion.vine`): the simulator returns to four decisions of each episode, tries four sampled orders in each, and follows every one to the end with the same random numbers. The areas burned say which order was better. It is used only while training: nothing is simulated when a network decides.
 - **Turned copies** (D-65): seven of every eight episodes fly a turned or mirrored scenario.
-- **Weights kept:** every 25 updates the network flies four selection fires that it does not train on, and the best weights are saved (D-66, D-84).
+- **Weights kept:** every 25 updates the network flies four selection fires that it does not train on, and the best weights are saved (D-66, D-84). `--keep-last-evaluations` also keeps those of the last evaluations.
 - **Workers:** simulators run in CPU processes and the learning on the GPU. Flights on the CPU repeat bit by bit. Learning on an Apple GPU may differ by rounding (D-148).
 - **Interruptions:** `--state` saves everything needed to go on exactly (D-134). `--resume` only loads weights.
 

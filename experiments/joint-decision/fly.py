@@ -68,7 +68,8 @@ def task(item: tuple) -> dict:
     config = inference_config(report)
     shared = {"input_mode": config["input_mode"], "imagery_dir": imagery, "include_ros": config["include_ros"],
               "include_thermal": config["include_thermal"], "measured_intensity": bool(config.get("measured_intensity", False)),
-              **{key: config.get(key) for key in ("learned_speed", "learned_hold", "learned_burn")}}
+              **{key: config.get(key) for key in ("learned_speed", "learned_hold", "learned_burn")},
+              "target_state": bool(config.get("target_state"))}
     row = {"scenario_id": scenario["scenario_id"], "activation_id": scenario["activation_id"]}
     for path in weights.values():
         if path not in _MODELS:

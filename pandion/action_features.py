@@ -13,7 +13,7 @@ from .environment import MOISTURE_KEYS
 from .geographic_integrated import NEIGHBORS, drops_needed
 from .learned_hold import risk_before_and_after
 from .parametric_actions import ParametricActionMapper
-from .policies import _observed_burning, drop_count_scale, treated_counts
+from .policies import MAX_STACKED_DROPS, _observed_burning, drop_count_scale, treated_counts
 
 ACTION_FEATURE_NAMES = ("valid", "stacked", "need_one", "need_three", "breach", "remaining",
                         "sufficient", "reached_neighbours", "aircraft_distance", "water_distance",
@@ -21,6 +21,11 @@ ACTION_FEATURE_NAMES = ("valid", "stacked", "need_one", "need_three", "breach", 
 NUM_ACTION_FEATURES = len(ACTION_FEATURE_NAMES)
 BURNING_FEATURE_NAMES = ("target_burning", "burning_stacked")
 WATER_DISTANCE_SCALE_M = 20000.0
+# Optional columns (``--target-state``): what the finishing rules read about the cell that gets the water.
+# Brightness byte / 255, hours burning (at most 4), distance to the aircraft / 10 km (at most 5) and drops on
+# the burning cell as n / (n + 3), which keeps 3, 4 and more apart.
+TARGET_STATE_NAMES = ("own_brightness", "own_burning_time", "own_distance", "own_burning_drops")
+TARGET_STATE_DISTANCE_SCALE_M = 10000.0
 
 
 class ObservedFireBehavior:
@@ -178,6 +183,29 @@ def action_feature_array(observation: dict, mapper: ParametricActionMapper,
         if burning_enabled:
             row[-2] = direct
             row[-1] = min(burning_counts.get((r, c), 0) / limit, 1.0)
+    return out
+
+
+def target_state_array(observation: dict, mapper: ParametricActionMapper, details: dict) -> np.ndarray:
+    """float32 [mapper.num_actions - 2, len(TARGET_STATE_NAMES)]; row i describes the cell that gets the water of
+    action i + 2. Unlike the other columns of a direct target, nothing here is about the neighbour it protects.
+    Brightness, time and drops are zero unless that cell is seen burning."""
+    out = np.zeros((mapper.num_actions - 2, len(TARGET_STATE_NAMES)), dtype=np.float32)
+    aircraft = observation["aircraft"]
+    if aircraft["phase"] != "idle" or aircraft["water_l"] <= 0:
+        return out
+    cells, size = observation["fire"]["cells"], mapper.cell_size_m
+    ax, ay = (float(v) for v in aircraft["position_m"])
+    direct_attack = observation.get("water_on_burning", False)
+    drops = Counter(map(tuple, observation.get("known_burning_drops", [])))
+    for index, (r, c, *_) in details.items():
+        row = out[index - 2]
+        row[2] = min(hypot(c * size - ax, r * size - ay) / TARGET_STATE_DISTANCE_SCALE_M, 5.0)
+        if direct_attack and _observed_burning(cells[r][c]):
+            burning_s = float(observation["time_s"]) - float(cells[r][c].get("arrival_time_s") or 0.0)
+            row[0] = (cells[r][c].get("thermal_byte") or 0) / 255.0
+            row[1] = min(max(burning_s, 0.0) / 3600.0, 4.0)
+            row[3] = drops[r, c] / (drops[r, c] + MAX_STACKED_DROPS)
     return out
 
 

@@ -156,6 +156,26 @@ class TestVineEpisode(unittest.TestCase):
             self.assertEqual(len(branch["log_probs"]), 3)
             self.assertEqual(len(branch["returns"]), 3)
 
+    def test_fixed_fire_tail_has_the_same_branch_return(self):
+        from pandion.geographic_training_env import GeographicTrainingEnv
+        from pandion.vine import _continue, _new_env
+
+        scenario = _scenario()
+        scenario["fire"]["fuel_grid"] = [[0] * scenario["grid"]["cols"] for _ in range(scenario["grid"]["rows"])]
+        options = {"drop_bonus_per_cell": 0.0, "reward_reference": "heuristic", "input_mode": "cells",
+                   "_branch_return_only": True}
+        # Reference grows at two different steps after this branch's fire has stopped.
+        with patch("pandion.geographic_training_env.reference_area_curve",
+                   return_value=lambda time_s: float((time_s >= 120) + (time_s >= 240))):
+            env, _, mapper, inputs = _new_env(scenario, self.model, options)
+            self.assertEqual(env._remaining_branch_reward(), 2.0)
+            shortened = _continue(self.model, env, mapper, inputs, 0, None, 42, True, None)
+            env, _, mapper, inputs = _new_env(scenario, self.model, options)
+            with patch.object(GeographicTrainingEnv, "_remaining_branch_reward", return_value=None):
+                full = _continue(self.model, env, mapper, inputs, 0, None, 42, True, None)
+            self.assertEqual(shortened.hex(), full.hex())
+            self.assertEqual(shortened, 2.0)
+
     @unittest.skipUnless(hasattr(__import__("os"), "fork"), "needs os.fork")
     def test_snapshot_branching_matches_replay(self):
         n = len(self.actions)

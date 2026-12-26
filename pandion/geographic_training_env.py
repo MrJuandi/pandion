@@ -117,6 +117,7 @@ class GeographicTrainingEnv:
         self._action_mode = action_mode
         self._reward_reference = reward_reference
         self._record_observations = bool(record_observations)
+        self._branch_growth_pending: list[bool] | None = None
         self._share_observations = bool(share_observations)
         self._burning_frontier = action_mode == "frontier" and bool(scenario.get("water_model", {}).get("burning_cells"))
         self.frontier_truncated_decisions = 0
@@ -180,15 +181,17 @@ class GeographicTrainingEnv:
             raise RuntimeError("replay is available after the episode terminates")
         return deepcopy(self._replay)
 
-    def reset(self, *, seed: int | None = None) -> dict:
+    def reset(self, *, seed: int | None = None, _branch_return_only: bool = False) -> dict:
         """Reset to the scenario seed; a supplied seed must match its metadata."""
         if seed is not None and seed != self._scenario.get("seed"):
             raise ValueError("reset seed must match scenario seed for reproducible replay")
         self._terminated = False
         self._replay = None
         self.frontier_truncated_decisions = 0
+        self._branch_growth_pending = [True] if _branch_return_only and self._drop_bonus_per_cell <= 0 else None
         self._episode = geographic_episode(self._scenario, "heuristic", truncated=True,
-                                           record_observations=self._record_observations)
+                                           record_observations=self._record_observations,
+                                           _branch_growth_pending=self._branch_growth_pending)
         observation, self._area_ha, drops = self._advance(None)
         self._drop_count = len(drops)
         self._terminated = observation is None
@@ -197,6 +200,20 @@ class GeographicTrainingEnv:
                            if self._reward_reference else None)
         self._reference_time = float(observation["time_s"]) if observation is not None else 0.0
         return self._delivered()
+
+    def _remaining_branch_reward(self) -> float | None:
+        """Return the exact remaining reward when every continuation leaves the fire area fixed."""
+        if self._branch_growth_pending is None or self._branch_growth_pending[0]:
+            return None
+        if self._reference is None:
+            return -0.0
+        remaining = self._reference(float(self._scenario["fire"]["horizon_s"])) - self._reference(self._reference_time)
+        grid = self._scenario["grid"]
+        cell_area = float(grid["cell_size_m"]) ** 2 / 10000.0
+        # Integral areas below the exact integer limit allow the reference increments to telescope bit for bit.
+        if remaining == 0 or (cell_area.is_integer() and grid["rows"] * grid["cols"] * cell_area < 2**52):
+            return remaining
+        return None
 
     def _delivered(self) -> dict:
         """The current observation for the caller: a copy, or the very one when it is shared."""

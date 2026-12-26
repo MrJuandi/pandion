@@ -16,7 +16,7 @@ Where the data comes from, which parts are real and which are invented, and what
 | Part of a scenario | Kind | Detail |
 |---|---|---|
 | Place and burnt area | **Observed** | Copernicus map made from a satellite image after the fire. It limits where the simulated fires start; it is not a history of how the fire spread |
-| Heights | **Observed** | IGN (Spain) or Copernicus GLO-30 (elsewhere), which includes trees and buildings. The published families have heights displaced by up to 95 m, with [no measurable effect](EVALUATION.md#displaced-elevations-d-113-2026-12-22) |
+| Heights | **Observed** | IGN (Spain) or Copernicus GLO-30 (elsewhere), which includes trees and buildings. The families of the main configuration have heights displaced by up to 95 m, with [no measurable effect](EVALUATION.md#displaced-elevations-d-113-2026-12-22). The [corrected baseline](../experiments/corrected-family/README.md#the-corrected-baseline) has them read again (D-160) |
 | Water point | **Observed** | A lake, a reservoir or, since D-151, the sea, large enough for a CL-415 (D-70). Waves and depth are not known |
 | Imagery | **Observed** | Sentinel-2, weeks before the fire |
 | Vegetation | **Inferred** | Land cover translated to Scott and Burgan fuels with a written table. Land cover is not a measured fuel load. Code 0 mixes water, bare ground and missing data |
@@ -39,7 +39,7 @@ One activation is one Copernicus request, and it can have several mapped areas. 
 | Main configuration: choosing the weights | EMSR457, EMSR632, EMSR719, EMSR892, 128 scenarios | In use |
 | Main configuration: unseen | EMSR837 (nine areas) and EMSR590, 312 scenarios | Flown many times: they cannot confirm anything new |
 | Reserved test | EMSR592 and EMSR600, 24 scenarios | [Opened once](RESERVED_TEST.md) on 2026-12-24, used up |
-| New, for training | EMSR678 and EMSR812 (D-153), and 21 more (D-155) | [Ready](NEW_FIRES.md#more-training-areas-2026-12-26), not trained on |
+| New, for training | EMSR678 and EMSR812 (D-153), and 21 more (D-155) | Used in the [training of 2026-12-26](NEXT_TRAINING.md#step-3-in-detail). Ten of them are now [set apart to compare](NEXT_TRAINING.md#step-5-in-detail) (D-160) |
 | New, final test | Ten areas (D-152) | [Closed](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25): no rule or network may fly them |
 
 All of EMSR837 and EMSR881 stayed out of the [training of 2026-12-26](NEXT_TRAINING.md#step-3-in-detail).
