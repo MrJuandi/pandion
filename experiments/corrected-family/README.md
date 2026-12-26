@@ -20,7 +20,7 @@ EMSR837 AOI17 and EMSR881 each lose 32 cases because they have 21 and 73 eligibl
 
 Commit `acd6186` changed which land cover is eligible for ignition. Of the 4,173 October foci in 1,392 cases across 45 areas, including the two excluded areas, zero failed today's eligibility rule. The list of affected cases is empty, so the eligible-foci-only comparison gives the same numbers.
 
-The separate EMSR678 AOI01 and EMSR812 AOI01 training folder adds 64 cases and has the same family (`nightjar-geographic-multi-ignition-family-0.2`) and scenario (`nightjar-geographic-scenario-0.2`) schemas. Their experimental seed is 0. The two areas have 415 and 300 eligible starting cells per parent, respectively. Both sets have compatible split entries and disjoint IDs and seeds. The October images still match the 43 retained area grids, and the 64 new cases match their own images. The loader accepts one family directory at a time. The current CLI needs a single manifest and development directory with both sets of cases, and a single imagery manifest and directory for image training. The learned maps still need to be fitted again before training.
+The separate EMSR678 AOI01 and EMSR812 AOI01 training folder adds 64 cases and has the same family (`nightjar-geographic-multi-ignition-family-0.2`) and scenario (`nightjar-geographic-scenario-0.2`) schemas. Their experimental seed is 0. The two areas have 415 and 300 eligible starting cells per parent, respectively. Both sets have compatible split entries and disjoint IDs and seeds. The October images still match the 43 retained area grids, and the 64 new cases match their own images. The [joined inputs](#inputs-for-training) add both sets of new training areas before the learned maps are fitted again.
 
 ## Flights
 
@@ -95,8 +95,28 @@ The simulator and controllers are from `a2c7ad0`. The run used Python 3.12.8, Nu
 
 The staged family check took 34.96 s. Repeating the check with `--family "$OUT/family"` took 41.78 s. The first 480-case shard ran for 34 min 29 s including a 10 min 14 s pause while the full suite used subprocesses. The second shard took 1,431.16 s and the summary took 8.65 s. The full suite ran 962 tests with four skipped in 964.20 s wall time. The focused runs passed five experiment tests in 5.89 s and seven documentation tests in 6.70 s.
 
-## Proposed documentation
+## Inputs for training
 
-**DECISIONS.** Apply the corrected slope distance and held-drop accounting to the recorded October cases so both physics settings see the same starts and wind. Hold out EMSR837 AOI17 and EMSR881 from the corrected family pending a decision on their starting cells. Keep the two new training areas in their own compatible family.
+Join the October family and both sets of new training areas. The assembler verifies case hashes, registered source identity, corrected fields, unique IDs and unique seeds. It checks each case against its 4-pixel-per-cell image and preserves the development, validation and reserved splits. It refuses final-test cases. Set `RUNS` and `PYTHON` as above and use new output directories.
 
-**NEXT_TRAINING, step 3.** Corrected cases and training-only rule flights are ready. Across 960 paired cases the rule order by mean burned area stayed the same. Before training, assemble the development inputs from both families and fit the learned maps again.
+```sh
+OUT="$RUNS/corrected-family-20261226"
+NEW="$RUNS/new-fires-20261224"
+MORE="$RUNS/more-training-20261226"
+PYTHONPATH=. "$PYTHON" experiments/corrected-family/assemble.py \
+  --family "$OUT/family" --images "$RUNS/geographic-imagery-s2-d73-px4-20261006" \
+  --extra "$NEW/corrected-20261225/training" "$NEW/images-20261225/px4" \
+  --extra "$MORE/training" "$MORE/images/px4" \
+  --out-family "$OUT/training-family" --out-images "$OUT/training-images"
+```
+
+The corrected map collection excludes EMSR837, EMSR590, EMSR592, EMSR600, the four selection fires and every final-test activation. It uses two aircraft and free water on burning cells, as in the training recipe. The speed fit holds out a seeded subset of the eligible activations for stopping. One set of maps goes in `maps-all`, using the standard fit without turns (D-140). The probe command uses one process and takes every 257th eligible case. Fitting refuses collections made with this subsampling.
+
+```sh
+PYTHONPATH=. OMP_NUM_THREADS=1 "$PYTHON" experiments/generalisation/fit_maps.py collect \
+  --corrected --scenarios-dir "$OUT/training-family" --data "$OUT/map-probe" --workers 1 --every 257
+```
+
+The joined family has 2,016 development cases, 24 validation cases and 24 reserved cases. The loaders verified all 2,064 cases against 66 images. The one-process probe collected 7 of the 1,632 eligible cases in 74 s after loading and setup (138 s wall time) and wrote 10.1 MiB. A linear estimate is **4 h 49 min and 2.30 GiB** for all eligible cases on one low-priority process. Growth and the number of recorded water effects vary by case. The estimate covers collection alone. Records are in `assembly-check.json`, `map-probe/collected.json` and `map-probe-projection.json` under `OUT`.
+
+After approval, `experiments/generalisation/run_maps.sh --corrected` takes `FAMILY="$OUT/training-family"`, `OUT` and `PYTHON` and runs the full collection and one fit. The corrected `train.sh SEED` launcher takes `RUNS` and `PYTHON`, requires the chosen `UPDATES`, sets `HOLDOUT=""` and `EXCLUDE=EMSR837`, and saves a state per seed. The decision and reporting criterion are in [NEXT_TRAINING](../../docs/NEXT_TRAINING.md#step-3-in-detail).

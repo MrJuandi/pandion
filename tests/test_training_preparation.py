@@ -1,0 +1,171 @@
+"""Family and map boundaries and the corrected training launcher."""
+from importlib import import_module
+import json
+import os
+from pathlib import Path
+import pickle
+import shlex
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+from pandion.cems_catalog import incidents_for_split
+from pandion.geographic_family import canonical_hash
+from pandion.geographic_ppo import load_geographic_split
+from pandion.imagery_acquire import SCHEMA_VERSION as IMAGERY_SCHEMA, load_activation_image
+from pandion.multi_ignition_family import SCHEMA_VERSION
+from pandion.policy_artifact import file_hash
+from test_corrected_family import scenario, write_fixture
+
+assembly = import_module("experiments.corrected-family.assemble")
+maps = import_module("experiments.generalisation.fit_maps")
+ROOT = Path(__file__).resolve().parents[1]
+SELECTION = ("EMSR719", "EMSR632", "EMSR892", "EMSR457")
+PROTECTED = ("EMSR837_AOI06", "EMSR590", "EMSR592", "EMSR600", *SELECTION, *incidents_for_split("final_test"))
+
+
+class AssemblyTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def inputs(self, name, memberships):
+        family, images = self.root / name, self.root / f"{name}-images"
+        images.mkdir()
+        sources = {}
+        splits = {}
+        for split, area, seed in memberships:
+            case = scenario(area, split, area.lower())
+            grid = {"rows": 30, "cols": 30, "cell_size_m": 100,
+                    "origin_utm_easting_m": 500000, "origin_utm_northing_m": 4500000}
+            case.update(grid=grid, crs={"code": "EPSG:25830"}, seed=seed,
+                        water_model={"record_held_burning_drops": True})
+            case["fire"]["spread_distance"] = "along_slope"
+            case["provenance"]["ignition_candidate_count"] = 100
+            case["scenario_hash"] = canonical_hash(case)
+            splits.setdefault(split, []).append(case)
+            array = images / f"{area.lower()}.npy"
+            np.save(array, np.zeros((120, 120, 3), dtype=np.uint8))
+            sources[area] = {"array": array.name, "array_sha256": file_hash(array), "px_per_cell": 4,
+                             "grid": grid, "crs": "EPSG:25830"}
+        write_fixture(family, splits, family_id=name, schema_version=SCHEMA_VERSION)
+        (images / "sources.json").write_text(json.dumps({"schema_version": IMAGERY_SCHEMA, "activations": sources}))
+        return family, images
+
+    def test_merge_preserves_all_splits_and_copies_only_member_images(self):
+        source = self.inputs("base", [("development", "EMSR365", 1), ("validation", "EMSR590", 2),
+                                      ("reserved", "EMSR592", 3)])
+        extra = self.inputs("extra", [("development", "EMSR678_AOI01", 4)])
+        manifest = extra[1] / "sources.json"
+        value = json.loads(manifest.read_text())
+        value["activations"]["EMSR673_AOI01"] = {**value["activations"]["EMSR678_AOI01"], "array": "unused.npy"}
+        manifest.write_text(json.dumps(value))
+        family, images = self.root / "combined", self.root / "combined-images"
+        result = assembly.assemble([source, extra], family, images)
+        self.assertEqual(result["counts"], {"development": 2, "validation": 1, "reserved": 1, "total": 4})
+        self.assertEqual(set(json.loads((images / "sources.json").read_text())["activations"]),
+                         {"EMSR365", "EMSR590", "EMSR592", "EMSR678_AOI01"})
+        for split in ("development", "validation", "reserved"):
+            for case in load_geographic_split(split, family):
+                self.assertEqual(load_activation_image(images, case).shape, (120, 120, 3))
+        with self.assertRaisesRegex(ValueError, "new directory"):
+            assembly.assemble([source], family, images)
+
+    def test_final_test_member_and_directory_are_refused(self):
+        family, images = self.root / "combined", self.root / "combined-images"
+        final = self.inputs("final", [("development", "EMSR673_AOI01", 1)])
+        normal = self.inputs("normal", [("development", "EMSR365", 2)])
+        (normal[0] / "final_test").mkdir()
+        for source in (final, normal):
+            with self.assertRaisesRegex(ValueError, "final_test"):
+                assembly.assemble([source], family, images)
+        self.assertFalse(family.exists())
+        self.assertFalse(images.exists())
+
+    def test_seed_collision_and_bad_hashes_are_refused(self):
+        family, images = self.root / "combined", self.root / "combined-images"
+        source = self.inputs("base", [("development", "EMSR365", 1)])
+        extra = self.inputs("extra", [("development", "EMSR678_AOI01", 1)])
+        with self.assertRaisesRegex(ValueError, "duplicate seed"):
+            assembly.assemble([source, extra], family, images)
+        asset = next(source[1].glob("*.npy"))
+        asset.write_bytes(asset.read_bytes() + b"bad")
+        with self.assertRaisesRegex(ValueError, "imagery hash mismatch"):
+            assembly.assemble([source], family, images)
+        case = next((source[0] / "development").glob("*.json"))
+        case.write_text(case.read_text().replace('"seed": 1', '"seed": 2'))
+        with self.assertRaisesRegex(ValueError, "Scenario.*hash mismatch"):
+            assembly.assemble([source], family, images)
+        self.assertFalse(family.exists())
+        self.assertFalse(images.exists())
+
+
+class MapBoundaryTests(unittest.TestCase):
+    def test_corrected_collection_excludes_every_protected_fire_before_fleet_setup(self):
+        cases = [{"activation_id": area, "fire": {"spread_distance": "along_slope"},
+                  "water_model": {"record_held_burning_drops": True}} for area in (*PROTECTED, "EMSR365")]
+        with patch("pandion.geographic_ppo.load_geographic_split", return_value=cases) as load:
+            with patch("pandion.geographic_ppo.with_fleet", side_effect=lambda scenarios, _: scenarios):
+                actual = maps.collection_cases(Path("joined"), corrected=True)
+        load.assert_called_once_with("development", Path("joined"))
+        self.assertEqual([case["activation_id"] for case in actual], ["EMSR365"])
+        self.assertEqual(actual[0]["water_model"], {"record_held_burning_drops": True, "burning_cells": True,
+                                                     "max_stacked_drops": None})
+
+    def test_corrected_fit_checks_each_map_input_before_fitting(self):
+        with TemporaryDirectory() as directory:
+            data = Path(directory)
+            (data / "collected.json").write_text('{"corrected": true, "every": 1}')
+            for area in PROTECTED:
+                with self.subTest(area=area):
+                    with self.assertRaisesRegex(ValueError, "protected fires"):
+                        maps._speed_partition([area, "EMSR365", "EMSR375"], (), True)
+            np.save(data / "arrival_fire.npy", ["EMSR719"])
+            np.savez(data / "hold.npz", fire=["EMSR365"])
+            with self.assertRaisesRegex(ValueError, "protected fires.*EMSR719"):
+                maps.fit(data, data / "map", (), corrected=True)
+            np.save(data / "arrival_fire.npy", ["EMSR365"])
+            np.savez(data / "hold.npz", fire=["EMSR837_AOI06"])
+            with self.assertRaisesRegex(ValueError, "protected fires.*EMSR837"):
+                maps.fit(data, data / "map", (), corrected=True)
+            np.savez(data / "hold.npz", fire=["EMSR365"])
+            (data / "speed.pkl").write_bytes(pickle.dumps([{"activation_id": "EMSR590"}]))
+            with self.assertRaisesRegex(ValueError, "protected fires.*EMSR590"):
+                maps.fit(data, data / "map", (), corrected=True)
+        groups = ["EMSR365", "EMSR365", "EMSR375", "EMSR678"]
+        train, stop = maps._speed_partition(groups, (), True)
+        self.assertEqual(train | stop, set(range(len(groups))))
+        self.assertFalse({groups[i] for i in train} & {groups[i] for i in stop})
+
+
+class LauncherTests(unittest.TestCase):
+    def test_corrected_launcher_refuses_missing_length_and_uses_headline_recipe(self):
+        with TemporaryDirectory() as directory:
+            stub = Path(directory) / "python"
+            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            stub.chmod(0o700)
+            env = {"PATH": os.environ["PATH"], "PYTHON": str(stub), "RUNS": directory, "OUT": f"{directory}/out"}
+            launch = ROOT / "experiments/corrected-family/train.sh"
+            missing = subprocess.run([launch, "42"], env=env, capture_output=True, text=True)
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("UPDATES", missing.stderr)
+            self.assertFalse(Path(env["OUT"]).exists())
+            got = subprocess.check_output([launch, "42"], env={**env, "UPDATES": "250"}, text=True).splitlines()
+            base = f"{directory}/corrected-family-20261226"
+            expected = shlex.split(f"""-u -m pandion.geographic_ppo --select --candidates 1
+              --scenarios-dir {base}/training-family --imagery-dir {base}/training-images --device auto
+              --ppo-epochs 4 --minibatches 4 --gae-lambda 0.95 --reward-scaling --target-kl 0.02
+              --entropy-coef 0.01 --entropy-coef-final 0.001 --input-mode image --thermal --measured-intensity
+              --action-mode frontier --fleet-size 2 --skip-forced --drop-bonus 0 --augment --slot-features
+              --drop-distances 0 --gamma 1.0 --reward-reference heuristic --action-features --action-skip
+              --learned-speed {base}/maps-all/learned_spread.npz --learned-hold {base}/maps-all/learned_hold.npz
+              --learned-burn {base}/maps-all/learned_arrival.npz --water-on-burning --drop-cap none
+              --exclude-activations EMSR837 --selection-activations EMSR719 EMSR892 EMSR632 EMSR457
+              --updates 250 --episodes-per-update 32 --checkpoint-every 25 --eval-every 25
+              --rollout-workers 9 --vine-states 4 --vine-actions 4 --seed 42 --state {directory}/out/seed42.state --continue-state
+              --checkpoint {directory}/out/seed42.pt --output {directory}/out/seed42.json --selection-reference""")
+            self.assertEqual(got, expected)

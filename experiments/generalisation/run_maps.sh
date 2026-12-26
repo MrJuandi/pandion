@@ -3,6 +3,7 @@
 #
 # usage: experiments/generalisation/run_maps.sh [--turns] FOLD...      (1 to 5)
 # environment (defaults in brackets): PYTHON [.venv/bin/python], RUNS [runs], OUT [$RUNS/generalisation-d126], DATA [$OUT/data], WORKERS [9]
+# With --corrected: set FAMILY to the assembled scenarios directory; fit one set of maps without turns.
 # With --turns: OUT [$RUNS/generalisation-turns], and DATA is the D-126 collection when OUT has none.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -22,6 +23,18 @@ if [ -n "$TURNS" ] && [ ! -f "$DEFAULT_DATA/collected.json" ] && [ -f "$RUNS/gen
 fi
 DATA=${DATA:-$DEFAULT_DATA}
 PYTHONPATH=$(cd "$HERE/../.." && pwd); export PYTHONPATH
+if [ "${1:-}" = --corrected ]; then
+  [ "$#" -eq 1 ] || { echo "usage: run_maps.sh --corrected" >&2; exit 2; }
+  : "${FAMILY:?set FAMILY to the assembled scenarios directory}"
+  [ "$OUT" != "$DEFAULT_OUT" ] || { echo "set OUT explicitly for corrected maps" >&2; exit 2; }
+  if [ ! -f "$DATA/collected.json" ]; then
+    OMP_NUM_THREADS=1 "$PYTHON" "$HERE/fit_maps.py" collect --corrected --scenarios-dir "$FAMILY" --data "$DATA" --workers "${WORKERS:-9}"
+  fi
+  if [ ! -f "$OUT/maps-all/maps.json" ]; then
+    "$PYTHON" "$HERE/fit_maps.py" fit --corrected --data "$DATA" --out "$OUT/maps-all"
+  fi
+  exit
+fi
 mkdir -p "$OUT"
 if [ ! -f "$DATA/collected.json" ]; then
   OMP_NUM_THREADS=1 "$PYTHON" "$HERE/fit_maps.py" collect --runs "$RUNS" --data "$DATA" --workers "${WORKERS:-9}"

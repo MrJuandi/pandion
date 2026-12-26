@@ -1,6 +1,6 @@
 # The next training: a proposal
 
-**Status: proposal of 2026-12-25. Only seed 42 of step 1 has been trained ([result](#step-1-in-detail)); the owner decides the rest.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
+**Status. The first paired result of step 1 is recorded below. The corrected training inputs are ready for [step 3](#step-3-in-detail). The owner decides the remaining work.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
 (D-126) ended "not clear" and does not change the order.
 
 ## What is known
@@ -42,7 +42,7 @@ An earlier attempt to go on from finished weights, with older inputs, gained not
 - **Where:** first on the selection fires, then once on fires that no training and no rule has used. EMSR837 and EMSR590 have been flown many times and can no longer confirm anything.
 - **How much:** at least 1 ha less on the cases that grow over 10 ha, with the t interval over mapped areas below 0.
 - **With how many areas:** taking the spread between today's areas and 16 cases in each, the mean of three networks needs about 6 new areas to show a difference of 3 ha
-  four times out of five, 10 for 2 ha and 31 for 1 ha. A single network needs 7 or 8, 12 to 14 and 42 to 50. There are [10 new difficult areas for the final test](NEW_FIRES.md#simulation-without-aircraft-and-draw-2026-12-25), and 2 for training.
+  four times out of five, 10 for 2 ha and 31 for 1 ha. A single network needs 7 or 8, 12 to 14 and 42 to 50. There are [10 new difficult areas for the final test](NEW_FIRES.md#simulation-without-aircraft-and-draw-2026-12-25), and [23 new areas for training](NEW_FIRES.md#more-training-areas-2026-12-26).
 
 ## Proposed order
 
@@ -50,9 +50,9 @@ One change at a time, with its criterion written before training.
 
 | # | What | Cost | Continue if |
 |---|---|---|---|
-| 1 | **Twice as long** ([detail](#step-1-in-detail)): the same recipe for 500 updates, against the same one for 250, seed 42 | About 4 hours the two, estimated from the measured update | The two conditions of the detail. Then seeds 43 and 44, about 6.5 hours more. **Seed 42 meets both**; seeds 43 and 44 wait for the owner |
+| 1 | **Twice as long** ([detail](#step-1-in-detail)): the same recipe for 500 updates, against the same one for 250, seed 42 | About 4 hours the two, estimated from the measured update | The two conditions of the detail. Then seeds 43 and 44, about 6.5 hours more. **Seed 42 meets both.** The three paired results decide the length |
 | 2 | **One network or two:** the four trainings left of [experiments/teams](../experiments/teams/README.md), with the length that step 1 chooses; its networks are the arm `one` | About 4.5 hours with 250 updates or 8.6 with 500, estimated from step 1; not started | Its own criterion |
-| 3 | **The corrected family** (D-129): slopes, enough starting cells in every area. New scenarios for the current areas (`--corrected`; the two new training areas are [ready](NEW_FIRES.md#cases-of-the-corrected-family-2026-12-25)), maps fitted again, rules flown again | About a day, and it ends the comparison with D-107 | Done once, with the recipe that comes out of 1 and 2 |
+| 3 | **The corrected family** ([detail](#step-3-in-detail)). The joined cases and images are ready. The learned maps need a fresh fit. | About 3 h 21–39 min at 250 updates or 6 h 27 min at 500 for three seeds, plus the maps | At least 1 ha less than the finishing rule on corrected selection cases, with the same sign in all three seeds |
 | 4 | **New difficult fires** for the final test, with the [criterion already written](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) | The 320 cases of the corrected family and their images are [ready](NEW_FIRES.md#cases-of-the-corrected-family-2026-12-25). Missing: the program that opens them once | Needed for any claim, whatever the recipe |
 
 ### Step 1 in detail
@@ -81,7 +81,7 @@ One pair cannot prove anything: the three D-107 networks differ by up to 0.6 ha 
 | 500 updates | 71.06, 70.41, 69.83 | **70.43** | 69.83 |
 | `finish_limited_heuristic` | | 71.19 | |
 
-The long one burns 2.18 ha less than the control and 0.76 less than the rule. By the criterion, seeds 43 and 44 are worth training, about 6.5 hours more; they wait for the owner.
+The long one burns 2.18 ha less than the control and 0.76 less than the rule. By the criterion, seeds 43 and 44 are worth training, about 6.5 hours more.
 Part of the 2.18 may be a weak control: the three D-107 networks, also of 250 updates, have means of 71.07, 71.54 and 71.68, so against them the long one gains 0.6 to 1.3 ha. They were trained with older code and only one zone of EMSR837 left out, so that comparison is a guide and not part of the criterion. One pair proves nothing, and these fires choose the weights. Reports: `runs/length-20261225`.
 
 **Commands.** The fires of EMSR837 are left out and not flown at the end, so that nothing is seen of them. Both run from one commit that includes D-148. They need the scenarios, images and learned maps in `runs/`, which are not published yet. Run the same command again after a stop: it goes on.
@@ -90,6 +90,18 @@ Part of the 2.18 may be a weak control: the three D-107 networks, also of 250 up
 UPDATES=250 HOLDOUT="" EXCLUDE=EMSR837 OUT=runs/length-250 STATE=runs/length-250/seed42.state experiments/headline-d107/train.sh 42
 UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 OUT=runs/length-500 STATE=runs/length-500/seed42.state experiments/headline-d107/train.sh 42
 ```
+
+### Step 3 in detail
+
+**What.** Train seeds 42, 43 and 44 from scratch on the corrected October family with the new training areas. Refit the speed, hold and arrival maps once with the same collection recipe and no turns (D-140). Keep EMSR837, EMSR590, EMSR592, EMSR600, the four selection fires and every final-test fire out of the collection and the fit. Use the same rule and aircraft settings when the training evaluates the corrected selection cases.
+
+**Why.** The corrected October comparison kept the order of the four rules across 960 paired cases. Step 3 asks whether a network can improve on the best rule under the corrected physics. It ends the comparison with D-107.
+
+**How long.** The logs in `runs/length-20261225` give 1 h 07–13 min per seed at 250 updates. At 500, seed 42 took 2 h 09 min and seed 43 took 2 h 22 min. Using the seed 42 reference for 500, estimate **3 h 21–39 min** at 250 or **6 h 27 min** at 500 for three seeds, excluding the map work. Each update samples 32 episodes and the scheduled evaluation still has 128 selection cases, so this estimate uses the same episode and evaluation counts. Changes in how cases burn can change the time per episode. The map collection flies every eligible case, so its time and disk estimates scale by that count. The map fit also depends on the collected data and has no timing measurement on this family.
+
+**How to know if it worked.** For each seed, average the mean burned hectares on all 128 corrected selection cases at the last three checkpoints (updates 200, 225 and 250, or 450, 475 and 500). The training evaluation flies `finish_limited_heuristic` on those same cases. The mean paired difference across three seeds must be at least 1 ha in favour of the network, with less area burned by the network in every seed. Selection fires choose the weights and confirm nothing. The final test confirms or rejects the result using its own criterion.
+
+**Still open for the owner.** Choose 250 or 500 updates after seeds 43 and 44 of step 1, and one network or two after step 2. Decide whether to admit the eight retained EMSR837 areas now that the final test is elsewhere, what to do with EMSR837 AOI17 and EMSR881, and whether to use the other inventory areas screened in `runs/more-training-20261226`.
 
 ### Two ideas that need a decision first
 
