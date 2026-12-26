@@ -282,6 +282,16 @@ The collected episode now also keeps the `softmax` probabilities of each decisio
 
 The saving depends on how often a branch meets a sequence already seen, which a network that still acts almost at random hardly ever does. In a tiny CPU training (two updates, four episodes each, 128 branch returns) the branches asked the network 282 times instead of 343 from a trained network, 18 % fewer, and 806 instead of 808 from new weights, with the same actions, returns and final weights. Those counts are from before branches with four equal actions stopped being flown. On top of that change the calls go from 217 to 202 and from 473 to 434 with two trained networks, 7 and 8 % fewer. Duration of a whole update: not measured yet.
 
+## Recorded flights copy less (2026-12-27)
+
+A recorded flight used to deep copy the whole observation at every decision. The simulator builds each observation anew, except the two lists of water drops, which keep growing. So the replay now keeps the observation itself and copies only those two lists. `tests/test_performance_equivalence.py` compares every record, after the flight, with the observation as it was at its decision, and fails if anything writes on one later.
+
+- `geographic_benchmark` and the network flights of `fleet_metrics` read no observation and no longer record them.
+- `workspace.decorate` sets only top-level keys and no longer copies the replay.
+- `replay_view.normalize_replay` leaves the grids it drops out of its copy.
+
+The results are meant to be the same bytes, apart from the generation time of a viewer page. Time and peak memory of the real commands: TO MEASURE.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.

@@ -497,6 +497,7 @@ def rollout_geographic(
     skip_forced: bool = False,
     inference_only: bool = False,
     replay_out: list[dict] | None = None,
+    record_observations: bool = True,
     reward_reference: str | None = None,
     trail: list | None = None,
 ) -> tuple[list[dict], dict[str, Any]]:
@@ -516,7 +517,8 @@ def rollout_geographic(
 
     The model's ``action_mode`` (tactical by default) selects the action mapper;
     ``input_mode`` selects legacy rasters or D-49 image inputs. ``trail`` receives, for each decision, what
-    ``vine_episode`` needs to branch there without asking the network again.
+    ``vine_episode`` needs to branch there without asking the network again. ``replay_out`` receives
+    the replay, with each decision's observation unless ``record_observations`` is False.
     """
     _require_torch()
     action_mode = getattr(model, "action_mode", "tactical")
@@ -527,7 +529,7 @@ def rollout_geographic(
     env = team_env(team_inputs.get("blind_team", False))(
         scenario, drop_bonus_per_cell=drop_bonus_per_cell, action_mode=action_mode,
         drop_distances=getattr(model, "drop_distances", (0,)), reward_reference=reward_reference,
-        record_observations=replay_out is not None, share_observations=True)
+        record_observations=record_observations and replay_out is not None, share_observations=True)
     observation = env.reset(seed=scenario.get("seed"))
     mapper = env.action_mapper()
     tensorizer = make_input_tensorizer(scenario, input_mode=input_mode, imagery_dir=imagery_dir,

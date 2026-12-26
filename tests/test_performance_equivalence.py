@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import pickle
+from random import Random
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -13,12 +14,18 @@ import numpy as np
 
 from pandion import geographic_integrated
 from pandion.action_features import target_feature_array
+from pandion.geographic_benchmark import run_geographic_benchmark
 from pandion.geographic_training_env import GeographicTrainingEnv, _copy, valid_geographic_actions
 from pandion.imagery_composite import _distance_to_nearest, state_masks
 from pandion.model import HAS_TORCH
 from pandion.parametric_actions import slot_masks
-from pandion.policies import _DROP_FOOTPRINT, _candidate_cells, _is_burnable_fuel, claimed_cells, full_cells
+from pandion.policies import (_DROP_FOOTPRINT, _candidate_cells, _is_burnable_fuel, candidate_cells, choose_order,
+                              claimed_cells, full_cells)
 from pandion.policy_inputs import GeographicInputTensorizer, fuel_family
+from pandion.replay_view import normalize_replay
+from pandion.viewer import build_viewer_html
+from pandion.workspace import decorate, static_map
+from tests.invariant_scenarios import RULES, scenario_for, wild_order
 from tests.test_geographic_integrated import growing_fire_scenario, with_weather
 
 PX = 4
@@ -217,6 +224,109 @@ class ObservationShortcuts(unittest.TestCase):
             for within in (0.0, 0.5, 1.0, 2.7, 10.0, 29.99, 1000.0, float(rng.random() * 40)):
                 plain = float(np.interp(within, np.concatenate([[0.0], minutes[:-1]]), np.concatenate([[0.0], probs[:-1, r, c]])))
                 self.assertEqual(reached_before(curves, r, c, within).hex(), plain.hex())
+
+
+class RecordedObservations(unittest.TestCase):
+    """A replay keeps the very objects of each observation, so nothing may write on them afterwards."""
+
+    def recorded_flight(self, scenario, rule, mode=None):
+        """Fly ``rule`` (or wild orders) and compare every record with the observation as it was when answered."""
+        rng = Random(scenario["seed"])
+        episode = geographic_integrated.geographic_episode(scenario, rule or "no_intervention", observation_mode=mode)
+        seen = []
+        try:
+            observation = next(episode)[0]
+            while True:
+                order = (wild_order(observation, rng) if rule is None else
+                         choose_order(rule, observation, candidates=candidate_cells(observation), rng=rng))
+                seen.append(json.dumps(observation))
+                observation = episode.send(order)[0]
+        except StopIteration as finished:
+            replay = finished.value
+        self.assert_recorded(replay, seen)
+        return replay
+
+    def assert_recorded(self, replay, seen):
+        records = [json.dumps(decision["observation"]) for decision in replay["decisions"]]
+        self.assertEqual(len(records), len(seen))
+        # The numbers of the changed decisions: a comparison of the texts themselves takes minutes to print.
+        self.assertEqual([i for i, (kept, then) in enumerate(zip(records, seen)) if kept != then], [])
+
+    def test_no_record_changes_after_its_decision(self):
+        found = set()
+        flights = [(scenario, rule, None) for scenario in several_flights()
+                   for rule in ("heuristic", "finish_limited_heuristic", "no_intervention")]
+        for seed in range(30):
+            scenario = scenario_for(seed)
+            if seed % 3 == 0:
+                for interval in scenario.get("environment", {}).get("forcing", []):
+                    interval["station_weather"] = {"air_temperature_c": 30.0, "wind_from_deg": 90.0}
+            flights += [(scenario, None if seed % 2 else RULES[seed // 2 % len(RULES)], mode)
+                        for mode in ("realtime", "scheduled")]
+        for index, (scenario, rule, mode) in enumerate(flights):
+            with self.subTest(flight=index, rule=rule, mode=mode):
+                replay = self.recorded_flight(scenario, rule, mode)
+                records = [decision["observation"] for decision in replay["decisions"]]
+                if not records:
+                    continue
+                for key in ("known_treated_cells", "known_burning_drops"):
+                    if len(records[0].get(key, [])) < len(records[-1].get(key, [])):
+                        found.add(key)
+                found |= {name for name, there in (
+                    ("delayed", any(c and c["age_s"] > 0 for r in records for row in r["fire"]["cells"] for c in row)),
+                    ("failed drop", any(drop.get("failed") for drop in replay["drops"])),
+                    ("lost aircraft", any(s.get("lost_at_s") is not None for s in replay["aircraft_initial_state"])),
+                    ("station", any("station_weather" in (r["environment_weather"] or {}) for r in records)),
+                    ("fleet", "fleet" in records[0]),
+                    ("put out", any(c and c["fire_detected"] and c.get("visible_state") == "burned"
+                                    for row in records[-1]["fire"]["cells"] for c in row))) if there}
+        self.assertEqual(found, {"known_treated_cells", "known_burning_drops", "delayed", "failed drop", "lost aircraft",
+                                 "station", "fleet", "put out"})
+
+    def test_an_environment_records_what_it_shares(self):
+        env = GeographicTrainingEnv(flight_scenario(), action_mode="frontier", drop_bonus_per_cell=0.0,
+                                    record_observations=True, share_observations=True)
+        observation, done, seen, step = env.reset(), False, [], 0
+        while not done:
+            seen.append(json.dumps(observation))
+            valid = [i for i, ok in enumerate(env.action_mapper().compute_mask(observation)) if ok]
+            observation, _, done, _ = env.step_discrete(valid[-1 - step % len(valid)])
+            step += 1
+        self.assert_recorded(env.replay, seen)
+
+    def test_the_workspace_chain_writes_on_neither_the_replay_nor_the_scenario(self):
+        scenario = flight_scenario()
+        scenario.update({"name": "test", "source_kind": "synthetic", "split": "development"})
+        scenario.setdefault("provenance", {})
+        replay = geographic_integrated.run_geographic_integrated(scenario, "heuristic")
+        for source in (replay, static_map(scenario)):
+            before, scenario_before = json.dumps(source), json.dumps(scenario)
+            decorated = decorate(source, scenario)
+            kept = json.dumps(decorated)
+            normalized = normalize_replay(decorated)
+            build_viewer_html([decorated])
+            self.assertEqual((json.dumps(source), json.dumps(scenario), json.dumps(decorated)),
+                             (before, scenario_before, kept))
+            # The viewer's copy is its own: a change to it reaches nothing else.
+            for decision in normalized["decisions"]:
+                decision["observation"]["fire_reports"].append("changed")
+                decision["observation"]["aircraft"]["position_m"].append("changed")
+            normalized["arrival_time_s"][0][0] = normalized["fuel_grid"][0][0] = "changed"
+            self.assertEqual(json.dumps(decorated), kept)
+
+    def test_the_benchmark_records_nothing_and_keeps_its_numbers(self):
+        scenario = flight_scenario(fleet=1)
+        plain = geographic_integrated.run_geographic_integrated
+        recording = []
+
+        def recorded(*args, **kwargs):
+            recording.append(kwargs.pop("_record_observations"))
+            return plain(*args, **kwargs)
+
+        with patch("pandion.geographic_benchmark.run_geographic_integrated", recorded):
+            expected = run_geographic_benchmark(scenario, random_seeds=(1,))
+        self.assertEqual(recording, [False] * 5)
+        self.assertEqual(run_geographic_benchmark(scenario, random_seeds=(1,)), expected)
 
 
 class InputShortcuts(unittest.TestCase):
