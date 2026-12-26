@@ -503,6 +503,46 @@ class TestGeographicPPO(unittest.TestCase):
             _, metrics = rollout_geographic(model, self.scenario, deterministic=True)
             self.assertAlmostEqual(metrics["final_burned_ha"], best, places=4)
 
+    def test_turned_fires_are_kept_only_until_their_update(self):
+        import gc
+        import weakref
+        from pandion.augmentation import augment_scenario
+
+        class Case(dict):
+            """A scenario that can tell whether it is still in memory."""
+
+        turned, most = [], 0
+
+        def turn(scenario, t):
+            nonlocal most
+            case = Case(augment_scenario(scenario, t))
+            turned.append(weakref.ref(case))
+            gc.collect()
+            most = max(most, sum(ref() is not None for ref in turned))
+            return case
+
+        random.seed(3)
+        torch.manual_seed(0)
+        with patch("pandion.augmentation.augment_scenario", turn):
+            train_geographic_ppo([self.scenario], updates=6, episodes_per_update=2, augment=True)
+        self.assertGreater(len(turned), 6)
+        self.assertLessEqual(most, 4)  # the fires of two updates
+
+    def test_a_fire_turned_ahead_is_not_turned_again(self):
+        from pandion.augmentation import augment_scenario
+        turned = []
+
+        def turn(scenario, t):
+            turned.append(t)
+            return augment_scenario(scenario, t)
+
+        random.seed(3)
+        torch.manual_seed(0)
+        with patch("pandion.augmentation.augment_scenario", turn):
+            train_geographic_ppo([self.scenario], updates=3, episodes_per_update=2, augment=True, rollout_workers=2,
+                                 input_mode="cells", gamma=1.0, vine_states=1, vine_actions=2, skip_forced=True)
+        self.assertLessEqual(len(turned), 6)
+
     def test_batched_training_combines_augmentation_slots_and_best_selection(self):
         from pandion.geographic_ppo import with_fleet
         from pandion.geographic_rollouts import rollout_geographic_batch

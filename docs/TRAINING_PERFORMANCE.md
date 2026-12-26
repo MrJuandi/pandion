@@ -266,6 +266,10 @@ Expected time for three seeds of 700 updates, scaling the 15 s per update of the
 
 Close other programs that use much memory, and if swap keeps growing train two together (`42:5 43:5`) and then the third alone.
 
+With `--augment` each training process kept every turned copy of a fire until the end: about 0.11 MB each, so about 1 GB a process after 700 updates of 32 episodes, computed from the draws and the size of 120 copies. Now it keeps those of the current draw. Turning one again takes about 3 ms, so less than 0.1 s an update. The results are the same.
+
+A branched decision whose four sampled actions are the same teaches nothing: its returns are equal and its advantages 0. The workers no longer fly it. In 16 training cases that was 22 to 31 % of the branched decisions of a trained network and 11 to 14 % of the branch steps; with new weights, almost none. On eight cases the branches used 11 and 15 % less CPU (two networks, one run each, machine busy). The advantages have the same bits. The duration of a whole update has not been measured.
+
 **Ideas that would change what is learned**, none done and none measured on this recipe: two PPO epochs instead of four (47 % less learning time in the [older probe](#additional-learner-experiments-2026-10-05)), fewer branches per decision, a smaller network, fewer selection flights (each stop takes about 14 s, so half as many would save about 3 minutes per seed of 700 updates) and leaving out the cases that never grow.
 
 Profiling one branch worker against nine and the inner loop of the simulator were not looked at in this round. Scripts and runs: `runs/full-review-20261226/speed`.
