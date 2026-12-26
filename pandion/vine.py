@@ -168,6 +168,7 @@ def vine_episode(
     device: Any = None,
     snapshot: bool = False,
     trail: list | None = None,
+    advantages_only: bool = False,
     **input_options: Any,
 ) -> list[dict[str, Any]]:
     """Branch one collected episode at the decisions ``chosen`` (indices into ``decision_actions``).
@@ -184,6 +185,10 @@ def vine_episode(
     (rollout workers), since a forked child must not use the GPU. ``trail`` holds the probabilities, their logarithms and
     the next recurrent state of every decision, kept while the episode was collected with the same weights on the
     same kind of process: the replay then only moves the simulator and does not ask the network again.
+
+    With ``advantages_only`` a forked decision whose sampled actions are all the same is not flown and its returns are
+    0: they are equal, so its leave-one-out advantages are 0 whatever they are. Only where rewards are whole hectares,
+    whose differences have no rounding.
     """
     if torch is None:  # pragma: no cover
         raise ImportError("vine sampling requires PyTorch")
@@ -192,7 +197,8 @@ def vine_episode(
     options = {"drop_bonus_per_cell": drop_bonus_per_cell, "reward_reference": reward_reference, **input_options}
     if snapshot:
         return _vine_episode_forked(model, scenario, decision_actions, chosen, branch_actions, seed,
-                                    skip_forced, options, device, trail)
+                                    skip_forced, options, device, trail,
+                                    advantages_only and drop_bonus_per_cell == 0 and _whole_hectares(scenario))
 
     # Pass 1: replay the episode up to the last chosen decision to get the policy and
     # recurrent state at each chosen decision.
@@ -237,9 +243,13 @@ def vine_episode(
     return results
 
 
+def _whole_hectares(scenario: dict) -> bool:
+    return (float(scenario["grid"]["cell_size_m"]) ** 2 / 10000.0).is_integer()
+
+
 def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int], chosen: list[int],
                          branch_actions: int, seed: int, skip_forced: bool, options: dict,
-                         device: Any, trail: list | None = None) -> list[dict[str, Any]]:
+                         device: Any, trail: list | None = None, skip_certain: bool = False) -> list[dict[str, Any]]:
     """``vine_episode`` with one replay: each branch is a forked child of the replaying process."""
     if not hasattr(os, "fork"):
         raise RuntimeError("snapshot branching needs os.fork")
@@ -274,7 +284,7 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
                 sampled = torch.multinomial(log_probs.exp().cpu(), branch_actions, replacement=True,
                                             generator=generator).tolist()
                 crn_seed = _mix(seed, decision, 1)
-                returns_by_action = {
+                returns_by_action = {sampled[0]: 0.0} if skip_certain and len(set(sampled)) == 1 else {
                     a: _forked_return(lambda a=a: _continue(model, env, mapper, tensorizer, a, next_state,
                                                             crn_seed, skip_forced, device, answers,
                                                             tuple(decision_actions[:decision])), answers)

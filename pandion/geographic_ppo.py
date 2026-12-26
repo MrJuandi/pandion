@@ -963,7 +963,7 @@ def _vine_task(task: tuple) -> list[dict[str, Any]]:
     _REFERENCE_CACHE.update(known["reference"])
     # Workers run on CPU, so branches can be forked from one replay (D-90); results are identical.
     snapshot = hasattr(os, "fork")
-    return vine_episode(model, scenario, decision_actions, chosen, snapshot=snapshot,
+    return vine_episode(model, scenario, decision_actions, chosen, snapshot=snapshot, advantages_only=True,
                         trail=_unpack_trail(known["trail"]) if snapshot else None, **vine_kwargs)
 
 
@@ -1282,9 +1282,13 @@ def train_geographic_ppo(
             if augment:
                 from .augmentation import NUM_TRANSFORMS, augment_scenario
                 keys = [(sc["scenario_id"], random.randrange(NUM_TRANSFORMS)) for sc in chosen]
+                # Only the last draw is kept: the next update asks again for the fires it looked ahead to.
+                drawn: dict[tuple[str, int], dict[str, Any]] = {}
                 for sc, key in zip(chosen, keys):
-                    if key not in augmented:
-                        augmented[key] = augment_scenario(sc, key[1])
+                    if key not in drawn:
+                        drawn[key] = augmented[key] if key in augmented else augment_scenario(sc, key[1])
+                augmented.clear()
+                augmented.update(drawn)
                 chosen = [augmented[key] for key in keys]
             return chosen
 
