@@ -959,7 +959,7 @@ def _vine_task(task: tuple) -> list[dict[str, Any]]:
     _REFERENCE_CACHE.update(known["reference"])
     # Workers run on CPU, so branches can be forked from one replay (D-90); results are identical.
     snapshot = hasattr(os, "fork")
-    return vine_episode(model, scenario, decision_actions, chosen, snapshot=snapshot,
+    return vine_episode(model, scenario, decision_actions, chosen, snapshot=snapshot, advantages_only=True,
                         trail=_unpack_trail(known["trail"]) if snapshot else None, **vine_kwargs)
 
 
