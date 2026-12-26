@@ -13,6 +13,7 @@ import numpy as np
 
 from pandion import geographic_integrated
 from pandion.action_features import target_feature_array
+from pandion.geographic_integrated import run_geographic_integrated
 from pandion.geographic_training_env import GeographicTrainingEnv, _copy, valid_geographic_actions
 from pandion.imagery_composite import _distance_to_nearest, state_masks
 from pandion.model import HAS_TORCH
@@ -76,6 +77,48 @@ def random_burn_net(path):
     np.savez(path, mu=np.zeros(NUM_CHANNELS, np.float32), sd=np.ones(NUM_CHANNELS, np.float32),
              minutes=np.array([1, 3, 10, 30, 1e9], np.float32),
              **{"net/" + n: (rng.normal(size=shape) * 0.1).astype(np.float32) for n, shape in names.items()})
+
+
+def hard_flights():
+    """Delayed observations, drops that fail and an aircraft that is lost, each with its observation mode."""
+    for name, mode in (("plain", "realtime"), ("delayed", "scheduled"), ("failures", "realtime"), ("lost", "realtime")):
+        scenario = flight_scenario()
+        if name == "delayed":
+            scenario["observation_schedule"] = [{"observed_at_s": t, "available_at_s": t + 600} for t in (0, 900, 1800)]
+        if name == "failures":
+            scenario["water_model"]["drop_failure"] = {"rate": 0.5, "seed": 1}
+        if name == "lost":
+            scenario["aircraft"]["fleet_available_until_s"] = [None, 600]
+        yield name, scenario, mode
+
+
+def without_observations(replay):
+    for decision in replay["decisions"]:
+        decision.pop("observation", None)
+    return json.dumps(replay)
+
+
+class UnreadFlights(unittest.TestCase):
+    """A flight whose observations nobody reads gives the replay of one that builds them."""
+
+    def test_no_intervention_without_recording_builds_no_observation_and_flies_the_same(self):
+        for name, scenario, mode in hard_flights():
+            with self.subTest(name):
+                # Orders of a rule, so that water is dropped whatever the policy of the replay.
+                orders = [d["order"] for d in run_geographic_integrated(scenario, "heuristic", observation_mode=mode)["decisions"]]
+                self.assertIn("DROP", {order["type"] for order in orders})
+                for actions in (None, orders):
+                    options = {"observation_mode": mode, "_actions": actions}
+                    recorded = run_geographic_integrated(scenario, "no_intervention", **options)
+                    with patch.object(geographic_integrated, "without_end", side_effect=AssertionError("observation built")):
+                        unread = run_geographic_integrated(scenario, "no_intervention", _record_observations=False, **options)
+                    self.assertEqual(json.dumps(unread), without_observations(recorded))
+
+    def test_a_stopped_flight_keeps_its_pending_observation(self):
+        options = {"policy": "no_intervention", "_stop_after_steps": 3}
+        unrecorded = run_geographic_integrated(flight_scenario(), _record_observations=False, **options)
+        self.assertEqual(unrecorded["pending_observation"],
+                         run_geographic_integrated(flight_scenario(), **options)["pending_observation"])
 
 
 class EnvironmentShortcuts(unittest.TestCase):

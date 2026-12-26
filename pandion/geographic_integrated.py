@@ -109,7 +109,9 @@ def run_geographic_integrated(
         raise ValueError(f"Unknown policy: {policy}")
     episode = geographic_episode(scenario, policy, policy_seed=policy_seed, observation_mode=observation_mode,
                                  truncated=_stop_after_steps is not None,
-                                 record_observations=_record_observations)
+                                 record_observations=_record_observations,
+                                 _unread_observations=(policy == "no_intervention" and not _record_observations
+                                                       and _stop_after_steps is None))
     behavior = None
     if policy == "hold_aware_heuristic":
         from .action_features import ObservedFireBehavior  # lazy: action_features imports this module
@@ -123,6 +125,8 @@ def run_geographic_integrated(
                 order = None
             elif _actions is not None and step < len(_actions):
                 order = _actions[step]
+            elif policy == "no_intervention":
+                order = {"type": "HOLD"}  # it looks at nothing
             else:
                 order = choose_order(policy, observation, candidates=candidate_cells(observation), rng=rng,
                                      behavior=behavior)
@@ -145,6 +149,7 @@ def geographic_episode(
     truncated: bool = False,
     record_observations: bool = True,
     _branch_growth_pending: list[bool] | None = None,
+    _unread_observations: bool = False,
 ):
     """Step a geographic episode as a generator; simulator state persists between decisions.
 
@@ -155,7 +160,9 @@ def geographic_episode(
     and record ``pending_observation``; full episodes advance to the horizon.
     ``policy`` and ``policy_seed`` are recorded in the replay only: the caller
     chooses orders. ``run_geographic_integrated`` is the batch driver and
-    ``GeographicTrainingEnv`` the step driver.
+    ``GeographicTrainingEnv`` the step driver. A caller that reads no observation
+    and keeps none in the replay says so with ``_unread_observations``; each
+    yielded observation then holds its time only.
     """
     forcing = check_scenario(scenario, observation_mode)
     observation_mode = observation_mode or scenario.get("observation_mode", "realtime")
@@ -756,52 +763,55 @@ def geographic_episode(
         # Build current observation for the policy. Real-time mode exposes the
         # present state only; scheduled mode exposes delivered reports only.
         # Neither mode exposes future arrivals or future weather.
-        if observation_mode == "realtime":
-            fire_view = realtime_fire_view(cur_sim_time)
-            weather_report = deepcopy(forcing[segment_index(cur_sim_time)]) if forcing else None
-            reported_wind = weather_report["midflame_wind_to_m_s"] if weather_report else list(wind)
-            weather_status = ("modeled_constant" if not weather_report else "realtime_station_interval"
-                              if "station_weather" in weather_report else "realtime_synthetic_interval")
-            fuel_moisture = deepcopy(physical_segments[segment_index(cur_sim_time)]["moisture"])
+        if _unread_observations:
+            current_obs = {"time_s": cur_sim_time}
         else:
-            sync_observations(cur_sim_time)
-            fire_view = observe(delivered_reports, cur_sim_time, rows, cols)
-            weather_report = delivered_weather(forcing, cur_sim_time)
-            reported_wind = weather_report["midflame_wind_to_m_s"] if weather_report else ([0.0, 0.0] if forcing else list(wind))
-            weather_status = "delivered_station_interval" if weather_report else ("not_yet_delivered" if forcing else "modeled_constant")
-            fuel_moisture = deepcopy(weather_report["moisture"]) if weather_report else (None if forcing else deepcopy(moisture))
-        current_obs = {
-            "time_s": cur_sim_time,
-            "fire": fire_view,
-            "aircraft": {
-                "position_m": [round(aircraft_pos[0], 2), round(aircraft_pos[1], 2)],
-                "water_l": aircraft_water,
-                "capacity_l": capacity_l,
-                "phase": "idle",
-                "target_m": None,
-                "refill_remaining_s": 0.0,
-            },
-            "fuel_model": copy_grid(fuel_names),
-            "water_sources": [[refill_x, refill_y]],
-            "water_source_m": [refill_x, refill_y],
-            "midflame_wind_to_m_s": list(reported_wind),
-            "environment_weather": without_end(weather_report, cur_sim_time),
-            "weather_status": weather_status,
-            "fuel_moisture": fuel_moisture,
-            "observation_mode": observation_mode,
-            "cell_size_m": cell_size,
-            "elevation_m": copy_grid(observed_elevation),
-            "known_treated_cells": known_treated_cells,
-            "max_stacked_drops": max_stacked_drops,
-        }
-        if water_on_burning:
-            current_obs["water_on_burning"] = True
-            current_obs["known_burning_drops"] = known_burning_drops
-            if burning_only:
-                current_obs["water_on_burning_candidates"] = "burning_only"
-        if fleet_size > 1:
-            current_obs["aircraft_index"] = ego
-            current_obs["fleet"] = fleet_view(cur_sim_time)
+            if observation_mode == "realtime":
+                fire_view = realtime_fire_view(cur_sim_time)
+                weather_report = deepcopy(forcing[segment_index(cur_sim_time)]) if forcing else None
+                reported_wind = weather_report["midflame_wind_to_m_s"] if weather_report else list(wind)
+                weather_status = ("modeled_constant" if not weather_report else "realtime_station_interval"
+                                  if "station_weather" in weather_report else "realtime_synthetic_interval")
+                fuel_moisture = deepcopy(physical_segments[segment_index(cur_sim_time)]["moisture"])
+            else:
+                sync_observations(cur_sim_time)
+                fire_view = observe(delivered_reports, cur_sim_time, rows, cols)
+                weather_report = delivered_weather(forcing, cur_sim_time)
+                reported_wind = weather_report["midflame_wind_to_m_s"] if weather_report else ([0.0, 0.0] if forcing else list(wind))
+                weather_status = "delivered_station_interval" if weather_report else ("not_yet_delivered" if forcing else "modeled_constant")
+                fuel_moisture = deepcopy(weather_report["moisture"]) if weather_report else (None if forcing else deepcopy(moisture))
+            current_obs = {
+                "time_s": cur_sim_time,
+                "fire": fire_view,
+                "aircraft": {
+                    "position_m": [round(aircraft_pos[0], 2), round(aircraft_pos[1], 2)],
+                    "water_l": aircraft_water,
+                    "capacity_l": capacity_l,
+                    "phase": "idle",
+                    "target_m": None,
+                    "refill_remaining_s": 0.0,
+                },
+                "fuel_model": copy_grid(fuel_names),
+                "water_sources": [[refill_x, refill_y]],
+                "water_source_m": [refill_x, refill_y],
+                "midflame_wind_to_m_s": list(reported_wind),
+                "environment_weather": without_end(weather_report, cur_sim_time),
+                "weather_status": weather_status,
+                "fuel_moisture": fuel_moisture,
+                "observation_mode": observation_mode,
+                "cell_size_m": cell_size,
+                "elevation_m": copy_grid(observed_elevation),
+                "known_treated_cells": known_treated_cells,
+                "max_stacked_drops": max_stacked_drops,
+            }
+            if water_on_burning:
+                current_obs["water_on_burning"] = True
+                current_obs["known_burning_drops"] = known_burning_drops
+                if burning_only:
+                    current_obs["water_on_burning_candidates"] = "burning_only"
+            if fleet_size > 1:
+                current_obs["aircraft_index"] = ego
+                current_obs["fleet"] = fleet_view(cur_sim_time)
 
         burned_now = sum(1 for r in range(rows) for c in range(cols)
                          if arrival[r][c] is not None and arrival[r][c] <= cur_sim_time + 1e-9)
