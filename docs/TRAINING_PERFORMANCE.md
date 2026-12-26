@@ -208,6 +208,20 @@ Published figures, on other problems and machines. None was measured here.
 **Renting a machine.** 64 virtual CPUs without a GPU cost 2.55 to 3.45 dollars an hour on demand (AWS c8g.16xlarge and c8a.16xlarge, [Vantage](https://instances.vantage.sh/aws/ec2/c8a.16xlarge), read on 2026-12-25, region not stated). Three hours would be 8 to 10 dollars, but the learning phase would lose the Mac's GPU
 and the longest task still sets a floor, so the gain is uncertain. It is not recommended while a training fits in one night here.
 
+## Observations built faster (2026-12-26)
+
+Five changes to the environment and the policy inputs that keep every array and observation bit for bit. Each was counted old against new, alternating in one process, over the 60 decisions of three development flights (two aircraft, water on burning cells, a trained network); one such set of flights takes 11.6 G instructions with the network's answers.
+
+| Change | Saved | Share of a flight |
+| --- | --- | --- |
+| A front that can no longer advance is not looked at again: arrivals and water are never taken back | 303 M | 2.6 % |
+| The fire masks write only the burning and burned cells to their arrays | 225 M | 1.9 % |
+| The distance from the radiant heat to the fire comes from one table of offsets | 186 M | 1.6 % |
+| The curves of the learned arrival chances are put together once per observation, not once per target | 188 M | 1.6 % |
+| Looking for cells to wet, reached and already taken neighbours are ruled out first | 123 M | 1.1 % |
+
+Dropped, because they saved less than 1 % of a flight or nothing: visiting only the reached cells to build the fire view (0.7 %), copying the weather with `pickle` instead of `deepcopy` (0.05 %), writing the burn channels of all cells at once and putting each action's features together as a list before writing it (both slightly worse than the plain writes). Convolutions were left alone. With `/usr/bin/time -l`, one replay of the three flights (environment and inputs, no network) goes from 12.4–12.6 G instructions to 11.1 G. `tests/test_performance_equivalence.py` compares each shortcut with the plain computation. Duration of a whole update: not measured yet.
+
 ## Several seeds at once and three smaller changes (2026-12-26)
 
 **Method.** The recipe of `experiments/corrected-family/train.sh` from new weights on the development cases of the corrected family, on the GPU, four updates per run with the first left out. Same M3 Pro. Each comparison is two or three short runs per version, so treat differences of a few percent as noise. Seconds, median [range]; a round is one update of every seed.
@@ -252,9 +266,21 @@ Expected time for three seeds of 700 updates, scaling the 15 s per update of the
 
 Close other programs that use much memory, and if swap keeps growing train two together (`42:5 43:5`) and then the third alone.
 
+With `--augment` each training process kept every turned copy of a fire until the end: about 0.11 MB each, so about 1 GB a process after 700 updates of 32 episodes, computed from the draws and the size of 120 copies. Now it keeps those of the current draw. Turning one again takes about 3 ms, so less than 0.1 s an update. The results are the same.
+
+A branched decision whose four sampled actions are the same teaches nothing: its returns are equal and its advantages 0. The workers no longer fly it. In 16 training cases that was 22 to 31 % of the branched decisions of a trained network and 11 to 14 % of the branch steps; with new weights, almost none. On eight cases the branches used 11 and 15 % less CPU (two networks, one run each, machine busy). The advantages have the same bits. The duration of a whole update has not been measured.
+
 **Ideas that would change what is learned**, none done and none measured on this recipe: two PPO epochs instead of four (47 % less learning time in the [older probe](#additional-learner-experiments-2026-10-05)), fewer branches per decision, a smaller network, fewer selection flights (each stop takes about 14 s, so half as many would save about 3 minutes per seed of 700 updates) and leaving out the cases that never grow.
 
 Profiling one branch worker against nine and the inner loop of the simulator were not looked at in this round. Scripts and runs: `runs/full-review-20261226/speed`.
+
+## Answers the branches already have (2026-12-26)
+
+The simulator is deterministic, so two flights of one episode that have taken the same decisions since its start are in the same state, with the same observation, inputs, network answer and next memory. A forked branch now keeps those answers in a table keyed by the sequence of decisions. The table starts with the answers of the collected episode, and each branch hands the ones it added back to the replaying process, as it already did with the learned speed maps. On a hit the branch builds no inputs and does not ask the network. The table lives for one episode and one set of weights, and an entry is one probability per action and the memory.
+
+The collected episode now also keeps the `softmax` probabilities of each decision, because the branches sample from them and `exp(log_softmax)` does not have the same bits. Branches without `fork` ask for everything, and the tests compare both kinds, with and without the collected answers.
+
+The saving depends on how often a branch meets a sequence already seen, which a network that still acts almost at random hardly ever does. In a tiny CPU training (two updates, four episodes each, 128 branch returns) the branches asked the network 282 times instead of 343 from a trained network, 18 % fewer, and 806 instead of 808 from new weights, with the same actions, returns and final weights. Those counts are from before branches with four equal actions stopped being flown. On top of that change the calls go from 217 to 202 and from 473 to 434 with two trained networks, 7 and 8 % fewer. Duration of a whole update: not measured yet.
 
 ## Additional learner experiments (2026-10-05)
 

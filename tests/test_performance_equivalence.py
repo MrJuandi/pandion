@@ -1,6 +1,7 @@
 """The shortcuts that make flights faster give the same bits as the plain computation (docs/TRAINING_PERFORMANCE.md)."""
 
 from copy import deepcopy
+import json
 import os
 from pathlib import Path
 import pickle
@@ -10,10 +11,13 @@ from unittest.mock import patch
 
 import numpy as np
 
+from pandion import geographic_integrated
 from pandion.action_features import target_feature_array
 from pandion.geographic_training_env import GeographicTrainingEnv, _copy, valid_geographic_actions
+from pandion.imagery_composite import _distance_to_nearest, state_masks
 from pandion.model import HAS_TORCH
 from pandion.parametric_actions import slot_masks
+from pandion.policies import _DROP_FOOTPRINT, _candidate_cells, _is_burnable_fuel, claimed_cells, full_cells
 from pandion.policy_inputs import GeographicInputTensorizer, fuel_family
 from tests.test_geographic_integrated import growing_fire_scenario, with_weather
 
@@ -36,6 +40,25 @@ def flight(scenario):
         valid = [i for i, ok in enumerate(env.action_mapper().compute_mask(observation)) if ok]
         observation, _, done, _ = env.step_discrete(valid[-1 - step % len(valid)])
         step += 1
+
+
+def several_flights():
+    """One and two aircraft, water on burning cells or only ahead of them, and a calm fire that water can put out."""
+    calm = with_weather(growing_fire_scenario(), (0.08, 0.09, 0.10, 0.08, 0.6, 0.9), (0.7, 0.7))
+    calm["water_model"] = {"burning_cells": True, "max_stacked_drops": None}
+    for burning, fleet in ((True, 2), (False, 1), (True, 1)):
+        yield flight_scenario(burning, fleet)
+    for fleet in (1, 2):
+        calm["aircraft"]["fleet_size"] = fleet
+        yield deepcopy(calm)
+
+
+def whole_flight(scenario):
+    """Every observation of ``flight`` and the replay."""
+    observations = []
+    for env, observation in flight(scenario):
+        observations.append(observation)
+    return observations, env.replay
 
 
 def base_image(scenario):
@@ -121,6 +144,79 @@ class EnvironmentShortcuts(unittest.TestCase):
                 self.assertEqual(taken, orders)
                 drops += len(orders)
             self.assertGreater(drops, 0)
+
+
+class ObservationShortcuts(unittest.TestCase):
+    """Each shortcut against the plain computation, on the observations of several flights."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.flights = [(scenario, whole_flight(scenario)) for scenario in several_flights()]
+        cls.observations = [observation for _, (observations, _) in cls.flights for observation in observations]
+
+    def test_the_flights_have_what_the_shortcuts_must_handle(self):
+        found = set()
+        for observation in self.observations:
+            found.update((cell["fire_state"], cell["visible_state"]) for line in observation["fire"]["cells"] for cell in line)
+            found.update(name for name in ("known_treated_cells", "known_burning_drops") if observation.get(name))
+        # Put out by water, held by water with the front still alight, and both kinds of drop.
+        self.assertLessEqual({("burning", "burned"), ("burned", "burning"), "known_treated_cells", "known_burning_drops"}, found)
+
+    def test_fronts_no_longer_looked_at_give_the_same_flight(self):
+        class Forgets(geographic_integrated.SpentFronts):
+            def add(self, cell):
+                pass
+
+        for scenario, flown in self.flights:
+            with patch.object(geographic_integrated, "SpentFronts", Forgets):
+                plain = whole_flight(scenario)
+            self.assertEqual(json.dumps(flown), json.dumps(plain))
+
+    def test_masks_match_one_comparison_per_cell(self):
+        for observation in self.observations:
+            for key in ("fire_state", "visible_state"):
+                masks = state_masks(observation, key)
+                for name in ("burning", "burned"):
+                    plain = np.array([[cell[key] == name for cell in line] for line in observation["fire"]["cells"]])
+                    self.assertEqual((masks[name].dtype, masks[name].tobytes()), (plain.dtype, plain.tobytes()))
+
+    def test_distances_to_the_fire_match_every_pair(self):
+        rng = np.random.default_rng(0)
+        masks = [state_masks(observation)["burning"] for observation in self.observations]
+        masks += [rng.random(shape) < share for shape in ((1, 1), (7, 13), (40, 40)) for share in (0.02, 0.5, 1.0)]
+        for mask in masks:
+            burning = np.argwhere(mask)
+            if not len(burning):
+                continue
+            grid = np.argwhere(np.ones(mask.shape, dtype=bool))
+            plain = np.hypot(grid[:, None, 0] - burning[None, :, 0], grid[:, None, 1] - burning[None, :, 1]).min(axis=1)
+            found = _distance_to_nearest(burning, *mask.shape)
+            self.assertEqual((found.dtype, found.tobytes()), (plain.dtype, plain.tobytes()))
+
+    def test_cells_to_wet_ahead_match_a_look_at_every_neighbour(self):
+        compared = 0
+        for observation in self.observations:
+            observation = {**observation, "water_on_burning": False}
+            cells, fuel = observation["fire"]["cells"], observation["fuel_model"]
+            excluded = full_cells(observation) | claimed_cells(observation)
+            plain = sorted({(r + dr, c + dc) for r, line in enumerate(cells) for c, cell in enumerate(line)
+                            if cell["fire_detected"] for dr, dc in _DROP_FOOTPRINT[1:]
+                            if 0 <= r + dr < len(cells) and 0 <= c + dc < len(line) and (r + dr, c + dc) not in excluded
+                            and _is_burnable_fuel(fuel[r + dr][c + dc]) and cells[r + dr][c + dc]["fire_detected"] is False})
+            self.assertEqual(_candidate_cells(observation), [list(cell) for cell in plain])
+            compared += len(plain)
+        self.assertGreater(compared, 0)
+
+    def test_arrival_chances_match_the_curve_of_each_cell(self):
+        from pandion.learned_burn import arrival_curves, reached_before
+        rng = np.random.default_rng(0)
+        probs = np.maximum.accumulate(rng.random((5, 6, 7)), axis=0).astype(np.float32)
+        minutes = np.array([1, 3, 10, 30, 1e9], np.float32)
+        curves = arrival_curves(probs, minutes)
+        for r, c in np.ndindex(6, 7):
+            for within in (0.0, 0.5, 1.0, 2.7, 10.0, 29.99, 1000.0, float(rng.random() * 40)):
+                plain = float(np.interp(within, np.concatenate([[0.0], minutes[:-1]]), np.concatenate([[0.0], probs[:-1, r, c]])))
+                self.assertEqual(reached_before(curves, r, c, within).hex(), plain.hex())
 
 
 class InputShortcuts(unittest.TestCase):
@@ -256,7 +352,7 @@ class NetworkShortcuts(unittest.TestCase):
         records = [{"time_s": 60.0 * i, "inputs": (torch.randint(0, 256, (4, 8, 8), dtype=torch.uint8), torch.rand(3)),
                     "mask": torch.tensor([True, i > 0]), "action": torch.tensor(i), "return": torch.rand(()), "value": 0.1 * i}
                    for i in range(3)]
-        trail = [(torch.rand(5), (torch.rand(1, 4), torch.rand(1, 4))) for _ in range(3)]
+        trail = [(torch.rand(5), (torch.rand(1, 4), torch.rand(1, 4)), torch.rand(5)) for _ in range(3)]
 
         def same(one, other):
             if torch.is_tensor(one):
@@ -274,7 +370,8 @@ class NetworkShortcuts(unittest.TestCase):
 
         same(records, _unpack_records(pickle.loads(pickle.dumps(_pack_records(records)))))
         same(trail, _unpack_trail(pickle.loads(pickle.dumps(_pack_trail(trail)))))
-        same([(row, None) for row, _ in trail], _unpack_trail(_pack_trail([(row, None) for row, _ in trail])))
+        same([(row, None, probs) for row, _, probs in trail],
+             _unpack_trail(_pack_trail([(row, None, probs) for row, _, probs in trail])))
         self.assertEqual((_unpack_records(_pack_records([])), _unpack_trail(_pack_trail([]))), ([], []))
 
 

@@ -2,7 +2,13 @@ name: Tests
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+# A new commit on a pull request stops its older run; each run on main has its own group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   lint:
@@ -22,10 +28,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-standard.txt
       - name: Install standard fuel dependency
         run: python -m pip install -r requirements-standard.txt
       - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+        run: python tests/run.py -v
 
   unit-rl:
     runs-on: ubuntu-latest
@@ -37,6 +45,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements-standard.txt
+            requirements-rl.txt
       - name: Install standard fuel dependency
         run: python -m pip install -r requirements-standard.txt
       - name: Install CPU reinforcement learning dependency
@@ -44,4 +56,4 @@ jobs:
       - name: Require PyTorch
         run: python -c "import torch; print(torch.__version__)"
       - name: Run unit tests with reinforcement learning enabled
-        run: python -m unittest discover -s tests -v
+        run: python tests/run.py -v

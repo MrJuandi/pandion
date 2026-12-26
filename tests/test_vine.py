@@ -1,7 +1,9 @@
 """Unit tests for branched ("vine") advantages and their PPO integration (D-85, D-88 to D-90)."""
 
+import copy
 import json
 import math
+import os
 import random
 import tempfile
 import unittest
@@ -206,6 +208,96 @@ class TestVineEpisode(unittest.TestCase):
             vine_episode(self.model, self.scenario, self.actions, chosen, trail=trail, **options)
         asked.assert_not_called()
 
+    def _sharp_model(self):
+        """A policy that all but always takes its best action, so that branches meet what was already asked."""
+        real = self.model._masked
+        return patch.object(self.model, "_masked", lambda logits, mask: real(logits * 1e6, mask))
+
+    def _asks(self, run):
+        """``run()`` and how many times it and its forked branches asked the network."""
+        real = self.model.forward
+        with tempfile.TemporaryFile(buffering=0) as log:
+            def forward(*inputs, **kwargs):
+                os.write(log.fileno(), b".")  # the file is shared with the forked copies
+                return real(*inputs, **kwargs)
+            with patch.object(self.model, "forward", forward):
+                result = run()
+            log.seek(0)
+            return result, len(log.read())
+
+    @unittest.skipUnless(hasattr(os, "fork"), "needs os.fork")
+    def test_branches_do_not_ask_again_after_the_same_decisions(self):
+        options = {"branch_actions": 4, "seed": 5, "skip_forced": True, "drop_bonus_per_cell": 0.0,
+                   "input_mode": "cells"}
+        with self._sharp_model():
+            trail = []
+            torch.manual_seed(0)
+            records, _ = rollout_geographic(self.model, self.scenario, deterministic=False, skip_forced=True,
+                                            input_mode="cells", drop_bonus_per_cell=0.0, trail=trail)
+            actions = [int(r["action"]) for r in records]
+            chosen = [0, len(actions) // 2, len(actions) - 1]
+            def branch(**how):
+                return self._asks(lambda: vine_episode(self.model, self.scenario, actions, chosen, **how, **options))
+            unforked, asked_unforked = branch()
+            forked, asked_forked = branch(snapshot=True)
+            kept, asked_kept = branch(snapshot=True, trail=trail)
+        self.assertEqual(forked, unforked)
+        self.assertEqual(kept, unforked)
+        self.assertEqual(asked_kept, 0)  # every branch stays on the collected decisions
+        self.assertLess(asked_forked, asked_unforked)
+
+    @unittest.skipUnless(hasattr(os, "fork"), "needs os.fork")
+    def test_no_answer_passes_to_another_episode_or_other_weights(self):
+        chosen = [0, len(self.actions) // 2]
+
+        def branch(model, **how):
+            return vine_episode(model, self.scenario, self.actions, chosen, branch_actions=4, seed=5,
+                                skip_forced=True, drop_bonus_per_cell=0.0, input_mode="cells", **how)
+
+        with self._sharp_model():
+            first, asked_first = self._asks(lambda: branch(self.model, snapshot=True))
+            second, asked_second = self._asks(lambda: branch(self.model, snapshot=True))
+        self.assertGreater(asked_first, 0)
+        self.assertEqual((second, asked_second), (first, asked_first))  # the same questions are asked again
+        other = copy.deepcopy(self.model)
+        with torch.no_grad():
+            for weights in other.parameters():
+                weights.add_(torch.randn_like(weights) * 0.3)
+        self.assertEqual(branch(other, snapshot=True), branch(other))
+
+    @unittest.skipUnless(hasattr(__import__("os"), "fork"), "needs os.fork")
+    def test_a_decision_with_one_sampled_action_is_not_flown_and_keeps_its_advantages(self):
+        from pandion import vine
+        chosen = [0, len(self.actions) // 2, len(self.actions) - 1]
+
+        def fly(seed, **options):
+            with patch.object(vine, "_forked_return", wraps=vine._forked_return) as flown:
+                branches = vine_episode(self.model, self.scenario, self.actions, chosen, **{
+                    "branch_actions": 2, "seed": seed, "skip_forced": True, "drop_bonus_per_cell": 0.0,
+                    "input_mode": "cells", "snapshot": True, "reward_reference": "heuristic", **options})
+            return branches, flown.call_count
+
+        certain = 0
+        for seed in range(12):
+            (full, all_flights), (short, flights) = fly(seed), fly(seed, advantages_only=True)
+            single = sum(len(set(branch["actions"])) == 1 for branch in full)
+            self.assertEqual(all_flights - flights, single)
+            certain += single
+            for before, after in zip(full, short):
+                self.assertEqual({**after, "returns": None}, {**before, "returns": None})
+                self.assertEqual([a.hex() for a in leave_one_out_advantages(after["returns"])],
+                                 [a.hex() for a in leave_one_out_advantages(before["returns"])])
+                if len(set(before["actions"])) > 1:
+                    self.assertEqual(after["returns"], before["returns"])
+        self.assertGreater(certain, 0)
+        # With a drop bonus the rewards are not whole numbers, so every branch is flown.
+        self.assertEqual(*(fly(0, drop_bonus_per_cell=0.1, advantages_only=only)[1] for only in (False, True)))
+
+    def test_only_whole_hectares_let_a_decision_go_without_flying(self):
+        from pandion.vine import _whole_hectares
+        self.assertEqual([_whole_hectares({"grid": {"cell_size_m": size}}) for size in (100, 200.0, 50, 30.0)],
+                         [True, True, False, False])
+
     @unittest.skipUnless(hasattr(__import__("os"), "fork"), "needs os.fork")
     def test_failed_forked_branch_raises(self):
         from pandion.vine import _forked_return
@@ -308,8 +400,10 @@ class TestWorkerBranches(unittest.TestCase):
                 self.assertEqual(len(attached), episodes)
                 for scenario, (actions, branches), picked in zip(chosen, attached, jobs):
                     self.assertEqual(choose_vine_decisions(len(actions), len(picked), random), picked)
-                    self.assertEqual(vine_episode(model, scenario, actions, picked, branch_actions=2, seed=random.randrange(2 ** 31),
-                                                  skip_forced=True, drop_bonus_per_cell=0.0, input_mode="cells"), branches)
+                    here = vine_episode(model, scenario, actions, picked, branch_actions=2, seed=random.randrange(2 ** 31),
+                                        skip_forced=True, drop_bonus_per_cell=0.0, input_mode="cells")
+                    self.assertEqual([(b["actions"], b["log_probs"], leave_one_out_advantages(b["returns"])) for b in here],
+                                     [(b["actions"], b["log_probs"], leave_one_out_advantages(b["returns"])) for b in branches])
 
 
 class TestVinePPOUpdate(unittest.TestCase):

@@ -7,7 +7,7 @@ import unittest
 import numpy as np
 
 from pandion.environment import MOISTURE_KEYS
-from pandion.learned_burn import NUM_CHANNELS, burn_channels, burn_outputs, load_net, reached_before
+from pandion.learned_burn import NUM_CHANNELS, burn_channels, burn_outputs, arrival_curves, load_net, reached_before
 from pandion.learned_hold import FEATURES, risk_before_and_after
 from pandion.learned_spread import cached_head_speed, learned_head_speed
 from pandion.model import HAS_TORCH
@@ -109,7 +109,7 @@ class BurnTests(Folder):
         probs = np.zeros((3, 2, 4))
         probs[:, 1, 0], probs[:, 0, 1] = (0.2, 0.6, 0.9), 1.0
         for minutes, value in ((0.0, 0.0), (2.0, 0.1), (4.0, 0.2), (7.0, 0.4), (10.0, 0.6), (50.0, 0.6)):
-            self.assertAlmostEqual(reached_before(probs, np.array([4.0, 10.0, 1e9]), 1, 0, minutes), value)
+            self.assertAlmostEqual(reached_before(arrival_curves(probs, np.array([4.0, 10.0, 1e9])), 1, 0, minutes), value)
 
 
 class SpreadTests(Folder):

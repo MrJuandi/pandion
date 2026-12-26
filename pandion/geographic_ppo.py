@@ -896,18 +896,22 @@ def _unpack_records(packed: dict[str, Any], device: Any = None) -> list[dict]:
 
 
 def _pack_trail(trail: list) -> tuple:
-    """Log-probabilities and next recurrent states of an episode, as arrays."""
-    states = [state for _, state in trail]
-    return (torch.stack([log_probs for log_probs, _ in trail]).numpy() if trail else None,
-            tuple(torch.stack(part).numpy() for part in zip(*states)) if trail and states[0] is not None else None)
+    """Log-probabilities, next recurrent states and probabilities of an episode, as arrays."""
+    if not trail:
+        return None, None, None
+    log_probs, states, probs = zip(*trail)
+    return (torch.stack(log_probs).numpy(),
+            None if states[0] is None else tuple(torch.stack(part).numpy() for part in zip(*states)),
+            torch.stack(probs).numpy())
 
 
 def _unpack_trail(packed: tuple) -> list:
-    log_probs, states = packed
+    log_probs, states, probs = packed
     if log_probs is None:
         return []
     return list(zip(torch.from_numpy(log_probs).unbind(),
-                    [None] * len(log_probs) if states is None else zip(*(torch.from_numpy(part).unbind() for part in states))))
+                    [None] * len(log_probs) if states is None else zip(*(torch.from_numpy(part).unbind() for part in states)),
+                    torch.from_numpy(probs).unbind()))
 
 
 def _prepare_task(task: tuple) -> dict[str, dict]:
@@ -959,7 +963,7 @@ def _vine_task(task: tuple) -> list[dict[str, Any]]:
     _REFERENCE_CACHE.update(known["reference"])
     # Workers run on CPU, so branches can be forked from one replay (D-90); results are identical.
     snapshot = hasattr(os, "fork")
-    return vine_episode(model, scenario, decision_actions, chosen, snapshot=snapshot,
+    return vine_episode(model, scenario, decision_actions, chosen, snapshot=snapshot, advantages_only=True,
                         trail=_unpack_trail(known["trail"]) if snapshot else None, **vine_kwargs)
 
 
@@ -1278,9 +1282,13 @@ def train_geographic_ppo(
             if augment:
                 from .augmentation import NUM_TRANSFORMS, augment_scenario
                 keys = [(sc["scenario_id"], random.randrange(NUM_TRANSFORMS)) for sc in chosen]
+                # Only the last draw is kept: the next update asks again for the fires it looked ahead to.
+                drawn: dict[tuple[str, int], dict[str, Any]] = {}
                 for sc, key in zip(chosen, keys):
-                    if key not in augmented:
-                        augmented[key] = augment_scenario(sc, key[1])
+                    if key not in drawn:
+                        drawn[key] = augmented[key] if key in augmented else augment_scenario(sc, key[1])
+                augmented.clear()
+                augmented.update(drawn)
                 chosen = [augmented[key] for key in keys]
             return chosen
 

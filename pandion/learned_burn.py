@@ -122,8 +122,15 @@ def burn_map(observation: dict, horizon_s: float, path: str | Path) -> np.ndarra
     return burn_outputs(observation, horizon_s, path)[0][-1]
 
 
-def reached_before(probs: np.ndarray, minutes: np.ndarray, r: int, c: int, within_min: float) -> float:
-    """Probability that cell (r, c) is reached within ``within_min`` minutes, interpolated from the outputs."""
+def arrival_curves(probs: np.ndarray, minutes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """What ``reached_before`` reads, put together once for all cells: the minutes from zero and, per cell,
+    the probabilities from zero [rows, cols, K]."""
     knots = np.concatenate([[0.0], minutes[:-1]])
-    values = np.concatenate([[0.0], probs[:-1, r, c]])
-    return float(np.interp(within_min, knots, values))
+    values = np.concatenate([np.zeros((1, *probs.shape[1:])), probs[:-1]])
+    return knots, np.ascontiguousarray(values.transpose(1, 2, 0))
+
+
+def reached_before(curves: tuple[np.ndarray, np.ndarray], r: int, c: int, within_min: float) -> float:
+    """Probability that cell (r, c) is reached within ``within_min`` minutes, interpolated from the outputs."""
+    knots, values = curves
+    return float(np.interp(within_min, knots, values[r, c]))
