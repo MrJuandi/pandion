@@ -1,12 +1,12 @@
 # New fires: which ones could Pandion use?
 
-Criteria written on 2026-12-24, before looking at any candidate. **Status: 12 new difficult areas are ready: [10 for the final test and 2 for training](#simulation-without-aircraft-and-draw-2026-12-25). Their [cases with the corrected physics](#cases-of-the-corrected-family-2026-12-25) are built. No rule or network has flown over them. The [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel.**
+Criteria written on 2026-12-24, before looking at any candidate. **Status on 2026-12-26: 33 new difficult areas are ready: [10 for the final test and 2 for training](#simulation-without-aircraft-and-draw-2026-12-25), and [21 more for training](#more-training-areas-2026-12-26). Their [cases with the corrected physics](#cases-of-the-corrected-family-2026-12-25) are built. No rule or network has flown the ten of the final test; the rules have flown the first two of training. The [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel.**
 
 ## Why
 
 The two reserved fires have been opened ([RESERVED_TEST.md](RESERVED_TEST.md)) and cannot serve as a test again. Whatever the [generalisation check](GENERALISATION_PLAN.md) says, more difficult fires are needed: to confirm the advantage of D-107 on new ground, or to train on more variety. The search covers all of Europe, because few unused fires are left in mainland Spain.
 
-This is only an inventory. No aircraft, network or rule flies over a candidate, and none is assigned to testing or training until the owner decides.
+It began as an inventory: no aircraft, network or rule flies over a candidate, and none is assigned to testing or training until the owner decides.
 
 ## Criteria
 

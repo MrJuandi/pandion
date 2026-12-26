@@ -1,6 +1,6 @@
 # EMSR578 environmental inventory and diagnostic protocol
 
-**Status, 2026-09-30:** numeric terrain ingestion and historical station-coverage audit implemented; incident reconstruction and physical validation remain open. This pilot is development evidence. The original base PPO family used flat/synthetic settings. Update 2026-10-01: [ENVIRONMENT_INTEGRATION.md](ENVIRONMENT_INTEGRATION.md) documents the new derived terrain/weather family; the original pilot runs below remain historical evidence.
+**Status, 2026-09-30:** numeric terrain ingestion and historical station-coverage audit implemented; incident reconstruction and physical validation remain open. This pilot is development evidence. The original base PPO family used flat/synthetic settings. Update 2026-10-01: [ENVIRONMENT_INTEGRATION.md](../ENVIRONMENT_INTEGRATION.md) documents the new derived terrain/weather family; the original pilot runs below remain historical evidence.
 
 ## What three daily maps can establish
 

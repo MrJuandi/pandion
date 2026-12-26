@@ -1,8 +1,8 @@
 # Scenario and replay files
 
-Every field that the geographic simulator reads or writes. The source is the code: `pandion.geographic_integrated` (simulator), `pandion.geographic_family` (makes scenarios), `pandion.environment` (weather), `pandion.observation` (delayed reports), `pandion.fleet_variants` and `pandion.stress_variants`. Written on 2026-12-24.
+Every field that the geographic simulator reads or writes. The source is the code: `pandion.geographic_integrated` (simulator), `pandion.geographic_family` (makes scenarios), `pandion.environment` (weather), `pandion.observation` (delayed reports), `pandion.fleet_variants` and `pandion.stress_variants`. Written on 2026-12-24, reviewed on 2026-12-26.
 
-The files under `examples/` belong to earlier, simpler simulators; [ARCHITECTURE.md](ARCHITECTURE.md) describes them.
+The files under `examples/` belong to earlier, simpler simulators, [described in history](history/SYNTHETIC_SIMULATORS.md).
 
 - [Conventions](#conventions)
 - [Scenario](#scenario)
@@ -34,7 +34,7 @@ Before the flight, `pandion.scenario_check` refuses a scenario with a required f
 | `scenario_id` | text | — | `geographic-scenario` | Name, copied to the replay | D-34 |
 | `scenario_hash` | text | — | null | SHA-256 of the whole scenario without this field. The simulator copies it; the loaders of families check it | D-38 |
 | `seed` | integer | — | null | Seed that made the scenario. The random rule uses it if it gets no other; then the default is 42 | D-34 |
-| `split` | text | — | not read | `development`, `validation`, `reserved` or `final_test`, which no command loads yet | D-34, D-153 |
+| `split` | text | — | not read | `development`, `validation`, `reserved` or `final_test`. Training and evaluation do not load `final_test`; it is opened only by [its own program](../experiments/final-test/README.md), once | D-34, D-153 |
 | `source_kind` | text | — | not read | `copernicus_cems` (real map) or `synthetic_fixture` (invented) | D-38 |
 | `activation_id` | text | — | not read | Copernicus code, with the area if there are several | D-34 |
 | `name` | text | — | not read | Title for people | — |

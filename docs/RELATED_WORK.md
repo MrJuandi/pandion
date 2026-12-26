@@ -237,7 +237,7 @@ came from the owner; only the abstracts of these papers were read.
   networks should do better; they could need more samples, because each one learns from half of the decisions.
 - The [flights without training](EVALUATION.md#one-network-for-both-aircraft-or-one-for-each-what-can-be-said-without-training-2026-12-25) point the same
   way: mixing networks shows no cost, and hiding the other aircraft costs about half a hectare, just under what the criterion asked for. Whether separate networks learn better needs the
-  [six trainings](../experiments/teams/README.md) that are waiting.
+  [trainings of that comparison](../experiments/teams/README.md), not started on 2026-12-26.
 - Separate networks would make sense with aircraft that do different work, such as a coordinator or a retardant aircraft beside the two skimmers.
 
 ## 7. Teaching a network with plans made by someone who knows the future
@@ -280,7 +280,7 @@ Costs are estimates from times recorded in this repository: about 2.4 hours to t
 | 4 | **Fly the frozen networks and direct attack with faster spread and stronger wind** than in training | New scenarios on known fires, minutes of flights | Finds the failure that Bardtke et al. saw, before others do |
 | 5 | **Add a second seed to each generalisation fold,** if the first verdict is not clear. It was not clear, and the owner decided on 2026-12-25 not to do it ([plan](GENERALISATION_PLAN.md#settled-before-any-fold-was-flown-2026-12-25-three-folds-trained)) | About 12 hours of training | Separates seed from fire |
 | 6 | **Train with 6 and 12 activations,** same recipe, and compare with 24 | Six networks for three seeds, about 14 hours | Says whether more fires would help, before paying for them |
-| 7 | **Build new difficult reserved fires,** from the Copernicus catalogue first and PT-FireSprd v1 if it is not enough ([NEW_FIRES.md](NEW_FIRES.md)), with the criterion written first | Several days: selection, terrain, fuel, images, water points | The only way to confirm an advantage over direct attack. EMSR592 and EMSR600 are used up |
+| 7 | **Build new difficult reserved fires,** from the Copernicus catalogue first and PT-FireSprd v1 if it is not enough ([NEW_FIRES.md](NEW_FIRES.md)), with the criterion written first | Several days: selection, terrain, fuel, images, water points | The only way to confirm an advantage over direct attack. EMSR592 and EMSR600 are used up. **Built** on 2026-12-25: ten areas, still closed |
 | 8 | **Fly rule C,** head first on small fires and anchored flanks on large ones | About a day of code, no training | Represents real doctrine; answers the first objection of a firefighter |
 
 Actions 1 to 4 need no training and should come first. Action 6 should come before 7: if the curve is flat, more fires of the same kind will not

@@ -1,20 +1,51 @@
-# Initial physical-model specification
+# Sources of the fire, water and aircraft figures
 
-**Status:** selected starting references, 2026-09-28. A one-size dead-fuel Rothermel/Albini FM1 calculation, a separate synthetic standard-fuel calculation, and a synthetic integrated episode exist. The episode's permanent water barrier is an unsourced test rule, not a validated water-effect model. Published component equations and aircraft figures do not validate Pandion's incident predictions.
+Where each number of the simulator comes from and what it does not support. Reviewed on 2026-12-26. The name of the file is older than most of it. What the simulator does with these figures is in [ARCHITECTURE.md](ARCHITECTURE.md#simulator).
 
-## Surface-fire spread
+**Published figures do not validate the simulator.** They make its assumptions traceable.
 
-Use the Rothermel surface-fire model as the first **candidate** rate-of-spread calculation. In its standard form, the forward spread rate is
+## Fire
 
-\[
-R = \frac{I_R\,\xi\,(1 + \phi_w + \phi_s)}{\rho_b\,\epsilon\,Q_{ig}},
-\]
+- **Model:** Rothermel surface fire with the 40 fuels of [Scott and Burgan (2005)](https://research.fs.usda.gov/treesearch/9521), computed by [Pyretechnics](https://github.com/pyregence/pyretechnics) 2026.8.10. It is the conventional model of standard tools, accepted as it is (D-109). Equations: [Rothermel (1972)](https://research.fs.usda.gov/treesearch/32533) and [Andrews (2018)](https://research.fs.usda.gov/treesearch/55928).
+- **From cell to cell:** the fire takes the shortest time over eight neighbours. This is Pandion's approximation and not the method of Pyretechnics.
+- **Wind** is at flame height, as east and north components that point where the air goes.
+- **Known error (D-128):** the library gives the speed along the ground, and the three solvers (`fire_standard`, `pilot_simulation`, `geographic_integrated`) divide the horizontal distance by it. Fire crosses a cell √(1 + s²) times too fast on a slope s in the direction of travel: 4 % at 0.3 and 16 % at 0.6. `fire.spread_distance: "along_slope"` corrects it (D-129). The default keeps every published result as it was.
+- **How long a cell burns:** at least the residence time of [Anderson (1969)](REFERENCES.md#real-time-observation-and-base-imagery-consulted-2026-10-02) and the time its front takes to cross it (D-49, D-67).
+- **Cell size:** results depend on it. On uniform ground, 25 m cells gave between 4 % less and 19 % more area than 5 m ones. Uneven terrain was not tested.
 
-where `I_R` is reaction intensity, `xi` is the propagating flux ratio, `phi_w` and `phi_s` are wind and slope factors, `rho_b` is oven-dry bulk density, `epsilon` is effective heating number, and `Q_ig` is heat of preignition. This equation gives a local, quasi-steady **surface-fire** spread rate. It does not by itself define a two-dimensional perimeter, ignition timing in neighboring cells, crown fire, spotting, or suppression effects. The implemented FM1 subset takes its factor equations and source imperial units from the cited technical report; `phi_w` and `phi_s` are not arbitrary tuning multipliers. [Rothermel (1972)](https://research.fs.usda.gov/treesearch/32533); [Andrews (2018)](https://research.fs.usda.gov/treesearch/55928).
+## Water
 
-The current FM1 grid stores fuel class, dead-fuel moisture, elevation, wind, and ignition at one fixed time. It computes directional edge travel times and first arrival with the approximation described in [ARCHITECTURE.md](ARCHITECTURE.md). Before controller comparisons, extend the fuel catalogue and weather treatment, justify the numerical scheme and grid size, and perform independent no-intervention validation. Rothermel's surface model alone does not establish validity for Spanish vegetation or extreme fires.
+The source is a [Canadian guide to drop effectiveness](https://publications.gc.ca/collections/collection_2023/rncan-nrcan/Fo123-2-35-2023-eng.pdf) (McFayden et al., 2023), for open grass.
 
-The legacy `pandion.fire` module exercises the grid-arrival interface with **synthetic base spread rates and exponential wind/slope factors** described in [ARCHITECTURE.md](ARCHITECTURE.md). Those factors are implementation test assumptions, not coefficients from Rothermel or measured fire behavior.
+| Rule | Figure | Decision |
+|---|---|---|
+| One drop holds 100 m of front, one cell | Up to 1,000 kW/m | D-74 |
+| Three drops hold it | Up to 3,200 kW/m | D-76 |
+| A stronger front is only delayed | The time to heat and boil 6,137 L for each drop | D-78 |
+| Held means held until the end of the hour | The guide's own criterion is one hour | D-74 |
+| Drops on burning cells hold with the same limits | An extension of this project, without a source | D-105 |
+
+- **It is a theoretical guide,** made from an energy balance. It assumes that every drop lands on target. [Field records](RELATED_WORK.md#is-our-water-rule-reasonable) say that more drops are needed.
+- **It is not for Mediterranean shrub,** and no source for it was found.
+- **Failed drops** can be added to test how much this matters (D-130).
+
+## Aircraft
+
+A CL-415 that scoops water.
+
+| Quantity | Reference | In the simulator |
+|---|---:|---|
+| Tank | 6,137 L ([guide](https://publications.gc.ca/collections/collection_2023/rncan-nrcan/Fo123-2-35-2023-eng.pdf), [operator](https://www.avincis.com/wp-content/uploads/2024/11/A4-CL-415-Specifications-Flyer-Low-Res.pdf)) | The same; a drop always empties it |
+| Cruise, full and empty | 150 and 165 knots indicated | 80 m/s in every flight (about 156 knots), as ground speed and without wind |
+| Refill cycle | The guide adds 3 minutes to each cycle | 180 s, after flying to the water |
+| Drop speed and height | 105–115 knots, 100–150 ft | Not used |
+| Where it can scoop | Depends on the water body | At least 10 ha and 1.3 km long, or open sea (D-70, D-151) |
+
+Indicated speed is not ground speed, so 80 m/s is a round approximation. Take-off, approach, turns, wind, fuel and airspace are left out.
+
+## The first formula
+
+The invented scenarios of September 2026 used a formula of their own and Anderson's short grass (FM1), implemented in `pandion.rothermel` and `pandion.fire`. It is kept for [those simulators](history/SYNTHETIC_SIMULATORS.md) and no result in the README uses it.
 
 `pandion.rothermel` implements Andrews (2018), table 3, for one size class of dead fuel, with Albini's adjustments included in that table. Its only fuel is **Anderson FM1, short grass**: 0.74 short tons/acre of one-hour dead fuel, 1 ft bed depth, 3,500 ft⁻¹ surface-area-to-volume ratio, 12% dead-fuel moisture of extinction, and 8,000 Btu/lb heat content. The table's common particle-density and mineral values (32 lb/ft³, total 0.0555, effective 0.01) are used. [Anderson (1982)](https://doi.org/10.2737/INT-GTR-122); [Andrews (2018), section 3.1.1, table 3, and section 6](https://research.fs.usda.gov/treesearch/55928).
 
@@ -22,36 +53,4 @@ The input wind is **midflame wind**, not a station or forecast wind without tran
 
 For the fixed homogeneous 600 s sensitivity case, affected area was 3.0, 2.0, 1.8125, 1.63, and 1.655 ha at 100, 50, 25, 10, and 5 m respectively (run on 2026-09-27 with `python3 -m pandion.sensitivity`). The 100 m result differs sharply from finer grids; 10 to 5 m changes by +1.53%. This is evidence for one synthetic case only. The 8-neighbour lattice and full-cell area count still need comparison with a finer or alternative propagation scheme and varied wind, moisture, and terrain before fixing resolution.
 
-The seven-case follow-up (`python3 -m pandion.sensitivity --varied`, 2026-09-27) changed the 25 m to 5 m affected-area estimate by between −3.94% and +19.05% of the 5 m estimate. The largest percentage difference was the calm case, where only a few cells burned by 600 s. Wind reversal produced mirrored areas; lower moisture increased spread. These cases expose grid dependence and do not establish a universal acceptable resolution. The source audit in [VALIDATION_EMSR578.md](VALIDATION_EMSR578.md) identifies observed perimeters but cannot validate this FM1 model with the currently available inputs.
-
-## Standard fuel-model path
-
-`pandion.fire_standard` accepts a synthetic grid of standard fuel-model numbers and uses Pyretechnics 2026.8.10 to compute local Rothermel surface-fire rates for each cell. The included example uses Scott and Burgan GR1 (101) and SH1 (141), with 0 as Pandion's explicit nonburnable mask. The scenario supplies six dead/live moisture fractions, fixed midflame wind, elevation, and ignition. Dynamic models use Pyretechnics' live-herbaceous moisture transfer. Its directional rates are coupled to the same eight-neighbour, half-edge, shortest-arrival approximation as the FM1 prototype. This coupling is Pandion's numerical choice; it is not Pyretechnics' level-set solver or a validated fire perimeter model. The result counts whole arrived cells at the horizon. No crown fire, spotting, temporal weather, or water effects are modeled.
-
-Midflame wind is specified as east/north **wind-to** components in m/s and converted to Pyretechnics' m/min and upwind azimuth. Elevation gradients yield slope and downslope aspect. **Known error (D-128):** the library gives the rate along the sloping ground, and the three grid solvers (`fire_standard`, `pilot_simulation`, `geographic_integrated`) divide the horizontal cell distance by it, so fire crosses a cell √(1 + s²) times too fast on a slope s in the direction of travel (4 % at 0.3, 16 % at 0.6). A scenario corrects it with `fire.spread_distance: "along_slope"` (D-129); the default, `"horizontal"`, keeps every published result as it was. Fuel codes are standard fire-behavior model identifiers, not land-cover classes. The example's fuel assignment and all environmental values are synthetic. Pyretechnics' equation implementation and the standard catalogue are documented in [REFERENCES.md](REFERENCES.md); independent numerical and physical validation remains open. The scenario contract and evidence sequence are in [STANDARD_FUEL_PATH.md](STANDARD_FUEL_PATH.md).
-
-## First aircraft: CL-415
-
-Model one water-scooping CL-415. The figures below are from a Canadian government airtanker guide describing typical operating conditions; they are **indicated airspeeds**, not ground speeds or universal operating limits. The guide warns that its elicited operating figures may differ from manufacturer specifications. [McFayden et al., *Reference Guide to the Drop Effectiveness of Skimmer and Rotary Wing Airtankers* (2023), section 6.1](https://publications.gc.ca/collections/collection_2023/rncan-nrcan/Fo123-2-35-2023-eng.pdf).
-
-| Quantity | Reference figure | Initial treatment |
-|---|---:|---|
-| Water tank capacity | 6,137 L | Upper bound; partial loads and drops remain possible. |
-| Cruise, full / empty | 150 / 165 KIAS | Reference only; derive or declare a separate ground-speed approximation before simulating travel. |
-| Typical drop speed | 105–115 KIAS | Reference for drop phase, not instant travel speed. |
-| Typical drop height | 100–150 ft AGL | Reference for a later footprint model. |
-| Water pickup | Scooping aircraft | Requires a suitable waterbody and a modeled approach, pickup, and departure. |
-
-An operator specification independently lists the same 6,137 L tank capacity. [Avincis CL-415 specification](https://www.avincis.com/wp-content/uploads/2024/11/A4-CL-415-Specifications-Flyer-Low-Res.pdf).
-
-The Canadian guide also uses a **158 KIAS blended speed plus a 3.0-minute increment per cycle** to estimate drop frequency as a function of fire-to-water distance (section 7.2). This is a useful cycle-time comparison target, not a direct movement rule: KIAS must not be inserted into `distance / speed` for ground travel without an explicit airspeed-to-groundspeed assumption. The guide reports that its simple model follows the observed trend but underestimates some observed CL-415 drop frequencies.
-
-## Model boundaries before the first simulation
-
-1. **Travel:** select a documented conversion or an explicitly synthetic ground-speed proxy, and account for load state and elapsed time. Do not present the proxy as a CL-415 performance specification.
-2. **Pickup:** record waterbody eligibility and all approach/service/departure time. The previously suggested fixed five-minute refill is withdrawn; it was not sourced and would misrepresent scooping.
-3. **Drop:** conserve water volume. Define footprint and deposited depth separately from the response of burning fuel. The Canadian guide contains measured footprint summaries, but transfer to another canopy, weather, or fuel requires validation.
-4. **Fire response:** do not equate litres dropped with hectares extinguished. A water-effect model needs a stated mechanism, persistence, and sensitivity range before policy comparisons.
-5. **Evaluation:** keep scenario, simulator, observation, action, and replay interfaces separate; compare unmitigated spread with independent observations before claims about suppression.
-
-The standalone aircraft slice is a **synthetic kinematics and accounting episode**: one CL-415-shaped resource travels between a target and a declared source, consumes time, transfers at most 6,137 L, and produces a deterministic replay. Its `50/55 m/s` ground speeds and `180 s` refill service time in that example are deliberately synthetic test inputs, not converted CL-415 airspeeds or measured pickup timings. Waterbody eligibility and approach remain unmodeled. The integrated example reuses this executor with a synthetic 60 s refill and the 35 m permanent cell-barrier rule described in [ARCHITECTURE.md](ARCHITECTURE.md). That rule is deliberately provisional; a sourced drop footprint, dose, persistence, and effect on burning fuel remain to be specified and validated.
+The seven-case follow-up (`python3 -m pandion.sensitivity --varied`, 2026-09-27) changed the 25 m to 5 m affected-area estimate by between −3.94% and +19.05% of the 5 m estimate. The largest percentage difference was the calm case, where only a few cells burned by 600 s. Wind reversal produced mirrored areas; lower moisture increased spread. These cases expose grid dependence and do not establish a universal acceptable resolution. The source audit in [VALIDATION_EMSR578.md](history/VALIDATION_EMSR578.md) identifies observed perimeters but cannot validate this FM1 model with the currently available inputs.

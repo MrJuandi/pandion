@@ -1,6 +1,6 @@
 # The next training: a proposal
 
-**Status: proposal of 2026-12-25. Only seed 42 of step 1 has been trained ([result](#step-1-in-detail)); the owner decides the rest.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
+**Status on 2026-12-26: step 1 is under way. Seed 42 met its criterion ([result](#step-1-in-detail)) and seeds 43 and 44 are being trained. The owner decides each later training.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
 (D-126) ended "not clear" and does not change the order.
 
 ## What is known
@@ -17,7 +17,7 @@
 - **More of the same tuning of rules does not help.** 116 written variants were tried in two rounds; the second found nothing worth flying.
 - **The rule is a little better if it knows the three-drop limit:** 0.27 ha less on the training fires [−0.46, −0.09], 0.35 on selection and 0.02 on the unseen ones
   ([detail](../experiments/rules/README.md#with-the-three-drop-limit)). The networks can learn that limit, so it is the fairer reference.
-- **Copying good plans does not work so far.** [Three readings](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans), the last with plans that survive a change of weather, end no better than the rule.
+- **Copying good plans does not work so far.** [Three readings](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans), the last with plans that survive a change of weather, end no better than the rule. A fourth, which also [looks at the shape of the fire](../experiments/ceiling/README.md#can-the-network-learn-from-the-shape-of-the-fire), did not settle it.
 - **A training is now much shorter.** An update takes 16 s instead of the 37 of the D-126 code, [with the same flights and, on the GPU, the same learning up to rounding](TRAINING_PERFORMANCE.md#second-round-the-same-day-d-148).
 
 ## Had the training finished?
@@ -42,7 +42,7 @@ An earlier attempt to go on from finished weights, with older inputs, gained not
 - **Where:** first on the selection fires, then once on fires that no training and no rule has used. EMSR837 and EMSR590 have been flown many times and can no longer confirm anything.
 - **How much:** at least 1 ha less on the cases that grow over 10 ha, with the t interval over mapped areas below 0.
 - **With how many areas:** taking the spread between today's areas and 16 cases in each, the mean of three networks needs about 6 new areas to show a difference of 3 ha
-  four times out of five, 10 for 2 ha and 31 for 1 ha. A single network needs 7 or 8, 12 to 14 and 42 to 50. There are [10 new difficult areas for the final test](NEW_FIRES.md#simulation-without-aircraft-and-draw-2026-12-25), and 2 for training.
+  four times out of five, 10 for 2 ha and 31 for 1 ha. A single network needs 7 or 8, 12 to 14 and 42 to 50. There are [10 new difficult areas for the final test](NEW_FIRES.md#simulation-without-aircraft-and-draw-2026-12-25). Training has 23 new ones: 2 of that draw (D-153) and [21 more](NEW_FIRES.md#more-training-areas-2026-12-26) (D-155).
 
 ## Proposed order
 
@@ -50,9 +50,9 @@ One change at a time, with its criterion written before training.
 
 | # | What | Cost | Continue if |
 |---|---|---|---|
-| 1 | **Twice as long** ([detail](#step-1-in-detail)): the same recipe for 500 updates, against the same one for 250, seed 42 | About 4 hours the two, estimated from the measured update | The two conditions of the detail. Then seeds 43 and 44, about 6.5 hours more. **Seed 42 meets both**; seeds 43 and 44 wait for the owner |
+| 1 | **Twice as long** ([detail](#step-1-in-detail)): the same recipe for 500 updates, against the same one for 250, seed 42 | About 4 hours the two, estimated from the measured update | The two conditions of the detail. Then seeds 43 and 44, about 6.5 hours more. **Seed 42 meets both**; seeds 43 and 44 are being trained |
 | 2 | **One network or two:** the four trainings left of [experiments/teams](../experiments/teams/README.md), with the length that step 1 chooses; its networks are the arm `one` | About 4.5 hours with 250 updates or 8.6 with 500, estimated from step 1; not started | Its own criterion |
-| 3 | **The corrected family** (D-129): slopes, enough starting cells in every area. New scenarios for the current areas (`--corrected`; the two new training areas are [ready](NEW_FIRES.md#cases-of-the-corrected-family-2026-12-25)), maps fitted again, rules flown again | About a day, and it ends the comparison with D-107 | Done once, with the recipe that comes out of 1 and 2 |
+| 3 | **The corrected family** (D-129): slopes, enough starting cells in every area. The recorded cases are corrected one by one, with the same starts and wind, and [the rules have flown them](../experiments/corrected-family/README.md): same order. The 23 new areas are ready. Missing: one folder with all of them, the learned maps fitted again, and what to do with EMSR837 AOI17 and EMSR881, which have fewer than 100 starting cells | Not measured. It ends the comparison with D-107 | Done once, with the recipe that comes out of 1 and 2 |
 | 4 | **New difficult fires** for the final test, with the [criterion already written](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) | The 320 cases of the corrected family and their images are [ready](NEW_FIRES.md#cases-of-the-corrected-family-2026-12-25). The [program that opens them once](../experiments/final-test/README.md) is written (D-154). Missing: the frozen recipe, its weights and the rehearsal | Needed for any claim, whatever the recipe |
 
 ### Step 1 in detail
@@ -81,7 +81,7 @@ One pair cannot prove anything: the three D-107 networks differ by up to 0.6 ha 
 | 500 updates | 71.06, 70.41, 69.83 | **70.43** | 69.83 |
 | `finish_limited_heuristic` | | 71.19 | |
 
-The long one burns 2.18 ha less than the control and 0.76 less than the rule. By the criterion, seeds 43 and 44 are worth training, about 6.5 hours more; they wait for the owner.
+The long one burns 2.18 ha less than the control and 0.76 less than the rule. By the criterion, seeds 43 and 44 are worth training, about 6.5 hours more.
 Part of the 2.18 may be a weak control: the three D-107 networks, also of 250 updates, have means of 71.07, 71.54 and 71.68, so against them the long one gains 0.6 to 1.3 ha. They were trained with older code and only one zone of EMSR837 left out, so that comparison is a guide and not part of the criterion. One pair proves nothing, and these fires choose the weights. Reports: `runs/length-20261225`.
 
 **Commands.** The fires of EMSR837 are left out and not flown at the end, so that nothing is seen of them. Both run from one commit that includes D-148. They need the scenarios, images and learned maps in `runs/`, which are not published yet. Run the same command again after a stop: it goes on.
@@ -94,7 +94,7 @@ UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 OUT=runs/length-500 STATE=runs/length-500
 ### Two ideas that need a decision first
 
 - **Examples taken from good plans.** The plans of the search are not used for teaching (D-139). Others have done it with success in problems where only the outside is uncertain
-  ([RELATED_WORK](RELATED_WORK.md#7-teaching-a-network-with-plans-made-by-someone-who-knows-the-future)). Three small tests did not improve on the rule: see [experiments/ceiling](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans).
+  ([RELATED_WORK](RELATED_WORK.md#7-teaching-a-network-with-plans-made-by-someone-who-knows-the-future)). Four small tests did not improve on the rule: see [experiments/ceiling](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans).
 - **What to say if it does not work.** If a longer training does not beat the rule either, the honest conclusion for this simulator is that a simple rule is enough, and the README should say it first.
 
 ## Already tried, not worth repeating as it was

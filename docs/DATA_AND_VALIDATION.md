@@ -1,104 +1,93 @@
-# Data, provenance, physical calibration, and observation validity
+# Data and validation
 
-Environment/ignition family 0.2 separates generation clocks from scenario
-content and records explicit experimental seeds. Existing complete-payload
-hash verification is retained for archived families. New report entries add
-content identity, source products, grid/CRS and parent lineage; no new external
-sources are introduced. See [RESEARCH_WORKFLOWS.md](RESEARCH_WORKFLOWS.md) for
-the migration and reproducibility contract.
+Where the data comes from, which parts are real and which are invented, and what was never validated. Reviewed on 2026-12-26.
 
-**Status:** design checklist. Candidate sources below have different scales and licenses; inclusion requires a source-specific review.
+**In one line:** the places are real, the fires are not. Maps, heights, vegetation and imagery come from public sources. The starting points and the wind are drawn at random, and the behaviour of fire and water has not been checked against real fires.
 
-The [2026-09-30 EMSR578 environmental inventory](PILOT_ENVIRONMENT.md) adds a separate source-bound numeric terrain artifact and a historical Baldomar weather audit. IGN/CNIG 25 m terrain is requested at the pilot's 100 m grid in EPSG:25831; its acquisition epoch and unadvertised source footprint remain unknown. Meteocat supplies complete valid half-hour coverage for five station variables over the observation window, with forward-interval timestamp semantics. This is station evidence, not landscape-wide midflame wind or fuel moisture, and the original inventory is an audit artifact. The derived 2026-10-01 environment family now consumes dry station intervals under explicit assumptions; the original base family remains flat/synthetic. See [ENVIRONMENT_INTEGRATION.md](ENVIRONMENT_INTEGRATION.md). Daily cumulative maps support growth diagnostics at actual elapsed times, not inferred hourly trajectories or independent validation; source hashes, commands and limits are recorded in the inventory.
+- [What is real and what is not](#what-is-real-and-what-is-not)
+- [Fires](#fires)
+- [Sources](#sources)
+- [What was compared with real fires](#what-was-compared-with-real-fires)
+- [What validation would need](#what-validation-would-need)
+- [Rules for data](#rules-for-data)
 
-## 1. Dataset contract
+## What is real and what is not
 
-Each input layer and derived product must record: provider, product/version, acquisition or validity time, download time, spatial and temporal resolution, CRS, geographic coverage, units, processing steps, missing-data mask, uncertainty representation, license/redistribution terms, checksum, and whether it is observed, inferred, or synthetic. Scenario manifests must preserve these fields and the exact train/validation/test assignment.
-
-No data layer is promoted from “inferred” to “observed” because it is displayed on a real map. Fuel models derived from land cover require a documented crosswalk and uncertainty; land cover is not itself a measured fuel load.
-
-## 2. Candidate sources for Spanish scenarios
-
-| Need | Candidate | Appropriate use and limitation |
+| Part of a scenario | Kind | Detail |
 |---|---|---|
-| Elevation | [IGN/PNOA terrain products](https://pnoa.ign.es/pnoa-lidar/productos-a-descarga) | Static terrain input at declared resolution. Verify coverage, vertical datum, and resampling. |
-| Land cover / forest type | [Copernicus Forest Type](https://land.copernicus.eu/en/products/high-resolution-layer-forests-and-tree-cover/forest-type-2021-raster-10-m-100-m-europe-3-yearly) and [CLC+ Backbone](https://library.land.copernicus.eu/products/CLCplus_Backbone_2021_PUM_v1.html) | Spatial prior for fuel classification, with product date and uncertainty. Not a direct fire-behavior fuel measurement. |
-| Viewer surroundings | [IGN PNOA orthophoto WMS](https://www.ign.es/wms-inspire/pnoa-ma) and [MDT WCS](https://servicios.idee.es/wcs-inspire/mdt), CC BY 4.0 | Display only (D-112), never a simulator or controller input. The manifest records flight months and hashes; the Plasencia photograph was flown in May and June 2025, before the fire. |
-| Background imagery | [Copernicus Sentinel-2](https://documentation.dataspace.copernicus.eu/Data/SentinelMissions/Sentinel2.html) | Multispectral context or derived vegetation products. Revisits occur over days, so imagery cannot be treated as a live five-minute fire map. Clouds and smoke can obscure observation. Used since D-50 only as a static pre-fire true-colour base image per geographic grid; the real-time drone-type view of D-49 is a modelling assumption drawn over it, not a Sentinel-2 product. |
-| Active-fire detection | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) | Delayed, sparse hotspots. Global near-real-time detections may be available within three hours of acquisition; they are not a continuously observed perimeter. |
-| Weather observations | [AEMET OpenData](https://www.aemet.es/en/datos_abiertos/AEMET_OpenData) | Historical or current station/forecast products subject to availability, interpolation and valid timestamps. |
-| Historical meteorological context | [ERA5 hourly data](https://www.ecmwf.int/en/forecasts/datasets/era5-hourly-data-single-levels-1940-present) | Reanalysis useful for historical experiments; its grid is much coarser than tactical fire cells and it is not an operational minute-by-minute measurement. |
+| Place and burnt area | **Observed** | Copernicus map made from a satellite image after the fire. It limits where the simulated fires start; it is not a history of how the fire spread |
+| Heights | **Observed** | IGN (Spain) or Copernicus GLO-30 (elsewhere), which includes trees and buildings. The published families have heights displaced by up to 95 m, with [no measurable effect](EVALUATION.md#displaced-elevations-d-113-2026-12-22) |
+| Water point | **Observed** | A lake, a reservoir or, since D-151, the sea, large enough for a CL-415 (D-70). Waves and depth are not known |
+| Imagery | **Observed** | Sentinel-2, weeks before the fire |
+| Vegetation | **Inferred** | Land cover translated to Scott and Burgan fuels with a written table. Land cover is not a measured fuel load. Code 0 mixes water, bare ground and missing data |
+| Moisture | **Invented**, from published values | One of four Scott and Burgan (2005) scenarios, from very dry to moist (D-74). It is not the climate of those fires |
+| Wind | **Invented** | Drawn at random, changes every 15 minutes, the same over the whole grid (D-60) |
+| Starting points | **Invented** | Two to four single cells inside the burnt area (D-74) |
+| Aircraft speed, refill time | **Assumed** | 80 m/s and 180 s ([sources](PHYSICAL_MODEL_V0.md#aircraft)) |
+| What water does | **Assumed**, from a guide | Limits of a theoretical guide, on another fuel ([sources](PHYSICAL_MODEL_V0.md#water)) |
+| What the controller sees | **Assumed** | The whole grid at every moment, without error (D-49) |
 
-Geographic development incidents (D-57, D-73, D-75) are 42 mainland-Spain CEMS delineation AOIs from 2019–2026, plus EMSR678 (Greece) and EMSR812 (Spain) since D-153 and the 21 training-only areas of D-155 ([NEW_FIRES.md](NEW_FIRES.md)). For the 20 from 2019–2022 fuel comes from the package naturalLandUseA layer and for the 22 Rapid Mapping ones (2023–2026) from a pinned CORINE Land Cover 2018 extract, both through the inferred CORINE crosswalk; terrain from IGN WCS (heights in the published families are displaced by up to 95 m, with no measurable effect on the results; D-113), and the refill point from CEMS hydrography or a reviewed OpenStreetMap water body (D-70). Classes outside the crosswalk (213, 241, 244, 331, 332, 334) are non-burnable by default. Burnt-area delineations are post-event satellite products used to place synthetic ignitions; they are not observed spread histories. Fuel moisture for synthetic-weather incidents is drawn from the four standard Scott and Burgan (2005) scenarios (D-74); it spans very dry to moist days and is not a climatology of these incidents.
+One fire, EMSR578, can use the half-hour weather of a real station ([how](ENVIRONMENT_INTEGRATION.md#weather)).
 
-Protected assets, roads, water access, airspace, aircraft performance and operational constraints need their own sourced datasets or clearly marked initial approximations. Licensing and redistribution must be reviewed before including files in a public repository.
+## Fires
 
-## 3. Physical model validation
+One activation is one Copernicus request, and it can have several mapped areas. An activation is only used for one thing. The areas of the catalogue (`pandion.cems_catalog`):
 
-The sourced Rothermel equation and CL-415 reference figures selected for initial study are recorded in [PHYSICAL_MODEL_V0.md](PHYSICAL_MODEL_V0.md). Published component values do not validate the assembled simulator.
+| Use | Areas | State |
+|---|---|---|
+| Main configuration: training | 29 areas of 24 Spanish activations, 928 scenarios | In use |
+| Main configuration: choosing the weights | EMSR457, EMSR632, EMSR719, EMSR892, 128 scenarios | In use |
+| Main configuration: unseen | EMSR837 (nine areas) and EMSR590, 312 scenarios | Flown many times: they cannot confirm anything new |
+| Reserved test | EMSR592 and EMSR600, 24 scenarios | [Opened once](RESERVED_TEST.md) on 2026-12-24, used up |
+| New, for training | EMSR678 and EMSR812 (D-153), and 21 more (D-155) | [Ready](NEW_FIRES.md#more-training-areas-2026-12-26), not trained on |
+| New, final test | Ten areas (D-152) | [Closed](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25): no rule or network may fly them |
 
-The executable `examples/synthetic_aircraft.json` has `provenance: "synthetic"` and local metre coordinates. Its ground speeds and refill duration are test inputs without empirical provenance. The v0.1 replay records a seed but uses no randomness. Passing its deterministic checks establishes accounting and time behavior only, not aircraft or fire realism.
+Which of the older areas enter the next training, EMSR837 among them, is decided with [that training](NEXT_TRAINING.md#proposed-order).
 
-`examples/synthetic_fire.json` likewise declares synthetic provenance and local coordinates. Its per-cell base spread rates and wind/slope coefficients are unsourced test values; no fuel model, moisture measurement, or observational fire perimeter is present. The replay stores a SHA-256 of the input scenario JSON for traceability. Directional-response tests are structural checks, not physical calibration. Actual spread-model validation, sensitivity to grid resolution, and held-out incident comparison remain open.
+## Sources
 
-The FM1 example uses a **published stylized fuel model**, but its assignment to every cell, constant 6% dead moisture, flat terrain, 2 m/s midflame wind, ignition, and horizon are synthetic. FM1 load, depth, SAV, extinction moisture, and heat content come from Anderson (1982) and Andrews (2018), as recorded in [PHYSICAL_MODEL_V0.md](PHYSICAL_MODEL_V0.md). The implementation reproduces the approximate 4 mi/h reference in Andrews figure 16. A fixed-domain 100–5 m grid comparison is recorded there; it is a numerical sensitivity check, not calibration to an observed incident. Geographic fuel mapping, observed-weather conversion to midflame wind, independent perimeter validation, and convergence under heterogeneous conditions remain open.
+| Need | Source | Limits |
+|---|---|---|
+| Burnt areas | [Copernicus EMS](https://mapping.emergency.copernicus.eu/) | One image after the fire |
+| Land cover, fires before 2023 | The `naturalLandUseA` layer of the Copernicus package | Classes of CORINE |
+| Land cover, fires from 2023 on | [CORINE Land Cover 2018](https://land.copernicus.eu/en/products/corine-land-cover/clc2018) | Eight years old for the last fires. The service answers 403; a [local file](NEW_FIRES.md#corine-from-a-local-file) works |
+| Heights in Spain | [IGN 25 m terrain](https://servicios.idee.es/wcs-inspire/mdt), CC BY 4.0 | Date of the flight unknown |
+| Heights elsewhere | [Copernicus GLO-30](https://copernicus-dem-30m.s3.amazonaws.com/readme.html) | A surface model, with trees and buildings |
+| Imagery | [Sentinel-2 L2A](https://registry.opendata.aws/sentinel-2-l2a-cogs/) | A colour picture, not calibrated values. It cannot show the fire live: it passes every few days |
+| Water | Copernicus hydrography, CORINE, [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL) | Scooping is judged by size only |
+| Station weather | [Meteocat](https://www.meteo.cat/wpweb/serveis/dades-obertes/) | One station, one fire |
+| Surroundings in the viewer | [IGN PNOA orthophoto](https://www.ign.es/wms-inspire/pnoa-ma), CC BY 4.0 | Only for display (D-112) |
 
-The `standard-fuel-0.1` example adds a direct grid of Scott and Burgan numeric fuel codes and a Pyretechnics calculation. This is an input contract, not a geographic fuel map: GR1 and SH1 are hand-assigned on a local synthetic grid. A real scenario requires an explicit, documented vegetation-to-fuel crosswalk with uncertainty, independently sourced six-class moisture, midflame-wind conversion, terrain alignment, and validation against held-out perimeters. A geographic land-cover crosswalk is implemented in `pandion.cems_catalog`; independently matched moisture/wind and physical validation remain open. The [standard-fuel path](STANDARD_FUEL_PATH.md) records the current contract and evidence sequence.
+Considered and not used: [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) hotspots, [AEMET](https://www.aemet.es/en/datos_abiertos/AEMET_OpenData) and [ERA5](https://www.ecmwf.int/en/forecasts/datasets/era5-hourly-data-single-levels-1940-present) weather. Papers and consultation dates are in [REFERENCES.md](REFERENCES.md).
 
-An audited candidate observed series is documented in [VALIDATION_EMSR578.md](VALIDATION_EMSR578.md): three Copernicus EMSR578 AOI01 cumulative burned-area polygons with source ZIP checksums and image acquisition times. Under Decision D-34, this is generalized into a multi-incident catalog (`pandion.cems_catalog`) incorporating EMSR578 (Artesa de Segre), EMSR590 (Ladrillar/Las Hurdes), EMSR592 (Landiras, France), and EMSR600 (Massarosa, Italy). The universal geodesy module (`pandion.geodesy`) projects across UTM zones including 30N, 31N and 32N using a truncated transverse-Mercator series without GIS dependencies. The geographic family builder requires all four source bases by default; `--raw-dir data/raw/cems` expects the four `<activation>_del.zip` files and performs no automatic download. Reserved scenarios alternate EMSR592 and EMSR600, with at least two reserved scenarios required. Explicit `--synthetic` generation marks both manifest and scenarios `synthetic_fixture`; it supports offline checks, not incident evidence. Output into a non-empty directory is rejected to prevent stale or mixed family membership. Each real base records the computed source ZIP SHA-256 (checked against the catalog before rasterization), product stage/code/filename, official URL and activation page, image acquisition time, CRS, units, and raster resolution. Derived scenarios retain the base hash, canonical parent hash, crop indices/origin/window, and their own canonical hash in the family manifest. Fuels remain an inferred land-cover crosswalk; wind, moisture, and survey timing are synthetic; topography is explicitly flat (no DEM is currently required). The satellite acquisition timestamp applies to the product's mapped static perimeter; it does not reconstruct a continuously observed active-front chronology or represent a live controller observation. Geographic PPO requires a complete, valid, manifest-matched split of the requested source kind; fixture loading is explicit and requires a previously generated synthetic family. Training/selection reports identify scenario IDs, hashes, source kinds, and directory. These ingestion checks do not validate fuels, terrain, weather, suppression, or physical performance.
+## What was compared with real fires
 
-**Spatial sampling contract:** raster origins are southwest cell boundaries in the projected CRS; rows increase north and columns east. CEMS source layers are tested at cell centers (`origin + (index + 0.5) * resolution`). Tactical crops retain exact source-array slices and advance the boundary origin by crop indices times resolution, with edge clamping for windows larger than the map. Discrete DROP actions use local `[column * resolution, row * resolution]` cell-anchor proxies; the executor indexes the selected cell and replay UTM coordinates add the crop origin. These are proxy positions, not measured physical drop centers, and no existing action or aircraft trajectory was shifted. Source-cell centers and proxy anchors intentionally remain distinct metadata concepts.
+| Comparison | Result |
+|---|---|
+| [Annaburroo](history/VALIDATION_ANNABURROO.md): the first spread formula against 120 experimental grass plots | Mean error of 0.53 m/s. It says how well the formula transfers, and does not validate the simulator |
+| [EMSR578](history/PILOT_ENVIRONMENT.md#diagnostic-evidence-and-next-gate): the same place on the days after | Far too much fire, 15,900 ha against 2,108 after one day, with constant weather and no firefighting. It does not reproduce that fire |
+| Pyretechnics' own solver, on an inclined plane | Found the slope error of D-128: 4 % too fast at a slope of 0.3 and 16 % at 0.6 |
+| A second solver written apart (D-141) | Same arrival times. It checks the code, not the physics |
 
-The generated fire grid retains the same cropped `water_mask` as an explicit static layer. Fuel code 0 is not a nodata mask: it conflates water, other nonburnable land cover, unmapped classes, and unavailable source coverage. Determining per-cell data coverage requires an independent source-coverage definition; it cannot be inferred from fuel code 0 alone. Flat elevation is an explicit landscape assumption; no DEM is required by the current builder.
+**So no result says how a real fire would behave.** The project does not pursue that (D-109): it compares controllers inside one simulator.
 
-**Geographic data verification (initial source audit):** independent end-to-end verification generated 24 static maps from the four locally cached CEMS ZIPs and matched their registered SHA-256 digests. Persisted scenario content hashes, embedded hashes, and manifest hashes agreed for all 24. Direct source reconstruction also matched the family parent hash for development-00 (EMSR578; `ed1c1b200a9eb3bb5cddc0b205ba6b2c9ad3cd52279bc84c63ab424a92024cb1`) and validation-00 (EMSR590; `c22c9b1116a5958d9efc9df5961dd6fc72c402a797a8a433793f5e674513d04a`). The reproducible generation command is `.venv/bin/python -m pandion.geographic_family --raw-dir data/raw/cems --output-dir runs/geographic-family-real-v2`; it requires all four verified local products and a new or empty output directory. Development-only integration and benchmark CLI checks passed using the smoke and benchmark output paths documented in `README.md`. The full test suite passed (160 tests, 20 PyTorch-dependent skips); no reserved episodes, evaluations, or PPO training were run for this verification. The byte/hash checks passed, but the 2026-10-01 source identity audit found wrong incident labels/times and the Massarosa UTM zone; this earlier audit did not close geographic identity. Regenerate the family with the corrected catalog. No physical-validation or operational gate is closed.
+## What validation would need
 
-The separate [2026-09-30 PPO technical verification](GEOGRAPHIC_PPO_VERIFICATION.md) exercised real development scenarios only, with training seed 42 and unchanged scenario identities. Reports identify that seed and the two-scenario pool. Exact model weights and deterministic rollout metrics survived save/load; model weights remain paired with their report and manifest because the raw checkpoint does not embed dataset identity. No real validation or reserved episodes were run. This additional execution evidence does not change the source-audit or physical-validation conclusions.
+For whoever takes it up:
 
-Geographic PPO rejects duplicate scenario IDs in split files, even when the duplicate bytes and hashes match, and rejects missing or unlisted scenario membership. For real scenarios, source stage, ZIP digest, product code, filename, and image acquisition time must match the same registered catalog product. A smoke report identifies its development training pool (at most the first two loaded scenarios), rather than all scenarios available in the directory. Deterministic regression tests cover these checks with generated fixtures and catalog metadata; the smoke report test mocks training and does not establish PPO performance.
+- Spread without firefighting, against observed perimeters at the same hours, on fires not used to adjust anything.
+- Wind and moisture measured over the terrain, not at one station.
+- Water drops measured on Mediterranean shrub: footprint, what they hold and for how long.
+- Aircraft cycles from flight records.
+- Errors and delays of a real sensor.
+- The same comparisons with other cell sizes on uneven terrain.
 
-Supplied base mappings must use one of the four required activation IDs or a requested extra development activation, matching the embedded `activation_id` in either mode. The builder rejects duplicate extra activation codes and duplicate scenario IDs anywhere in the family. Automatically generated synthetic bases use each activation's registered UTM zone. Synthetic bases cannot carry a CEMS source ZIP checksum; real bases accept only an absent (inferred) or explicit `copernicus_cems` source kind. Rejection tests use deterministic generated fixtures and mocked catalog metadata; they establish identity/provenance checks, not source realism or physical validity.
+[TRAINING_READINESS.md](history/TRAINING_READINESS.md) is the list of evidence that was written for it.
 
-The [Annaburroo diagnostic](VALIDATION_ANNABURROO.md) compares the unchanged FM1 head-rate equation with 120 measured grass-plot averages after one declared missing-data exclusion. Its 0.5264 m/s mean absolute error is a transfer diagnostic, not independent incident validation. The source version, license, table hashes, selection, command, and per-plot output are recorded there.
+## Rules for data
 
-The [B111 source assessment](ANNABURROO_B111_ASSESSMENT.md) inventories a candidate for a later spatial propagation comparison. Timed maps are scanned images requiring coordinate reconstruction, and a first-frame timestamp disagreement remains unresolved. Suppression is documented at experimental-area level, without a B111-specific intervention timeline in the material inspected. No spatial simulation or validation result is claimed from this assessment.
-
-`examples/synthetic_observation_schedule.json` tests information timing and coverage on a synthetic arrival map. Its capture and delivery times are illustrative, not measurements of a real sensor. Tests confirm no change to the controller view from unobserved cells or undelivered reports. Real acquisition cadence, missed detections, and uncertainty distributions still need sourced definitions before interpreting a learned policy as relevant to real incidents.
-
-`examples/synthetic_integrated.json` combines the FM1 grid, one aircraft, and a repeated full-grid survey. Every spatial input, aircraft speed, refill time, survey time, and `water_effect.radius_m: 35` is synthetic. The 35 m permanent barrier blocks future arrivals at cell centres but leaves already reached cells burning; it has no empirical water footprint, dose, or persistence basis. Its only legitimate use is an integration and evaluation smoke test. A sensitivity range for water effect, independent spread data, measured aircraft cycles, and observed drop response are still required before interpreting policy outcomes physically. The integrated replay records what the controller received, its orders, and the hidden outcome separately.
-
-The exploratory scenario family keeps this base contract and explicitly varies ignition, wind, aircraft start, and the assumed water radius. Four base configurations are each paired at 35 and 55 m water radii, keeping all other inputs and the simulator seed equal within a pair. Its source is the committed synthetic example; none of its variants acquires real-world provenance through geographic naming or a different seed. Development and reserved splits test sensitivity within this simulator only. They are not independent incidents, and the reserved outcomes are already visible in the diagnostic report. A controller chosen after looking at them would need a new untouched evaluation set.
-
-The separate decision challenge also derives from the committed synthetic example. Seeded `NONE` cells stand for hypothetical obstacles, not mapped nonburnable terrain. Its 30–150 s report delays are test settings, not measured sensor latencies; the 1,200 s horizon and wind remain synthetic. The four development cases were selected after exploratory baseline runs. The four separately seeded cases were kept without outcomes until the first learned checkpoint was selected; their outcomes were opened in a prior exploratory controller trial. They cannot be reused as untouched tests or establish physical transfer or independent incident performance.
-
-Before policy training, test and document:
-
-- Spread direction and rate response to wind, slope, fuel, and moisture, with units and plausible parameter ranges from identified fire-behavior literature or data.
-- Sensitivity to spatial and temporal resolution, stochastic parameters, and boundary conditions.
-- No-intervention fire evolution compared with independent observations at matching scale and timestamps. Report perimeter/area errors and uncertainty; do not calibrate and evaluate on the same incidents.
-- Drop and refill mechanics: footprint, transit and service time, extinguishing or retardant effect, decay, and limits of evidence. If available evidence is insufficient, label the effect as a hypothesis and run sensitivity analyses.
-- Resource movement and access: speed distributions, turn and approach constraints, refill location/cycle, and any intentionally omitted aircraft safety constraints.
-
-An independently validated spread model is a prerequisite for strong claims about learned suppression. A policy should also be stress-tested across plausible parameter ensembles, since a single calibrated parameter set can reward simulator-specific behavior.
-
-## 4. Observation validity and leakage audit
-
-For every channel, specify when and by whom it becomes known. Test that changing latent fire or fuel **outside observed coverage** does not immediately change the controller input. Test that future weather, final burned area, and intervention outcomes are unavailable before their timestamps. The candidate-action generator, heuristic baselines, renderer exports, and normalization statistics are part of the leakage audit.
-
-Observation latency is a parameterized distribution or schedule, not an annotation shown only in the UI. Missing data and sensor failures must be represented in the observation and included in evaluation.
-
-## Workspace display layers (2026-10-01)
-
-The offline workspace reuses the existing source-audited 24-case family (four incidents) and can add the full EMSR578 pilot landscape. Only development episodes are generated; other cases show the initial mapped burned footprint and inferred fuel/water layers with no episode outcome. Displaying static reserved cartography does not execute reserved controllers or inspect their outcome metrics.
-
-An optional terrain artifact must pass the existing pilot scenario hash, CRS, shape, orientation, timestamp, unit and validity checks. EMSR578 tactical windows sample that already aligned DEM by metric offsets; origin rounding differences up to 0.1 m are accepted, while other offsets, CRS/resolution mismatches and out-of-bounds crops fail. This legacy display-overlay path applies no DEM to EMSR590/592/600; the new derived environment family supplies all four incidents with sourced heights. The IGN/CNIG source, raw hash, unknown acquisition epoch and source footprint remain visible in display provenance. This reuse introduces no new geographic source or physical-validation claim; see [PILOT_ENVIRONMENT.md](PILOT_ENVIRONMENT.md) for the acquisition audit.
-
-For PPO/baseline replays the DEM is explicitly a visual overlay on flat-terrain dynamics, never a change to the training dataset or controller inputs. The separate environment family now implements terrain-backed physics and observations; its development experiment is documented in [ENVIRONMENT_INTEGRATION.md](ENVIRONMENT_INTEGRATION.md). The workspace saves scenario hashes, family/terrain/checkpoint/report hashes, UTC creation time, units and CRS inventory under ignored `runs/` paths. The supplied geographic checkpoint/report pair is caller-associated; weights have no embedded provenance, optimizer or random-state identity.
-
-
-The workspace now accepts the D-71 development catalog (twenty areas) using
-the pinned registrations from training commit `79d5a7b` (unpublished working
-commit; `da057c3` has the same catalogue), including the fourteen
-additional development areas and existing OSM refill-source registrations.
-No acquisition was performed for this correction; archived family payloads and
-hashes are checked as stored. Fixed validation/reserved membership is unchanged.
+- **Record the origin** of every layer: provider, version, date, projection, units, licence, SHA-256, and whether it is observed, inferred or invented.
+- **Do not present as observed** something inferred because it is drawn on a real map.
+- **Hashes.** Each scenario carries its own hash and that of the scenario it comes from. The loader refuses duplicates, missing files, a wrong use or a package that is not the one of the catalogue. A right hash does not prove that the fire is well identified: three of the first four were wrong until [2026-10-01](history/FIRST_REAL_FAMILIES.md#correction-of-the-source-identity).
+- **Leaks.** Say of every input who would know it and when. Changing a hidden cell, or the weather to come, must not change the observation, the allowed orders or the rules.
+- **Licences.** Copernicus, IGN and OpenStreetMap ask for credit. The licence of each source has to be reviewed before any data is published ([checklist](PUBLICATION_CHECKLIST.md)).
