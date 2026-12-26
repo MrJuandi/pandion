@@ -197,6 +197,7 @@ class PreflightTests(Folder):
 
     def test_protected_areas_and_wrong_counts_are_refused(self):
         self.make(self.training + self.apart + [case("EMSR837_AOI06"), case("EMSR837_AOI06", 1)])
+        (self.family / "development" / "emsr837_aoi06-0.json").write_text("not read")
         self.assert_refused("protected areas in the training cases: EMSR837_AOI06")
         for cases in (self.training[:-1] + self.apart, self.training[:2] + self.apart,
                       self.training + self.apart + [case("EMSR458"), case("EMSR458", 1)]):

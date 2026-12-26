@@ -33,6 +33,10 @@ def require(condition: object, message: str) -> None:
 
 def check_family(folder: Path) -> list[dict]:
     """The cases the command would train on, after checking every case it loads."""
+    # The command trains on whatever it does not exclude: refuse protected areas before opening any case.
+    listed = {entry["activation_id"] for entry in read_json_object(folder / "manifest.json")["scenarios"]["development"]}
+    protected = sorted(area for area in listed if incident_group(area) in PROTECTED - NOT_TRAINED)
+    require(not protected, f"protected areas in the training cases: {', '.join(protected)}")
     cases = load_geographic_split("development", folder)
     for case in cases:
         require(case["fire"].get("spread_distance") == "along_slope",
@@ -41,8 +45,6 @@ def check_family(folder: Path) -> list[dict]:
                 f"{case['scenario_id']}: water_model.record_held_burning_drops is not true")
     training = [case for case in cases if incident_group(case["activation_id"]) not in NOT_TRAINED]
     counts = Counter(case["activation_id"] for case in training)
-    protected = sorted(area for area in counts if incident_group(area) in PROTECTED)
-    require(not protected, f"protected areas in the training cases: {', '.join(protected)}")
     require(len(counts) == AREAS and set(counts.values()) == {CASES_PER_AREA},
             f"expected {AREAS} training areas of {CASES_PER_AREA} cases, found {len(counts)} areas "
             f"and {len(training)} cases")
