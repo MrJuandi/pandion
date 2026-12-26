@@ -578,6 +578,115 @@ ACTIVATIONS.update({
         product="GRA", country="Spain and Portugal", default_split="final_test"),
 })
 
+# Additional training areas selected on 2026-12-26 (D-155).
+ACTIVATIONS.update({
+    "EMSR672_AOI01": _rapid_mapping_incident(
+        "EMSR672_AOI01", "EMSR672", "AOI01", "Kouvaras", "", "", 34,
+        (23.861929, 37.692285, 24.042608, 37.85804), "2023-07-18T18:35:00Z",
+        "ccee5aec3aaba224bc95b6f5635577729199cf47de7703b2f320cec52b195cfe", 3472.4,
+        landcover_sha256="6ef53f2984962a41d73be535e05955b529f4f24f50045ed2a9c8c8787be5983d", country="Greece"),
+    "EMSR674_AOI01": _rapid_mapping_incident(
+        "EMSR674_AOI01", "EMSR674", "AOI01", "Isthmia", "", "", 34,
+        (22.988251, 37.907528, 23.073875, 37.984334), "2023-07-20T01:54:00Z",
+        "8bd4cfd28f63bb96da85114e0700f5e5b052cdcad201048077a21dd205aee585", 1151.1,
+        landcover_sha256="7d8e174ec970a5c96ac9b241109defe4175a255c699948b4e70c78a3cbccdead", country="Greece"),
+    "EMSR690_AOI01": _rapid_mapping_incident(
+        "EMSR690_AOI01", "EMSR690", "AOI01", "Parnitha Mountain", "", "", 34,
+        (23.502931, 38.042013, 23.834023, 38.257268), "2023-08-23T20:27:00Z",
+        "6de8e7885dee637f4320e0a2ee53c9156addc0924226a9eab5838eb7d2b3b53d", 3027.6,
+        landcover_sha256="d7d9d45d802c85164f945a8dc79ebf3fd61daab439aba804ebc8be38921511a5", country="Greece"),
+    "EMSR740_AOI02": _rapid_mapping_incident(
+        "EMSR740_AOI02", "EMSR740", "AOI02", "Karpelevo", "", "", 34,
+        (23.051473, 41.574369, 23.223517, 41.681544), "2024-07-31T18:02:19.317585Z",
+        "0dfb61c418c2a9477e25d7a26cefae14729c615712191d1f7c8c823288984449", 519.7,
+        landcover_sha256="5f933c9f5552e528567d94af0b7edf203eab01c15fa612a23cdadd41077c228e", country="Bulgaria"),
+    "EMSR747_AOI01": _rapid_mapping_incident(
+        "EMSR747_AOI01", "EMSR747", "AOI01", "Serres", "", "", 34,
+        (23.600138, 41.136275, 23.773838, 41.247514), "2024-08-15T18:43:03.700881Z",
+        "8159b5c90e56c3994bd852575c411444b5bc8c9aa8c01160a9a549b80d782c50", 1161.0,
+        landcover_sha256="4f49ec6fd857c20ae1d539896209bbb0e5e2f03c04247fe2cd03335d1beddb58", country="Greece"),
+    "EMSR749_AOI01": _rapid_mapping_incident(
+        "EMSR749_AOI01", "EMSR749", "AOI01", "Paggaio", "", "", 35,
+        (23.894195, 40.786726, 24.209844, 40.969826), "2024-08-25T16:32:06.101250Z",
+        "ff751e9e3346581bb7e491cd6278331b30b616f435096719c16f72307d0834a1", 759.7,
+        landcover_sha256="a44428123df411e74b254c7f7bee0df439388641f3afb9294d3eec02b753f576", country="Greece"),
+    "EMSR806_AOI01": _rapid_mapping_incident(
+        "EMSR806_AOI01", "EMSR806", "AOI01", "Chios", "", "", 35,
+        (25.973471, 38.288257, 26.151035, 38.452066), "2025-06-23T19:29:22.611450Z",
+        "b86b0c78a159914b7893f9209c05ebfd16b0104c5cfd82b89171fff75b7709e3", 2222.9,
+        landcover_sha256="b82696bea7cee804616490aa09ac9e302a58e64286c1e8c0a2817e3ca40083f9", country="Greece"),
+    "EMSR809_AOI01": _rapid_mapping_incident(
+        "EMSR809_AOI01", "EMSR809", "AOI01", "Agia Fotia", "", "", 35,
+        (25.744095, 34.987195, 25.990308, 35.110119), "2025-07-04T16:52:58.310688Z",
+        "ba7ed04beb1047be75f085d93791df2fcf283f943479a26261509beb645ff524", 480.6,
+        landcover_sha256="498b01866eb27d1c96d142717a6deaf73f27450fd7b4538aeda2951fec1d3cd4", country="Greece"),
+    "EMSR815_AOI01": _rapid_mapping_incident(
+        "EMSR815_AOI01", "EMSR815", "AOI01", "Kastania", "", "", 34,
+        (22.301705, 37.786118, 22.459413, 37.915555), "2025-07-23T19:39:55.643248Z",
+        "b59de089320e9057ecc02a5686334d05c92f86f4481f95a486735ab3a4056a1c", 1145.8,
+        landcover_sha256="8d664a396ce73e11ccf0a54bbb9097e00d5282e609e657f41a8e4f7219310388", country="Greece"),
+    "EMSR824_AOI02": _rapid_mapping_incident(
+        "EMSR824_AOI02", "EMSR824", "AOI02", "Ponte da Barca", "", "", 29,
+        (-8.395167, 41.730871, -8.120133, 41.907011), "2025-07-30T18:06:16.463590Z",
+        "2650e01eba7b400b3c1f249a5f9cc0dd9755f53de16b334b789dbceac11aadbc", 1831.8,
+        landcover_sha256="9b546857554c2fe731986251f83f7cdbd8eb0410376a74efd8d284e6fbfc4785", country="Portugal"),
+    "EMSR824_AOI03": _rapid_mapping_incident(
+        "EMSR824_AOI03", "EMSR824", "AOI03", "Vila Real", "", "", 29,
+        (-7.936332, 41.250623, -7.758136, 41.403678), "2025-08-05T16:21:10.606550Z",
+        "ae969d3fd19cc4515654b9ff1cea75f32d883af609178be7d14a7821971b4fe6", 2626.6,
+        landcover_sha256="cfaa2671ca5288bd916d7bd0f6306b940cdbe2c73e817455be8dfd9724af8124", country="Portugal"),
+    "EMSR825_AOI01": _rapid_mapping_incident(
+        "EMSR825_AOI01", "EMSR825", "AOI01", "Assiros", "", "", 34,
+        (22.946589, 40.748756, 23.19239, 40.90553), "2025-08-02T16:53:55.673902Z",
+        "ea1b9b9c86e0fe3d05b979af968942fc8043fd5c5925387f93099c392008b857", 831.9,
+        landcover_sha256="1a313bef014a60f225e3d9856a26b1f843424b757ef70f6d88f5813a0e96eb85", country="Greece"),
+    "EMSR831_AOI01": _rapid_mapping_incident(
+        "EMSR831_AOI01", "EMSR831", "AOI01", "Trancoso", "", "", 29,
+        (-7.506803, 40.644287, -7.174731, 40.949222), "2025-08-11T21:01:39.401450Z",
+        "f083461a6b6b3c9d3da9749da513385cfddeb2a880fde6e756efec811fe443b3", 8237.1,
+        landcover_sha256="18436b730e485dd3f0c16226ab6ccfb89cd93fce94829fb774826cae64b77234", country="Portugal"),
+    "EMSR833_AOI01": _rapid_mapping_incident(
+        "EMSR833_AOI01", "EMSR833", "AOI01", "Agios Stefanos", "", "", 34,
+        (21.526989, 38.052742, 21.772548, 38.187055), "2025-08-21T18:53:54.544854Z",
+        "7a2d246a402ea35b53a0c6dc5507aa924f6c4f14a63a950d6fb2f1af4f6a2de8", 1906.6,
+        landcover_sha256="1899a97c903aceaca970c72c0f6ca13433ac4aa1e061a76ba3623a81c0d73395", version="v2", country="Greece"),
+    "EMSR833_AOI02": _rapid_mapping_incident(
+        "EMSR833_AOI02", "EMSR833", "AOI02", "Sichaina", "", "", 34,
+        (21.666658, 38.16357, 21.951277, 38.350442), "2025-08-14T15:29:19.454489Z",
+        "f614616dbe84c98435bf3face42d47b4185ea2d53c22b5f8c4db46df613a7382", 761.7,
+        landcover_sha256="5cd6e47fdc48739ebfa9c127ea009609653e1bf7fc3ad8a524fee259fca1b965", country="Greece"),
+    "EMSR895_AOI01": _rapid_mapping_incident(
+        "EMSR895_AOI01", "EMSR895", "AOI01", "Glenmore", "", "", 30,
+        (-3.824316, 57.11506, -3.564677, 57.269923), "2026-07-17T16:50:36.373226Z",
+        "595aa2767ff5930afb7f1b6b9b27a7db17cf92051ef37c35e75b1d3669edb472", 339.2,
+        landcover_sha256="1f4abbd75a7e87d3576784be450fefd7d2569774bd26fbcbc6187d2e5cb14c2c", country="United Kingdom"),
+    "EMSR906_AOI02": _rapid_mapping_incident(
+        "EMSR906_AOI02", "EMSR906", "AOI02", "Murias-de-Ponjos", "", "", 29,
+        (-6.1, 42.69, -5.93, 42.8), "2026-07-28T14:51:02.647472Z",
+        "0e75c2f44fda6cd96f27618fc8e6ebe16df90aca93ab9c1ddeb054cd857698c2", 1634.8,
+        landcover_sha256="7081bfbbacf2853d0918d7003530dd4ae202d1b012ff816d2577840689053ef1", product="GRA"),
+    "EMSR907_AOI01": _rapid_mapping_incident(
+        "EMSR907_AOI01", "EMSR907", "AOI01", "Agia Galini", "", "", 35,
+        (24.37907, 35.028385, 24.833122, 35.301149), "2026-07-30T17:23:00.951285Z",
+        "f1377de1cf0b2702c57cd91487ad8942e9adf18498ed1a586b533ece65065a43", 4055.2,
+        landcover_sha256="2360325f2e76ea1ac73881f6af958e2b83f9fee9ea7e9ce262f4015b5238409a", country="Greece"),
+    "EMSR923_AOI01": _rapid_mapping_incident(
+        "EMSR923_AOI01", "EMSR923", "AOI01", "Atsitsa", "", "", 35,
+        (24.419707, 38.829513, 24.530335, 38.930311), "2026-08-16T14:50:31.411971Z",
+        "ad2abab988d86b84b541156996558d618eb5c055feab0cda160f3d93af329390", 363.7,
+        landcover_sha256="29d6a7ffe3f383fa3218065821c0b5f49073f9250da6a29ffd84391789ea2182", country="Greece"),
+    "EMSR925_AOI01": _rapid_mapping_incident(
+        "EMSR925_AOI01", "EMSR925", "AOI01", "Gátova", "", "", 30,
+        (-0.586205, 39.729122, -0.42586, 39.825399), "2026-08-22T19:04:45.989695Z",
+        "b8eb3f3b4cb63680376a39e69ac933592168681f2c1ba990c47da1cbac10d158", 529.5,
+        landcover_sha256="80a88ad13d1bd713dc0583fd854ee76f72f782246160a8a4e771e376054865ff", product="GRA"),
+    "EMSR931_AOI01": _rapid_mapping_incident(
+        "EMSR931_AOI01", "EMSR931", "AOI01", "Podhume", "", "", 33,
+        (16.422988, 43.258114, 16.602027, 43.376501), "2026-09-12T21:41:20.819477Z",
+        "3d5d5418b7c89ad14ad836522f113f41466e492c54652090c5a3a99e89f634f8", 2014.6,
+        landcover_sha256="ce1a989fb3a385b4187cbc1260b55b8a1f200fdd1a9c52a84216f139dfa86bb0", country="Croatia"),
+})
+
 FIXED_SPLIT_INCIDENTS = {
     "validation": ("EMSR590",), "reserved": ("EMSR592", "EMSR600"),
     # D-152. No loader accepts this split: nothing flies here until the recipe and the weights are fixed.
@@ -915,6 +1024,18 @@ SCOOPING_SOURCES: dict[str, list[dict[str, Any]]] = {
     "EMSR812_AOI01": [_sea_source(306682.98, 4519176.91, 683.2)],
     "EMSR823_AOI01": [_sea_source(748639.1, 3902323.24, 692.9)],
     "EMSR832_AOI01": [_sea_source(479040.96, 4171165.32, 696.5)],
+    # Sea points pinned by the training inventory (D-155).
+    "EMSR672_AOI01": [_sea_source(754886.24, 4184292.04, 686.9)],
+    "EMSR674_AOI01": [_sea_source(677310.93, 4198253.12, 670.9)],
+    "EMSR690_AOI01": [_sea_source(725962.16, 4213185.79, 655.9)],
+    "EMSR749_AOI01": [_sea_source(256054.14, 4522990.89, 690.2)],
+    "EMSR806_AOI01": [_sea_source(425388.77, 4248157.02, 656.6)],
+    "EMSR809_AOI01": [_sea_source(396317.04, 3874996.33, 651.1)],
+    "EMSR833_AOI01": [_sea_source(555944.68, 4224015.92, 679.8)],
+    "EMSR833_AOI02": [_sea_source(565965.84, 4238148.04, 650.1)],
+    "EMSR907_AOI01": [_sea_source(281849.88, 3886111.89, 672.9)],
+    "EMSR923_AOI01": [_sea_source(280847.81, 4304528.91, 704.7)],
+    "EMSR931_AOI01": [_sea_source(619906.91, 4793734.27, 700.9)],
 }
 
 
