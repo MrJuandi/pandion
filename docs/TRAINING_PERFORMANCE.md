@@ -208,6 +208,20 @@ Published figures, on other problems and machines. None was measured here.
 **Renting a machine.** 64 virtual CPUs without a GPU cost 2.55 to 3.45 dollars an hour on demand (AWS c8g.16xlarge and c8a.16xlarge, [Vantage](https://instances.vantage.sh/aws/ec2/c8a.16xlarge), read on 2026-12-25, region not stated). Three hours would be 8 to 10 dollars, but the learning phase would lose the Mac's GPU
 and the longest task still sets a floor, so the gain is uncertain. It is not recommended while a training fits in one night here.
 
+## Observations built faster (2026-12-26)
+
+Five changes to the environment and the policy inputs that keep every array and observation bit for bit. Each was counted old against new, alternating in one process, over the 60 decisions of three development flights (two aircraft, water on burning cells, a trained network); one such set of flights takes 11.6 G instructions with the network's answers.
+
+| Change | Saved | Share of a flight |
+| --- | --- | --- |
+| A front that can no longer advance is not looked at again: arrivals and water are never taken back | 303 M | 2.6 % |
+| The fire masks write only the burning and burned cells to their arrays | 225 M | 1.9 % |
+| The distance from the radiant heat to the fire comes from one table of offsets | 186 M | 1.6 % |
+| The curves of the learned arrival chances are put together once per observation, not once per target | 188 M | 1.6 % |
+| Looking for cells to wet, reached and already taken neighbours are ruled out first | 123 M | 1.1 % |
+
+Dropped, because they saved less than 1 % of a flight or nothing: visiting only the reached cells to build the fire view (0.7 %), copying the weather with `pickle` instead of `deepcopy` (0.05 %), writing the burn channels of all cells at once and putting each action's features together as a list before writing it (both slightly worse than the plain writes). Convolutions were left alone. With `/usr/bin/time -l`, one replay of the three flights (environment and inputs, no network) goes from 12.4–12.6 G instructions to 11.1 G. `tests/test_performance_equivalence.py` compares each shortcut with the plain computation. Duration of a whole update: not measured yet.
+
 ## Several seeds at once and three smaller changes (2026-12-26)
 
 **Method.** The recipe of `experiments/corrected-family/train.sh` from new weights on the development cases of the corrected family, on the GPU, four updates per run with the first left out. Same M3 Pro. Each comparison is two or three short runs per version, so treat differences of a few percent as noise. Seconds, median [range]; a round is one update of every seed.
