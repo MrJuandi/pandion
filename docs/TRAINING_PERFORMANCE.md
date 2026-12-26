@@ -207,6 +207,12 @@ log, weights, report and full state. Re-run the same command after a stop to
 continue those seeds. An additional seed can use the same directory with its
 own seed number.
 
+Set `SELECTION_REFERENCE_CACHE` to the same SQLite path for each seed of
+the corrected recipe. The first run flies the reference rule and writes its
+results. The cache matches the ordered scenario hashes, rule, source and
+runtime fingerprint, and checks the result hash before reuse. This affects
+only the reference result in the selection report.
+
 ### How others do it
 
 Published figures, on other problems and machines. None was measured here.

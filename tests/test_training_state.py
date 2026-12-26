@@ -136,6 +136,19 @@ class TestTrainingState(unittest.TestCase):
         self.assertIsNotNone(final["active"]["best_weights"])
         self.assertEqual(len(final["completed_selection"]["reports"]), 1)
 
+    def test_selection_reference_cache_reuses_only_the_same_cases(self):
+        scenarios = ppo.load_geographic_split("development", self.root / "family", synthetic=True)
+        path = self.root / "reference.sqlite"
+        with patch("pandion.geographic_integrated.run_geographic_integrated",
+                   return_value={"outcomes": {"final_burned_ha": 12.5}}) as fly:
+            expected = ppo._selection_reference(scenarios[:2], None)
+            self.assertEqual(ppo._selection_reference(scenarios[:2], path), expected)
+            self.assertEqual(fly.call_count, 4)
+            self.assertEqual(ppo._selection_reference(scenarios[:2], path), expected)
+            self.assertEqual(fly.call_count, 4)
+            ppo._selection_reference(scenarios[1:3], path)
+            self.assertEqual(fly.call_count, 6)
+
     def test_torn_write_keeps_previous_state(self):
         self.interrupt("--train")
         original = self.state.read_bytes()

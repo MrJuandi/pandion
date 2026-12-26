@@ -776,6 +776,51 @@ def evaluate_geographic_policy(
     return results
 
 
+def _selection_reference(scenarios: list[dict], cache_path: Path | None) -> dict:
+    from .geographic_integrated import run_geographic_integrated
+
+    policy = "finish_limited_heuristic"
+    entries = [scenario_entry(scenario) for scenario in scenarios]
+
+    def fly() -> dict:
+        rows = [{**entry, "final_burned_ha": run_geographic_integrated(
+            scenario, policy, _record_observations=False)["outcomes"]["final_burned_ha"]}
+            for entry, scenario in zip(entries, scenarios)]
+        return {"policy": policy, "rows": rows,
+                "mean_burned_ha": sum(row["final_burned_ha"] for row in rows) / len(rows)}
+
+    if cache_path is None:
+        return fly()
+
+    import sqlite3
+    import platform
+    from contextlib import closing
+    from .policy_artifact import execution_provenance
+
+    code = execution_provenance()
+    identity = {"version": 1, "policy": policy, "scenarios": [row["scenario_hash"] for row in entries],
+                "source": code["source_sha256"], "packages": code["packages"],
+                "python": code["python"], "platform": platform.platform()}
+    key = canonical_hash(identity)
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(cache_path, timeout=300)) as db, db:
+        # Reserve the write before reading. Two seeds arriving together share one flight per case.
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS selection_reference "
+                   "(key TEXT PRIMARY KEY, identity TEXT, result TEXT, sha256 TEXT)")
+        saved = db.execute("SELECT identity, result, sha256 FROM selection_reference WHERE key = ?",
+                           (key,)).fetchone()
+        if saved is not None:
+            result = json.loads(saved[1])
+            if json.loads(saved[0]) != identity or canonical_hash(result) != saved[2]:
+                raise ValueError(f"{cache_path}: selection reference failed its hash check")
+            return result
+        result = fly()
+        db.execute("INSERT INTO selection_reference VALUES (?, ?, ?, ?)",
+                   (key, json.dumps(identity), json.dumps(result), canonical_hash(result)))
+        return result
+
+
 _WORKER_MODELS: dict[str, Any] = {}
 
 
@@ -1398,6 +1443,8 @@ def main() -> None:
                              "best weights (D-66)")
     parser.add_argument("--selection-reference", action="store_true",
                         help="report finish_limited_heuristic on the same explicit selection cases")
+    parser.add_argument("--selection-reference-cache", type=Path,
+                        help="share a hashed selection reference cache across runs of the same family")
     parser.add_argument("--augment", action="store_true",
                         help="train on random rotations/mirrors of each scenario (D-65)")
     parser.add_argument("--drop-distances", type=int, nargs="+", default=[0],
@@ -1452,6 +1499,8 @@ def main() -> None:
     trains = args.train or args.select or args.smoke or not args.eval
     if args.selection_reference and (not args.select or not args.selection_activations):
         parser.error("--selection-reference requires --select and explicit --selection-activations")
+    if args.selection_reference_cache is not None and not args.selection_reference:
+        parser.error("--selection-reference-cache requires --selection-reference")
     if args.rollout_envs < 1 or args.rollout_workers < 0:
         parser.error("--rollout-envs must be positive and --rollout-workers nonnegative")
     try:
@@ -1483,6 +1532,7 @@ def main() -> None:
                 protect_inputs(path, *(source for source in inputs if source is not args.resume), *read)
         protect_inputs(args.state, args.output, *inputs, *weights, *read)
         protect_inputs(args.output, *inputs, *weights, *read)
+        protect_inputs(args.selection_reference_cache, args.output, args.state, *inputs, *weights, *read)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     if args.state is not None:
@@ -1573,6 +1623,7 @@ def main() -> None:
 
         np.random.seed(args.seed % 2**32)
         options = {k: v for k, v in vars(args).items() if k not in ("state", "continue_state")}
+        options.pop("selection_reference_cache")
         options["state_every"] = args.state_every or 1
         identity = training_identity(options, splits, device)
         return {"training_state": TrainingState(args.state, args.state_every or 1, identity, resume=args.continue_state)}
@@ -1791,17 +1842,9 @@ def main() -> None:
             **continuation_report(state_options),
         }
         if args.selection_reference:
-            from .geographic_integrated import run_geographic_integrated
-
-            reference = "finish_limited_heuristic"
-            rows = [{**scenario_entry(scenario), "final_burned_ha": run_geographic_integrated(
-                scenario, reference, _record_observations=False)["outcomes"]["final_burned_ha"]}
-                for scenario in val_scenarios]
-            report["selection_reference"] = {
-                "policy": reference, "rows": rows,
-                "mean_burned_ha": sum(row["final_burned_ha"] for row in rows) / len(rows),
-            }
-            print(f"Selection {reference}: {report['selection_reference']['mean_burned_ha']:.2f} ha")
+            reference = _selection_reference(val_scenarios, args.selection_reference_cache)
+            report["selection_reference"] = reference
+            print(f"Selection {reference['policy']}: {reference['mean_burned_ha']:.2f} ha")
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             write_report(report, args.output, args.checkpoint, bind_best=selected_best is not None)

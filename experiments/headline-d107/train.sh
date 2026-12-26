@@ -14,6 +14,7 @@
 #                             defaults are the recipe, and experiments/generalisation/train.sh changes them
 #   STATE    [none]           file with the whole training state (D-134): run the same command again after an
 #                             interruption and it goes on from the last update, adding to the same log
+#   SELECTION_REFERENCE_CACHE [none]   shared SQLite file for --selection-reference
 #   EXTRA    [none]           more options for the command, after the recipe (experiments/teams/train.sh)
 #
 # The recorded networks were trained from commit cad7d58 (code archived with the runs), before the
@@ -52,6 +53,7 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTORCH_ENABLE_MPS_FALLBACK=1 "$PYTHON" -u -
   --updates "$UPDATES" --episodes-per-update 32 --checkpoint-every 25 --eval-every 25 \
   --rollout-workers "$WORKERS" --vine-states 4 --vine-actions 4 --seed "$SEED" \
   ${STATE:+--state "$STATE" --continue-state} \
+  ${SELECTION_REFERENCE_CACHE:+--selection-reference-cache "$SELECTION_REFERENCE_CACHE"} \
   --checkpoint "$OUT/seed$SEED.pt" --output "$OUT/seed$SEED.json" ${EXTRA:-} > "$FIFO" 2>&1
 STATUS=$?
 set -e
