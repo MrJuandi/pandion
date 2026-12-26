@@ -192,42 +192,6 @@ On the GPU, learning is equal up to rounding, not bit by bit. From the finished 
 
 Scripts and runs: `runs/training-speed-20261225` (`final2.sh`, `table2.py` and the folder `more/`).
 
-### Independent seeds on one Mac
-
-The corrected family can run independent seeds in separate processes. Set
-`OUT` to a campaign directory and pass one worker count per seed:
-
-```sh
-OUT=runs/corrected-campaign UPDATES=500 python experiments/train-seeds.py \
-  experiments/corrected-family/train.sh 42:4 43:5
-```
-
-The worker counts illustrate a split of nine workers. Each seed has its own
-log, weights, report and full state. Re-run the same command after a stop to
-continue those seeds. An additional seed can use the same directory with its
-own seed number.
-
-Set `SELECTION_REFERENCE_CACHE` to the same SQLite path for each seed of
-the corrected recipe. The first run flies the reference rule and writes its
-results. The cache matches the ordered scenario hashes, rule, source and
-runtime fingerprint, and checks the result hash before reuse. This affects
-only the reference result in the selection report.
-
-Set `ASYNC_SELECTION=1` to let the rollout workers fly a periodic selection
-while the learner runs the next update. They fly the weights saved at the
-scheduled update and record the score against that update. The last selection
-runs before training returns. A stop with a pending selection keeps the
-weights and the pending marker in the training state so it can finish after
-restart.
-
-When a forked branch can no longer reach another cell by the horizon, it can
-return the remaining area reward without running more policy decisions. This
-applies when drops carry no bonus and the reference reward can be summed
-exactly. In two short development checks with seeds 42 and 43, CPU branch
-policy calls fell from 1,394 to 1,338 and from 1,017 to 731. Those are call
-counts, with the PPO learner on MPS. Actions, log-probabilities, branch returns
-and areas matched exactly on CPU for both seeds.
-
 ### How others do it
 
 Published figures, on other problems and machines. None was measured here.
@@ -243,6 +207,54 @@ Published figures, on other problems and machines. None was measured here.
 
 **Renting a machine.** 64 virtual CPUs without a GPU cost 2.55 to 3.45 dollars an hour on demand (AWS c8g.16xlarge and c8a.16xlarge, [Vantage](https://instances.vantage.sh/aws/ec2/c8a.16xlarge), read on 2026-12-25, region not stated). Three hours would be 8 to 10 dollars, but the learning phase would lose the Mac's GPU
 and the longest task still sets a floor, so the gain is uncertain. It is not recommended while a training fits in one night here.
+
+## Several seeds at once and three smaller changes (2026-12-26)
+
+**Method.** The recipe of `experiments/corrected-family/train.sh` from new weights on the development cases of the corrected family, on the GPU, four updates per run with the first left out. Same M3 Pro. Each comparison is two or three short runs per version, so treat differences of a few percent as noise. Seconds, median [range]; a round is one update of every seed.
+
+| Trained | Workers each | Round, s | Against one after another | Swap used grew |
+|---|---|---:|---:|---:|
+| One seed | 9 | 20.5 [18.2–22.2] | 1 | 0 |
+| Two seeds together | 4 and 5 | 36.4 [25.9–39.5] | 0.89 | 0 |
+| Two seeds together | 5 and 5 | 34.6 [32.5–36.3] | 0.84 | 0 |
+| Three seeds together | 3, 3, 3 | 53.4 [51.2–55.0] | 0.87 | 0.8 to 1.8 GB |
+| Three seeds together | 4, 4, 3 | 56.8 [34.4–62.5] | 0.92 | 0 to 0.3 GB |
+
+Each learner holds about 2.6 GB of GPU memory.
+
+| Change, one seed with 9 workers | Before | After |
+|---|---:|---:|
+| Branches that cannot spread any further stop early: branch phase, s | 12.1 [11.2–12.9] | 9.9 [8.1–10.9] |
+| — the whole update, s | 19.4 [18.2–20.3] | 17.2 [15.7–17.6] |
+| Periodic selection flown while the GPU learns: time one selection adds, s | about 14 | about 11 |
+| Reference rule of the selection flown once and shared by the seeds | about 5 s for every seed (one pair of runs) | about 5 s once |
+
+The early stop was measured with new, untrained weights; how often a trained policy reaches that point was not measured. With the overlapped selection the learner of the same update runs about 2 s slower, which is why the gain is small.
+
+**Same numbers.** For each of seeds 42, 43 and 44, every run gave the same digest of actions, log-probabilities and branch returns, alone or together and with 3, 4, 5 or 9 workers. Seeds 42 and 43 also gave it before and after the changes, and their two-update checks on the CPU and on the GPU match the collected areas, the selection scores and the final weights bit by bit. Seeds together were timed with the code from before the changes; both gains were not measured at once.
+
+**For three seeds.** Train them together with three workers each:
+
+```sh
+OUT=runs/my-campaign UPDATES=700 python experiments/train-seeds.py \
+  experiments/corrected-family/train.sh 42:3 43:3 44:3
+```
+
+Each seed has its own log, weights, report and full state, and the same command goes on after a stop. `SELECTION_REFERENCE_CACHE` names an SQLite file shared by the seeds, so the reference rule is flown once. `ASYNC_SELECTION=1` turns on the overlapped selection; it was only measured with one seed, and is worth about a minute per seed.
+
+Expected time for three seeds of 700 updates, scaling the 15 s per update of the last complete trainings by the ratios above (not measured over a complete training):
+
+| How | Selections, start and end included |
+|---|---:|
+| Before: one after another | about 9 h 30 min |
+| Now: one after another | about 8 h 25 min (up to 9 h 30 if the early stop saves nothing) |
+| Now: three together | about 7 h (6 h 40 to 8 h 20) |
+
+Close other programs that use much memory, and if swap keeps growing train two together (`42:5 43:5`) and then the third alone.
+
+**Ideas that would change what is learned**, none done and none measured on this recipe: two PPO epochs instead of four (47 % less learning time in the [older probe](#additional-learner-experiments-2026-10-05)), fewer branches per decision, a smaller network, fewer selection flights (each stop takes about 14 s, so half as many would save about 3 minutes per seed of 700 updates) and leaving out the cases that never grow.
+
+Profiling one branch worker against nine and the inner loop of the simulator were not looked at in this round. Scripts and runs: `runs/full-review-20261226/speed`.
 
 ## Additional learner experiments (2026-10-05)
 
