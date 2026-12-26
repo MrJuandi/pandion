@@ -38,13 +38,20 @@ def likely(inventory: Path) -> list[dict]:
     return [row for row in read_json_object(inventory / "inventory.json")["areas"] if not row["rejected"] and row["likely_difficult"]]
 
 
+def package(key: str, raw: Path) -> Path:
+    """What the builder reads: the two-layer GeoJSON copy of an older package (inventory.older_layers), if there is one."""
+    layers = raw / f"{key}_layers.zip"
+    return layers if layers.exists() else raw / f"{key}.zip"
+
+
 def register(row: dict, raw: Path) -> str:
     """Make an area known to the scenario builder in this process only."""
     key = row["id"]
-    archive, cover = raw / f"{key}.zip", raw / f"{key}_clc2018.geojson"
-    for path, digest in ((archive, row["package_sha256"]), (cover, row["landcover_sha256"])):
+    download, cover = raw / f"{key}.zip", raw / f"{key}_clc2018.geojson"
+    for path, digest in ((download, row["package_sha256"]), (cover, row["landcover_sha256"])):
         if sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError(f"{path}: not the file of the inventory")
+    archive = package(key, raw)
     entry = incident({"code": row["fire"], "aoi": key.split("_")[1], "place": row["place"]}, archive)
     entry["country"] = " and ".join(row["countries"])  # Spanish heights only for areas wholly in Spain
     entry["products"]["del"].update(landcover_sha256=row["landcover_sha256"], download_url=row["source_url"],
@@ -58,7 +65,7 @@ def register(row: dict, raw: Path) -> str:
 
 def base_cases(row: dict, raw: Path, position: int) -> list[dict]:
     key = register(row, raw)
-    base = catalog.build_cems_scenario(key, raw / f"{key}.zip", landcover_path=raw / f"{key}_clc2018.geojson")
+    base = catalog.build_cems_scenario(key, package(key, raw), landcover_path=raw / f"{key}_clc2018.geojson")
     cases = [generate_geographic_scenario(base, i, "new", seed_offset=DEVELOPMENT_SEED_STRIDE * position) for i in range(DRAWS)]
     grid, water = cases[0]["grid"], cases[0]["provenance"]["water_source"]
     middle = tuple(grid[f"origin_utm_{axis}_m"] + 2000.0 for axis in ("easting", "northing"))
