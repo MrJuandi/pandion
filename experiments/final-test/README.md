@@ -19,11 +19,17 @@ All input paths in the recipe are relative to `--runs`, which defaults to
 
 | Field | Contents |
 |---|---|
-| `training_report` | `path` and `sha256` for the training report with the inference settings shared by the seeds |
-| `checkpoints` | At least one seed label, each with a checkpoint `path` and `sha256` |
-| `learned_maps` | The report's `learned_speed`, `learned_hold` and `learned_burn` entries when used, each with a `path` and `sha256`. Use an empty object if there are none. |
+| `checkpoints` | At least one seed label, each with a checkpoint `path` and `sha256`, and a `training_report` with the `path` and `sha256` of the report of that training |
+| `learned_maps` | The reports' `learned_speed`, `learned_hold` and `learned_burn` entries when used, each with a `path` and `sha256`. Use an empty object if there are none. |
 | `images` | Directory `path` and a `files` object mapping `sources.json` and every listed array filename to its SHA-256 |
 | `family` | Path to the corrected family root and a `manifests` object mapping `training` and `final-test` to the SHA-256 of their respective `manifest.json`. These manifests pin the individual case hashes. |
+
+Before any flight, rehearsal and opening refuse a set-up that is not the one
+under test. Each training report must name its checkpoint and the recipe's maps,
+and the seeds must share their inference settings. Every case, as it is flown,
+must have two aircraft, water on burning cells with no cap on stacked drops, a
+3600 s horizon, `fire.spread_distance` set to `along_slope` and
+`water_model.record_held_burning_drops` set to true.
 
 ```sh
 python -m pandion.final_test rehearse
