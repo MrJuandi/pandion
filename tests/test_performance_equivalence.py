@@ -1,6 +1,7 @@
 """The shortcuts that make flights faster give the same bits as the plain computation (docs/TRAINING_PERFORMANCE.md)."""
 
 from copy import deepcopy
+from importlib import import_module
 import json
 import os
 from pathlib import Path
@@ -373,6 +374,111 @@ class NetworkShortcuts(unittest.TestCase):
         same([(row, None, probs) for row, _, probs in trail],
              _unpack_trail(_pack_trail([(row, None, probs) for row, _, probs in trail])))
         self.assertEqual((_unpack_records(_pack_records([])), _unpack_trail(_pack_trail([]))), ([], []))
+
+
+def plain_speed_samples(maps, data):
+    """``fit_maps._speed_samples`` computed cell by cell and neighbour by neighbour."""
+    import torch
+    n, breaks, never = maps.N, maps.BREAKS, maps.NEVER
+    out = {k: [] for k in ("s", "j", "a", "src", "brk", "seg", "wt", "wo", "wet")}
+    for index, scenario in enumerate(data):
+        fuel, init, changes, seen = scenario["fuel"], scenario["init"], scenario["changes"], set()
+        for flown in scenario["runs"]:
+            arrival, drops = np.where(flown["arrival"] <= maps.HORIZON, flown["arrival"], np.inf), {}
+            for t, r, c in sorted(flown["drops"]):
+                if t < arrival[r, c] and fuel[r, c] > 0 and len(drops.setdefault((r, c), [])) < 3:
+                    drops[r, c].append(t)
+            for r, c in np.argwhere((fuel > 0) & ~init):
+                a, source = arrival[r, c], np.full(8, np.inf, np.float32)
+                for d, (dr, dc) in enumerate(maps.DIRS):
+                    rr, cc = r - dr, c - dc
+                    if 0 <= rr < n and 0 <= cc < n and arrival[rr, cc] < min(a, maps.HORIZON) and fuel[rr, cc] > 0:
+                        source[d] = arrival[rr, cc]
+                if not np.isfinite(source).any():
+                    continue
+                flank = [drops.get((r - maps.DIRS[d][0], c - maps.DIRS[d][1]), []) for d in range(4)]
+                mine = drops.get((r, c), [])
+                key = (r, c, round(float(a), 2), tuple(np.round(source, 2)), tuple(mine), tuple(map(tuple, flank)))
+                if key in seen:
+                    continue
+                seen.add(key)
+                bounds = sorted({0.0, *changes, *mine, *(t for v in flank for t in v)})[:breaks]
+                bounds += [never] * (breaks + 1 - len(bounds))
+                starts = bounds[:breaks]
+                for name, value in (("s", index), ("j", r * n + c), ("a", a), ("src", source), ("brk", bounds),
+                                    ("seg", [sum(b >= w for w in changes) if b < never else 3 for b in starts]),
+                                    ("wt", [sum(t <= b for t in mine) for b in starts]),
+                                    ("wo", [[sum(t <= b for t in v) for b in starts] for v in flank]),
+                                    ("wet", bool(mine) or any(flank))):
+                    out[name].append(value)
+    kinds = {"a": torch.float32, "src": torch.float32, "brk": torch.float32, "wet": torch.bool}
+    return {k: torch.tensor(np.array(v), dtype=kinds.get(k, torch.long)) for k, v in out.items()}
+
+
+def invented_fire(maps, seed, changes):
+    """Flights of one invented fire, as ``fit_maps`` collects them: patches of reached cells up to the edges of the grid,
+    cells without fuel, arrivals that are equal, differ by less than the rounding or lie around the horizon, and water
+    before and after the arrival, more than three times on a cell and at more times than a row keeps."""
+    rng, n = np.random.default_rng(seed), maps.N
+    fuel = rng.choice(np.array([0, -1, 101, 102, 147], np.int16), (n, n), p=(0.1, 0.05, 0.3, 0.3, 0.25))
+    init = rng.random((n, n)) < 0.02
+    times = np.array((0.0, 10.0, 10.001, 10.004, 10.006, 700.0, 1800.0, 3599.999, maps.HORIZON, 3601.0, np.inf), np.float32)
+    patches = ((0, 0), (0, n - 8), (n - 8, 0), (n - 8, n - 8), (n // 2, n // 2))
+    crosses = [(r + dr, c + dc) for r, c in ((0, 0), (0, n - 1), (n - 1, 0), (n - 1, n - 1), (n // 2 + 3, n // 2 + 3))
+               for dr, dc in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)) if 0 <= r + dr < n and 0 <= c + dc < n]
+    runs = []
+    for _ in range(3):
+        arrival = np.full((n, n), np.inf, np.float32)
+        for r, c in patches:
+            arrival[r:r + 8, c:c + 8] = rng.choice(times, (8, 8))
+        for r, c in crosses:                      # reached late or never, so that the water below counts
+            arrival[r, c] = np.inf if rng.random() < 0.7 else 3500.0
+        drops = [(20.0 * k, *crosses[rng.integers(len(crosses))]) for k in range(1, 150)]
+        drops += [(float(t), *crosses[rng.integers(len(crosses))]) for t in rng.choice((5.0, 10.0, 3550.0), 20)]
+        drops += [(float(t), int(r), int(c)) for t, (r, c) in zip(rng.uniform(0, 3600, 60), rng.integers(0, n, (60, 2)))]
+        runs.append({"arrival": arrival, "drops": drops})
+    runs.append({"arrival": runs[0]["arrival"].copy(), "drops": []})       # a flight without water
+    runs.append(dict(runs[1]))                                             # a repeated flight adds no rows
+    return {"fuel": fuel, "init": init, "changes": changes, "runs": runs}
+
+
+@unittest.skipUnless(HAS_TORCH, "requires torch")
+class SpeedSampleTests(unittest.TestCase):
+    """The samples of the speed map (``experiments/generalisation/fit_maps.py``)."""
+
+    def setUp(self):
+        self.maps = import_module("experiments.generalisation.fit_maps")
+
+    def same(self, data):
+        import torch
+
+        actual, expected = self.maps._speed_samples(data), plain_speed_samples(self.maps, data)
+        self.assertEqual(list(actual), list(expected))
+        for name, tensor in expected.items():
+            with self.subTest(name=name):
+                self.assertEqual((actual[name].dtype, actual[name].shape), (tensor.dtype, tensor.shape))
+                self.assertTrue(torch.equal(actual[name], tensor))
+        return actual
+
+    def test_every_tensor_matches_the_plain_computation(self):
+        n = self.maps.N
+        nothing_reached = {**invented_fire(self.maps, 0, []), "runs": [{"arrival": np.full((n, n), np.inf, np.float32),
+                                                                      "drops": [(5.0, 3, 3)]}]}
+        no_fuel = {**invented_fire(self.maps, 1, []), "fuel": np.zeros((n, n), np.int16)}
+        all_burning = {**invented_fire(self.maps, 2, []), "init": np.ones((n, n), bool)}
+        data = [invented_fire(self.maps, 3, []), nothing_reached, invented_fire(self.maps, 4, [600.0, 1800.0, 2700.0]),
+                no_fuel, all_burning, invented_fire(self.maps, 5, [1200.0])]
+        rows = self.same(data)
+        # The invented fires do reach the cases they are meant for.
+        self.assertEqual(set(rows["s"].tolist()), {0, 2, 5})
+        row, col = rows["j"] // n, rows["j"] % n
+        for edge in (row == 0, row == n - 1, col == 0, col == n - 1):
+            self.assertTrue(edge.any())
+        self.assertTrue(rows["wet"].any() and not rows["wet"].all())
+        self.assertEqual(int(rows["wt"].max()), 3)
+        self.assertTrue((rows["wo"] > 0).any())
+        self.assertTrue((rows["brk"][:, -2] < self.maps.NEVER).any())       # rows filled to their last interval
+        self.same([nothing_reached, no_fuel, all_burning])                   # no rows at all
 
 
 if __name__ == "__main__":

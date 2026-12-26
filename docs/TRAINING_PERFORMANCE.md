@@ -282,6 +282,17 @@ The collected episode now also keeps the `softmax` probabilities of each decisio
 
 The saving depends on how often a branch meets a sequence already seen, which a network that still acts almost at random hardly ever does. In a tiny CPU training (two updates, four episodes each, 128 branch returns) the branches asked the network 282 times instead of 343 from a trained network, 18 % fewer, and 806 instead of 808 from new weights, with the same actions, returns and final weights. Those counts are from before branches with four equal actions stopped being flown. On top of that change the calls go from 217 to 202 and from 473 to 434 with two trained networks, 7 and 8 % fewer. Duration of a whole update: not measured yet.
 
+## Samples of the speed map (2026-12-27)
+
+`experiments/generalisation/fit_maps.py fit` first turns the recorded flights into one sample for each unreached cell with a reached neighbour, and keeps them in a file beside the collection. Python looked at every cell of every flight and at its eight neighbours, although most of them give no sample. NumPy now finds the neighbours of all cells at once and Python visits only the cells that give a sample. The samples are the same, tensor for tensor, so the fitted maps do not change: `tests/test_performance_equivalence.py` compares them with the cell-by-cell computation.
+
+| Measure | Before | After |
+|---|---|---|
+| Building the samples of 16 development cases | TO MEASURE | TO MEASURE |
+| Whole `fit` of the same cases | TO MEASURE | TO MEASURE |
+
+This step runs once per collection, before the timers of `maps.json`. The samples of the water and arrival maps are built during the flights of `collect` and have no loop of this kind over the cells without a sample, so they are unchanged.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.
