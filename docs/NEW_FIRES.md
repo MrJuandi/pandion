@@ -1,6 +1,6 @@
 # New fires: which ones could Pandion use?
 
-Criteria written on 2026-12-24, before looking at any candidate. **Status on 2026-12-26: 33 new difficult areas are ready: [10 for the final test and 2 for training](#simulation-without-aircraft-and-draw-2026-12-25), and [21 more for training](#more-training-areas-2026-12-26). Their [cases with the corrected physics](#cases-of-the-corrected-family-2026-12-25) are built. No rule or network has flown the ten of the final test; the rules have flown the first two of training. The [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel. A [list of candidates from 2017 to 2022](#older-fires-2017-to-2022-candidates-only-2026-12-26) was added on 2026-12-26; the owner has not accepted it.**
+Criteria written on 2026-12-24, before looking at any candidate. **Status on 2026-12-26: 33 new difficult areas are ready: [10 for the final test and 2 for training](#simulation-without-aircraft-and-draw-2026-12-25), and [21 more for training](#more-training-areas-2026-12-26). Their [cases with the corrected physics](#cases-of-the-corrected-family-2026-12-25) are built. No rule or network has flown the ten of the final test; the rules have flown the first two of training. The [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel. A [list of candidates from 2017 to 2022](#older-fires-2017-to-2022-candidates-only-2026-12-26) was added on 2026-12-26. Its 15 likely difficult areas from 2019 on were then [flown without aircraft](#the-15-older-areas-without-aircraft-2026-12-26): 12 are difficult. They are not in the catalogue or in the test.**
 
 ## Why
 
@@ -221,7 +221,7 @@ All 21 areas passed the same Sentinel-2 screen as the earlier areas. Their image
 
 ## Older fires, 2017 to 2022: candidates only (2026-12-26)
 
-**A list from maps that the owner has not accepted.** Nothing entered the catalogue and nothing was simulated. The criteria and thresholds above were applied as written, with the CORINE 2018 file, and 10 km from every window already used, reserved, candidate or likely difficult.
+**A list from maps that the owner has not accepted.** Nothing entered the catalogue and nothing was simulated. The owner then asked for the fire of the 15 from 2019 on ([below](#the-15-older-areas-without-aircraft-2026-12-26)). The criteria and thresholds above were applied as written, with the CORINE 2018 file, and 10 km from every window already used, reserved, candidate or likely difficult.
 
 **Source.** The Rapid Mapping catalogue starts at EMSR656. Older activations are in the [former portal](https://mapping.emergency.copernicus.eu/activations/), whose list gives the activation time and not the date of the event, so the period and the counts below go by activation date. The table gives the event date that each map prints. It has 184 wildfires (EMSR) with a country and a position: 29 outside the search, 20 used or reviewed before and 135 searched, with 284 mapped areas.
 
@@ -265,6 +265,40 @@ Likely difficult before 2019, kept apart: EMSR305 AOI01 (La Drova, Spain, 66 %),
 - **What it gives.** With the ten of the present test, 15 more would make 25 if all turned out difficult; [about 31 are needed](#rules-for-choosing-and-using-them-2026-12-25) for 1 ha. The share of dry shrub is a guide, and simulation without aircraft would discard some.
 
 Records: `runs/new-fires-2017-2022-20261226` (inventory, log and report with every candidate).
+
+## The 15 older areas without aircraft (2026-12-26)
+
+**Not yet in the test.** The owner asked for the fire of the 15 likely difficult areas from 2019 on, with no aircraft; the five from before 2019 stay out. Nothing entered the catalogue, no area was assigned to testing or training, and no rule or network flew.
+
+Recipe of [the third pass](#more-training-areas-2026-12-26), unchanged: corrected physics (D-129), 16 cases per area (eight draws of wind and moisture by two of foci), one hour, at least 100 cells where the fire can start, and rule 2. The seeds are new and were written before flying: parent seeds 474000 to 488007.
+
+| Area | Place | Country | Cases over 10 ha, of 16 | Median | Largest | Start cells | Heights | Difficult |
+|---|---|---|---:|---:|---:|---:|---|---|
+| EMSR370 AOI01 | Huecija | Spain | 14 | 54 | 156 | 518 | IGN | yes |
+| EMSR539 AOI01 | Castro Marim | Portugal | 14 | 80 | 295 | 458 | GLO-30 | yes |
+| EMSR540 AOI01 | Bilia | Greece | 13 | 50 | 145 | 544 | GLO-30 | yes, needs the sea |
+| EMSR580 AOI01 | Sierra Culebra | Spain | 13 | 35 | 241 | 441 | IGN | yes |
+| EMSR373 AOI01 | Lecinena | Spain | 11 | 30 | 163 | 403 | IGN | yes |
+| EMSR377 AOI01 | Dualchi | Italy | 11 | 70 | 357 | 215 | GLO-30 | yes |
+| EMSR530 AOI01 | Fokida | Greece | 11 | 39 | 257 | 363 | GLO-30 | yes |
+| EMSR541 AOI01 | Gonfaron | France | 11 | 82 | 407 | 412 | GLO-30 | yes |
+| EMSR369 AOI01 | Makrichori | Greece | 10 | 112 | 451 | 378 | GLO-30 | yes, needs the sea |
+| EMSR455 AOI01 | Drosopigi | Greece | 10 | 34 | 74 | 541 | GLO-30 | yes, needs the sea |
+| EMSR588 AOI01 | Itea | Greece | 10 | 84 | 327 | 303 | GLO-30 | yes |
+| EMSR617 AOI01 | Pedro Bernardo | Spain | 8 | 9 | 196 | 552 | IGN | yes |
+| EMSR516 AOI01 | Agia Eirini | Greece | 7 | 9 | 80 | 227 | GLO-30 | no |
+| EMSR579 AOI07 | SanMartin | Spain | 4 | 3 | 232 | 263 | IGN | no |
+| EMSR579 AOI01 | Sierra Leyre | Spain | 2 | 3 | 24 | 182 | IGN | no |
+
+Median and largest are hectares of growth.
+
+- **12 areas are difficult, in 12 fires; 3 of them need the sea.** With the ten of the present test they would be 22 areas; [about 31 are needed](#rules-for-choosing-and-using-them-2026-12-25) for 1 ha.
+- EMSR617 passes with exactly 8 cases and EMSR516 stays out with 7: with 16 cases, areas near the limit could change side with other draws. The rule is applied as written.
+- **Satellite images:** all 12 difficult areas have a Sentinel-2 scene from before the fire, with the source, dates and cloud screening of `pandion.imagery_acquire`. In 11, one scene fills the window, 14 to 20 days before the activation; EMSR539 takes two. Only the search was made: no colour image was prepared or looked at.
+- **Heights:** IGN for the areas wholly in Spain, Copernicus GLO-30 for the rest. No crop has holes, a flat patch of more than 3 cells or a single cell more than 27 m above or below its four neighbours. No window reaches the sea, so no height at sea level could be checked.
+- **The builder** reads the two-layer copy of each older package (`experiments/new-fires/scenarios.py`), after checking that the download is the one of the inventory.
+
+**Checked:** 64 recorded cases of four areas of the third pass give the same scenario, seed and growth with today's code. One case of each of the 15 areas, built again in a new process from the same heights, gives the same. The burnt cells and dry shrub of every window are those of the inventory. Records: `runs/new-fires-2017-2022-20261226/growth` (seeds, growth by case, heights and scripts).
 
 ## Command
 

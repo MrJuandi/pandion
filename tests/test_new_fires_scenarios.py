@@ -1,9 +1,13 @@
 """Offline tests for the classification and the draw of the new fires."""
+from hashlib import sha256
 from importlib.util import module_from_spec, spec_from_file_location
+import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 FOLDER = Path(__file__).resolve().parents[1] / "experiments" / "new-fires"
 
@@ -37,6 +41,30 @@ class DrawTests(unittest.TestCase):
         self.assertEqual(len(result["training"]), 8)
         self.assertFalse({a[:3] for a in result["test"]} & {a[:3] for a in result["training"]})
         self.assertEqual(self.scenarios.draw(areas[::-1])["test"][0][:3], result["test"][0][:3])  # the order of the file does not matter
+
+
+class PackageTests(unittest.TestCase):
+    def test_an_older_activation_is_built_from_its_two_layer_copy(self):
+        scenarios = load_scenarios()
+        square = {"type": "Polygon", "coordinates": [[[2.0, 41.0], [2.1, 41.0], [2.1, 41.1], [2.0, 41.1], [2.0, 41.0]]]}
+        layer = json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {}, "geometry": square}]})
+        with TemporaryDirectory() as tmp:
+            raw = Path(tmp)
+            (raw / "A_AOI01.zip").write_bytes(b"the download, shapefiles only")
+            (raw / "A_AOI01_clc2018.geojson").write_bytes(b"cover")
+            with ZipFile(raw / "A_AOI01_layers.zip", "w") as small:
+                for name in ("areaOfInterestA.json", "observedEventA.json"):
+                    small.writestr(name, layer)
+            row = {"id": "A_AOI01", "fire": "A", "place": "P", "countries": ["Spain"], "source_url": "https://example.org/a.zip",
+                   "water": {"name": "Lake"}, "package_sha256": sha256(b"the download, shapefiles only").hexdigest(),
+                   "landcover_sha256": sha256(b"cover").hexdigest()}
+            with patch.dict(scenarios.catalog.ACTIVATIONS), patch.dict(scenarios.environment.CRS_BY_ACTIVATION):
+                scenarios.register(row, raw)
+                entry = scenarios.catalog.ACTIVATIONS["A_AOI01"]
+                self.assertEqual(entry["products"]["del"]["sha256"], sha256((raw / "A_AOI01_layers.zip").read_bytes()).hexdigest())
+                with self.assertRaisesRegex(ValueError, "not the file of the inventory"):
+                    scenarios.register({**row, "package_sha256": "0" * 64}, raw)
+            self.assertEqual(scenarios.package("B_AOI01", raw), raw / "B_AOI01.zip")
 
 
 class FinalTestTests(unittest.TestCase):
