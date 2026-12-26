@@ -192,6 +192,21 @@ On the GPU, learning is equal up to rounding, not bit by bit. From the finished 
 
 Scripts and runs: `runs/training-speed-20261225` (`final2.sh`, `table2.py` and the folder `more/`).
 
+### Independent seeds on one Mac
+
+The corrected family can run independent seeds in separate processes. Set
+`OUT` to a campaign directory and pass one worker count per seed:
+
+```sh
+OUT=runs/corrected-campaign UPDATES=500 python experiments/train-seeds.py \
+  experiments/corrected-family/train.sh 42:4 43:5
+```
+
+The worker counts illustrate a split of nine workers. Each seed has its own
+log, weights, report and full state. Re-run the same command after a stop to
+continue those seeds. An additional seed can use the same directory with its
+own seed number.
+
 ### How others do it
 
 Published figures, on other problems and machines. None was measured here.
