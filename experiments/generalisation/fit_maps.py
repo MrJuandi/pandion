@@ -9,7 +9,8 @@ those rows. It puts in one file the scripts that made the published maps, in run
 train.py of learned-hold and learned-arrival, collect.py and spread2.py (variant c, seeds 1 to 3) of the learned spread.
 Selection fires only stop the training of the speed map in the original recipe. EMSR837 is never flown.
 Use collect --corrected --scenarios-dir DIR and fit --corrected for the corrected family. Collection omits all
-protected fires. The speed fit holds out whole eligible activations for stopping.
+protected fires. The speed fit holds out whole eligible activations for stopping. As in the original recipe, water
+only falls ahead of the fire: the water map describes the effect on cells that do not burn yet.
 """
 from __future__ import annotations
 
@@ -200,12 +201,9 @@ def collection_cases(family: Path, *, corrected: bool) -> list[dict]:
     excluded = CORRECTED_EXCLUSIONS if corrected else {UNSEEN}
     cases = [s for s in load_geographic_split("development", family) if incident_group(s["activation_id"]) not in excluded]
     if corrected:
-        from pandion.geographic_ppo import with_water_model
-
         if any(s["fire"].get("spread_distance") != "along_slope"
                or s.get("water_model", {}).get("record_held_burning_drops") is not True for s in cases):
             raise ValueError(f"{family}: expected corrected scenarios")
-        cases = with_water_model(cases, {"burning_cells": True, "max_stacked_drops": None})
     return with_fleet(cases, 2)
 
 
@@ -391,8 +389,8 @@ def _fit_speed(data: list[dict], samples: dict, training: set[int], stopping: se
             if len(w):                        # the water part also sees the interval in which the source was reached
                 first = segment[torch.arange(len(segment)), live.int().argmax(1)]
                 held = self.features(s[ee[w]], source[ee[w]], e[ee[w]], first[ee[w]])
-                wet = torch.cat([held, f[w], (log_speed[w] / 3).unsqueeze(-1), nn.functional.one_hot(drops[w].clamp(max=3), 4).float(),
-                                 nn.functional.one_hot(side[w].clamp(max=3), 4).float()], -1)
+                wet = torch.cat([held, f[w], (log_speed[w] / 3).unsqueeze(-1), nn.functional.one_hot(drops[w], 4).float(),
+                                 nn.functional.one_hot(side[w], 4).float()], -1)
                 value = value.index_add(0, w, -nn.functional.softplus(self.wet(wet).squeeze(-1)))
             speed = torch.zeros_like(span).index_put((ee, kk), value.clamp(min=-20).exp())
             progress = torch.cumsum(speed * span.clamp(max=1e7), 1)

@@ -113,8 +113,8 @@ class MapBoundaryTests(unittest.TestCase):
                 actual = maps.collection_cases(Path("joined"), corrected=True)
         load.assert_called_once_with("development", Path("joined"))
         self.assertEqual([case["activation_id"] for case in actual], ["EMSR365"])
-        self.assertEqual(actual[0]["water_model"], {"record_held_burning_drops": True, "burning_cells": True,
-                                                     "max_stacked_drops": None})
+        # Drops on burning cells would add rows whose outcome is already known to the water map.
+        self.assertEqual(actual[0]["water_model"], {"record_held_burning_drops": True})
 
     def test_corrected_fit_checks_each_map_input_before_fitting(self):
         with TemporaryDirectory() as directory:
