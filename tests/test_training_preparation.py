@@ -7,13 +7,14 @@ from pathlib import Path
 import pickle
 import shlex
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 import numpy as np
 
-from pandion.cems_catalog import incidents_for_split
+from pandion.cems_catalog import COMPARISON_AREAS, incidents_for_split
 from pandion.geographic_family import canonical_hash
 from pandion.geographic_ppo import load_geographic_split
 from pandion.imagery_acquire import SCHEMA_VERSION as IMAGERY_SCHEMA, load_activation_image
@@ -25,7 +26,8 @@ assembly = import_module("experiments.corrected-family.assemble")
 maps = import_module("experiments.generalisation.fit_maps")
 ROOT = Path(__file__).resolve().parents[1]
 SELECTION = ("EMSR719", "EMSR632", "EMSR892", "EMSR457")
-PROTECTED = ("EMSR837_AOI06", "EMSR590", "EMSR592", "EMSR600", *SELECTION, *incidents_for_split("final_test"))
+PROTECTED = ("EMSR837_AOI06", "EMSR590", "EMSR592", "EMSR600", *SELECTION, *incidents_for_split("final_test"),
+             *COMPARISON_AREAS)
 
 
 class AssemblyTests(unittest.TestCase):
@@ -122,6 +124,9 @@ class MapBoundaryTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             data = Path(directory)
             (data / "collected.json").write_text('{"corrected": true, "every": 1}')
+            complete = patch.object(maps, "_check_collection")
+            complete.start()
+            self.addCleanup(complete.stop)
             for area in PROTECTED:
                 with self.subTest(area=area):
                     with self.assertRaisesRegex(ValueError, "protected fires"):
@@ -138,37 +143,167 @@ class MapBoundaryTests(unittest.TestCase):
             (data / "speed.pkl").write_bytes(pickle.dumps([{"activation_id": "EMSR590"}]))
             with self.assertRaisesRegex(ValueError, "protected fires.*EMSR590"):
                 maps.fit(data, data / "map", (), corrected=True)
-        groups = ["EMSR365", "EMSR365", "EMSR375", "EMSR678"]
+        groups = ["EMSR365", "EMSR365", "EMSR375", "EMSR581"]
         train, stop = maps._speed_partition(groups, (), True)
         self.assertEqual(train | stop, set(range(len(groups))))
         self.assertFalse({groups[i] for i in train} & {groups[i] for i in stop})
 
 
+class MapDataTests(unittest.TestCase):
+    """What a corrected fit may reuse, and how it splits the fires."""
+    FILES = ("speed.pkl", "hold.npz", "hold_oriented.npy", "arrival_X.npy", "arrival_minutes.npy",
+             "arrival_mask.npy", "arrival_fire.npy")
+
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.data, self.family, self.maps = (self.root / name for name in ("data", "family", "maps"))
+        for folder in (self.data, self.family, self.maps):
+            folder.mkdir()
+        for name in self.FILES:
+            (self.data / name).write_bytes(name.encode())
+        (self.family / "manifest.json").write_text("{}")
+        self.collected = {"corrected": True, "every": 1, "script_sha256": file_hash(maps.__file__),
+                          "family_manifest_sha256": file_hash(self.family / "manifest.json"),
+                          "data_sha256": {name: file_hash(self.data / name) for name in self.FILES}}
+        (self.data / "collected.json").write_text(json.dumps(self.collected))
+        for name in maps.MAPS:
+            (self.maps / name).write_bytes(name.encode())
+        (self.maps / "maps.json").write_text(json.dumps(
+            {"collected": self.collected, "sha256": {name: file_hash(self.maps / name) for name in maps.MAPS}}))
+
+    def test_a_collection_is_reused_only_with_its_family_script_and_data(self):
+        maps.check(self.data, self.family, self.maps)
+        for path, message in [(self.data / "hold.npz", "data files differ"),
+                              (self.family / "manifest.json", "another family"),
+                              (self.maps / maps.MAPS[0], "a map differs")]:
+            with self.subTest(path=path.name):
+                before = path.read_bytes()
+                path.write_bytes(before + b" ")
+                with self.assertRaisesRegex(ValueError, message):
+                    maps.check(self.data, self.family, self.maps)
+                path.write_bytes(before)
+        for key, value, message in [("script_sha256", "another", "another version"),
+                                    ("every", 7, "complete corrected collection")]:
+            with self.subTest(key=key):
+                (self.data / "collected.json").write_text(json.dumps({**self.collected, key: value}))
+                with self.assertRaisesRegex(ValueError, message):
+                    maps.check(self.data, self.family)
+        (self.data / "collected.json").write_text(json.dumps({**self.collected, "seconds": 1}))
+        with self.assertRaisesRegex(ValueError, "another collection"):
+            maps.check(self.data, self.family, self.maps)
+
+    @unittest.skipUnless(find_spec("torch"), "requires torch")
+    def test_speed_samples_are_tied_to_the_flights_they_come_from(self):
+        def write(value):
+            (self.data / "speed.pkl").write_bytes(pickle.dumps([{"activation_id": "EMSR365", "value": value, "forcing": [
+                {"start_s": 0.0}]}]))
+
+        def derive(data):
+            import torch
+            return {"value": torch.tensor([data[0]["value"]])}
+
+        with patch.object(maps, "_speed_samples", side_effect=derive) as samples:
+            for value in (1, 1, 2):
+                write(value)
+                self.assertEqual(int(maps._speed_data(self.data)[1]["value"]), value)
+            (self.data / "speed_samples.pt").write_bytes(b"a cache of unknown origin is not read")
+            maps._speed_data(self.data)
+        self.assertEqual(samples.call_count, 2)
+
+    def test_corrected_parts_keep_the_areas_of_a_fire_together(self):
+        fires = np.repeat([f"EMSR{fire}_AOI0{area}" for fire in range(10) for area in (1, 2)], 3)
+        for seed in range(5):
+            parts = maps._parts(fires, np.random.default_rng(seed), activations=True)
+            groups = [{fire[:-6] for fire in fires[part]} for part in parts.values()]
+            self.assertEqual([len(group) for group in groups], [2, 2, 6])
+            self.assertEqual(len(set.union(*groups)), 10)
+        # The old commands split by mapped area, and so reproduce their maps.
+        parts = maps._parts(fires, np.random.default_rng(0))
+        self.assertEqual([len(set(fires[part])) for part in parts.values()], [4, 4, 12])
+
+    @unittest.skipUnless(find_spec("torch"), "requires torch")
+    def test_the_corrected_water_fit_reads_the_projections_of_the_policy(self):
+        import torch
+
+        previous = torch.get_num_threads()
+        torch.set_num_threads(1)
+        self.addCleanup(torch.set_num_threads, previous)
+        rng = np.random.default_rng(42)
+        x = rng.normal(size=(100, 21)).astype(np.float32)
+        oriented = np.stack([rng.uniform(-2, 2, 100), rng.uniform(-3, 3, 100)], 1).astype(np.float32)
+        labels = (x[:, 0] > 0).astype(np.float32)
+        fires = np.repeat([f"EMSR{i}" for i in range(10)], 10)
+        np.savez(self.data / "hold.npz", X=x, y=labels, fire=fires)
+        np.save(self.data / "hold_oriented.npy", oriented)
+        actual, _ = maps._fit_hold(self.data, (), corrected=True)
+        # The same as fitting rows that already hold what action_features would read.
+        x[:, 3], x[:, 4] = np.clip(oriented[:, 0], -1, 1), np.clip(oriented[:, 1], -1.5, 1.5)
+        np.savez(self.data / "hold.npz", X=x, y=labels, fire=fires)
+        expected, _ = maps._fit_hold(self.data, ())
+        for name in expected:
+            np.testing.assert_array_equal(actual[name], expected[name])
+        (self.data / "hold_oriented.npy").unlink()
+        with self.assertRaises(FileNotFoundError):
+            maps._fit_hold(self.data, (), corrected=True)
+
+
 class LauncherTests(unittest.TestCase):
-    def test_corrected_launcher_refuses_missing_length_and_uses_headline_recipe(self):
-        with TemporaryDirectory() as directory:
-            stub = Path(directory) / "python"
-            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
-            stub.chmod(0o700)
-            env = {"PATH": os.environ["PATH"], "PYTHON": str(stub), "RUNS": directory, "OUT": f"{directory}/out"}
-            launch = ROOT / "experiments/corrected-family/train.sh"
-            missing = subprocess.run([launch, "42"], env=env, capture_output=True, text=True)
-            self.assertNotEqual(missing.returncode, 0)
-            self.assertIn("UPDATES", missing.stderr)
-            self.assertFalse(Path(env["OUT"]).exists())
-            got = subprocess.check_output([launch, "42"], env={**env, "UPDATES": "250"}, text=True).splitlines()
-            base = f"{directory}/corrected-family-20261226"
-            expected = shlex.split(f"""-u -m pandion.geographic_ppo --select --candidates 1
-              --scenarios-dir {base}/training-family --imagery-dir {base}/training-images --device auto
-              --ppo-epochs 4 --minibatches 4 --gae-lambda 0.95 --reward-scaling --target-kl 0.02
-              --entropy-coef 0.01 --entropy-coef-final 0.001 --input-mode image --thermal --measured-intensity
-              --action-mode frontier --fleet-size 2 --skip-forced --drop-bonus 0 --augment --slot-features
-              --drop-distances 0 --gamma 1.0 --reward-reference heuristic --action-features --action-skip
-              --learned-speed {base}/maps-all/learned_spread.npz --learned-hold {base}/maps-all/learned_hold.npz
-              --learned-burn {base}/maps-all/learned_arrival.npz --water-on-burning --drop-cap none
-              --exclude-activations EMSR837 --selection-activations EMSR719 EMSR892 EMSR632 EMSR457
-              --updates 250 --episodes-per-update 32 --checkpoint-every 25 --eval-every 25
-              --rollout-workers 9 --vine-states 4 --vine-actions 4 --seed 42 --state {directory}/out/seed42.state --continue-state
-              --checkpoint {directory}/out/seed42.pt --output {directory}/out/seed42.json --selection-reference --target-state
-              --keep-last-evaluations 3""")
-            self.assertEqual(got, expected)
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = temporary.name
+        self.launch = ROOT / "experiments/corrected-family/train.sh"
+        self.env = {"PATH": os.environ["PATH"], "RUNS": self.directory, "OUT": f"{self.directory}/out"}
+
+    def stub(self, preflight_status=0):
+        """A Python that passes or fails the preflight, and prints the training command."""
+        stub = Path(self.directory) / "python"
+        stub.write_text(f"""#!/bin/sh
+case "$1" in
+  *preflight.py) printf '%s\\n' "$@" > "{self.directory}/preflight"; echo COMPARE1 COMPARE2; exit {preflight_status};;
+esac
+printf '%s\\n' "$@"
+""")
+        stub.chmod(0o700)
+        return str(stub)
+
+    def test_launcher_stops_when_the_preflight_refuses(self):
+        refused = subprocess.run([self.launch, "42"], env={**self.env, "PYTHON": self.stub(1), "UPDATES": "500"},
+                                 capture_output=True, text=True)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertNotIn("pandion.geographic_ppo", refused.stdout)
+        self.assertFalse(Path(self.env["OUT"]).exists())
+
+    def test_launcher_refuses_a_missing_length(self):
+        missing = subprocess.run([self.launch, "42"], env={**self.env, "PYTHON": sys.executable},
+                                 capture_output=True, text=True)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("refusing to train: UPDATES", missing.stderr)
+        self.assertFalse(Path(self.env["OUT"]).exists())
+
+    def test_launcher_checks_the_baseline_and_uses_headline_recipe(self):
+        got = subprocess.check_output([self.launch, "42"], env={**self.env, "PYTHON": self.stub(), "UPDATES": "500"},
+                                      text=True).splitlines()
+        directory = self.directory
+        base = f"{directory}/corrected-baseline-20261226"
+        checked = (Path(directory) / "preflight").read_text().splitlines()
+        self.assertEqual(checked[1:], shlex.split(f"""--scenarios-dir {base}/training-family
+            --imagery-dir {base}/training-images --maps {base}/maps-all --updates 500"""))
+        expected = shlex.split(f"""-u -m pandion.geographic_ppo --select --candidates 1
+          --scenarios-dir {base}/training-family --imagery-dir {base}/training-images --device auto
+          --ppo-epochs 4 --minibatches 4 --gae-lambda 0.95 --reward-scaling --target-kl 0.02
+          --entropy-coef 0.01 --entropy-coef-final 0.001 --input-mode image --thermal --measured-intensity
+          --action-mode frontier --fleet-size 2 --skip-forced --drop-bonus 0 --augment --slot-features
+          --drop-distances 0 --gamma 1.0 --reward-reference heuristic --action-features --action-skip
+          --learned-speed {base}/maps-all/learned_spread.npz --learned-hold {base}/maps-all/learned_hold.npz
+          --learned-burn {base}/maps-all/learned_arrival.npz --water-on-burning --drop-cap none
+          --exclude-activations COMPARE1 COMPARE2 --selection-activations EMSR719 EMSR892 EMSR632 EMSR457
+          --updates 500 --episodes-per-update 32 --checkpoint-every 25 --eval-every 25
+          --rollout-workers 9 --vine-states 4 --vine-actions 4 --seed 42 --state {directory}/out/seed42.state --continue-state
+          --checkpoint {directory}/out/seed42.pt --output {directory}/out/seed42.json --selection-reference --target-state
+          --keep-last-evaluations 3""")
+        self.assertEqual(got, expected)
+
+

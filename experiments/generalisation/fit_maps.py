@@ -3,14 +3,17 @@
     fit_maps.py collect --runs RUNS --data DIR [--workers 9] [--every N]
     fit_maps.py fit --data DIR --out DIR [--exclude EMSR538 EMSR898] [--speed-epochs 60] [--turns]
     fit_maps.py compare --data DIR --maps A B
+    fit_maps.py check --data DIR --scenarios-dir DIR [--maps DIR]
 
 ``collect`` flies the rules once over the 928 training and 128 selection scenarios; every fold then fits on a part of
 those rows. It puts in one file the scripts that made the published maps, in runs/ of 2026-11-25 and 26: generate.py and
 train.py of learned-hold and learned-arrival, collect.py and spread2.py (variant c, seeds 1 to 3) of the learned spread.
 Selection fires only stop the training of the speed map in the original recipe. EMSR837 is never flown.
 Use collect --corrected --scenarios-dir DIR and fit --corrected for the corrected family. Collection omits all
-protected fires. The speed fit holds out whole eligible activations for stopping. As in the original recipe, water
-only falls ahead of the fire: the water map describes the effect on cells that do not burn yet.
+protected fires and the comparison areas. The three fits test and stop on whole activations, and the water map reads
+the slope and wind that the policy reads in flight. check tells whether a corrected collection, and its maps, still
+belong to a family and to this script. As in the original recipe, water only falls ahead of the fire: the water map
+describes the effect on cells that do not burn yet.
 """
 from __future__ import annotations
 
@@ -29,7 +32,7 @@ import time
 import numpy as np
 
 from pandion.augmentation import NUM_TRANSFORMS, transform_grid, transform_vector
-from pandion.cems_catalog import incidents_for_split
+from pandion.cems_catalog import COMPARISON_AREAS, incidents_for_split
 from pandion.environment import MOISTURE_KEYS
 from pandion.identity import incident_group
 from pandion.policy_artifact import file_hash, staged_file
@@ -39,8 +42,8 @@ UNSEEN = "EMSR837"
 SELECTION = ("EMSR457", "EMSR632", "EMSR719", "EMSR892")
 CORRECTED_EXCLUSIONS = frozenset({UNSEEN, *SELECTION} | {
     incident_group(area)
-    for split in ("validation", "reserved", "final_test")
-    for area in incidents_for_split(split)
+    for areas in (COMPARISON_AREAS, *map(incidents_for_split, ("validation", "reserved", "final_test")))
+    for area in areas
 })
 MAPS = ("learned_spread.npz", "learned_hold.npz", "learned_arrival.npz")
 SPEED_RUNS = (("no_intervention", None), ("heuristic", None), ("containment_heuristic", None),
@@ -251,7 +254,7 @@ def collect(runs: Path, data: Path, workers: int, every: int = 1, *, scenarios_d
     if corrected:
         info.update(corrected=True, every=every, eligible_scenarios=len(scenarios), cases=[
             {"scenario_id": row["id"], "activation_id": row["fire"]} for row in rows
-        ])
+        ], data_sha256={path.name: file_hash(path) for path in sorted(partial.iterdir())})
     (partial / "collected.json").write_text(json.dumps(info, indent=1))
     partial.rename(data)
     print(json.dumps(info))
@@ -305,7 +308,8 @@ def _speed_data(folder: Path, *, write_cache: bool = True, corrected: bool = Fal
     for scenario in data:                     # a station series with three intervals repeats the last one
         scenario["changes"] = [float(g["start_s"]) for g in scenario["forcing"]][1:]
         scenario["forcing"] = scenario["forcing"] + [scenario["forcing"][-1]] * (4 - len(scenario["forcing"]))
-    cache = folder / "speed_samples.pt"
+    key = file_hash(folder / "speed.pkl")[:16], file_hash(__file__)[:16]
+    cache = folder / f"speed_samples-{key[0]}-{key[1]}.pt"
     if not cache.exists():
         samples = _speed_samples(data)
         if not write_cache:
@@ -450,8 +454,12 @@ def _fit_speed(data: list[dict], samples: dict, training: set[int], stopping: se
 
 # --- water effect and arrival --------------------------------------------------------------------------------------
 
-def _parts(fires: np.ndarray, rng: np.random.Generator) -> dict[str, np.ndarray]:
-    """A fifth of the mapped areas to test, a fifth to stop the training, the rest to fit."""
+def _parts(fires: np.ndarray, rng: np.random.Generator, *, activations: bool = False) -> dict[str, np.ndarray]:
+    """A fifth of the mapped areas to test, a fifth to stop the training, the rest to fit.
+
+    With ``activations`` the fifths are of activations, so that two areas of one fire are on the same side."""
+    if activations:
+        fires = np.array([incident_group(f) for f in fires])
     areas = sorted(set(fires))
     rng.shuffle(areas)
     fifth = len(areas) // 5
@@ -464,20 +472,35 @@ def _log_loss(p: np.ndarray, y: np.ndarray) -> float:
     return float(-(y * np.log(p) + (1 - y) * np.log(1 - p)).mean())
 
 
-def _fit_hold(folder: Path, excluded: tuple[str, ...], *, turns: bool = False) -> tuple[dict, dict]:
+def _hold_projections(folder: Path, x: np.ndarray, keep: np.ndarray | slice) -> None:
+    """Replace, in the kept rows, slope and wind by the ones the policy reads in flight."""
+    sidecar = folder / "hold_oriented.npy"
+    projections = np.load(sidecar)
+    with np.load(folder / "hold.npz") as z:
+        rows = len(z["y"])
+    if projections.shape != (rows, 2):
+        raise ValueError(f"{sidecar}: expected two projections for each water row")
+    x[:, 3:5] = projections[keep]
+
+
+def _policy_range(x: np.ndarray) -> None:
+    """The limits that pandion.action_features puts on slope and wind."""
+    x[:, 3], x[:, 4] = np.clip(x[:, 3], -1.0, 1.0), np.clip(x[:, 4], -1.5, 1.5)
+
+
+def _fit_hold(folder: Path, excluded: tuple[str, ...], *, turns: bool = False,
+              corrected: bool = False) -> tuple[dict, dict]:
     import torch
     with np.load(folder / "hold.npz") as z:
         keep = ~np.isin([incident_group(f) for f in z["fire"]], excluded)
         x, y, fires = z["X"][keep], z["y"][keep], z["fire"][keep]
-    sidecar = folder / "hold_oriented.npy"
-    if turns and sidecar.is_file():
-        projections = np.load(sidecar)
-        if projections.shape != (len(keep), 2):
-            raise ValueError(f"{sidecar}: expected two projections for each water row")
-        x[:, 3:5] = projections[keep]
+    if corrected or (turns and (folder / "hold_oriented.npy").is_file()):
+        _hold_projections(folder, x, keep)
+    if corrected:
+        _policy_range(x)
     torch.manual_seed(0)
     rng = np.random.default_rng(0)
-    parts = _parts(fires, rng)
+    parts = _parts(fires, rng, activations=corrected)
     mu, sd = x[parts["fit"]].mean(0), x[parts["fit"]].std(0) + 1e-6
     inputs, target = torch.tensor((x - mu) / sd, dtype=torch.float32), torch.tensor(y)
     net = torch.nn.Sequential(torch.nn.Linear(x.shape[1], 32), torch.nn.SiLU(), torch.nn.Linear(32, 32), torch.nn.SiLU(), torch.nn.Linear(32, 1))
@@ -521,7 +544,7 @@ def _arrival_net(outputs: int):
 
 
 def _fit_arrival(folder: Path, excluded: tuple[str, ...], *, turns: bool = False, device: str | None = None,
-                 every: int = 1, epochs: int = 25, measure=None) -> tuple[dict, dict]:
+                 every: int = 1, epochs: int = 25, measure=None, corrected: bool = False) -> tuple[dict, dict]:
     import torch
     x, minutes, mask = (np.load(folder / f"arrival_{name}.npy", mmap_mode="r") for name in ("X", "minutes", "mask"))
     fires = np.load(folder / "arrival_fire.npy")
@@ -530,7 +553,8 @@ def _fit_arrival(folder: Path, excluded: tuple[str, ...], *, turns: bool = False
     torch.manual_seed(0)
     device = device or ("mps" if torch.backends.mps.is_available() else "cpu")
     rng = np.random.default_rng(0)
-    parts = {name: rows[part] for name, part in _parts(fires[rows], np.random.default_rng(0)).items()}
+    split = _parts(fires[rows], np.random.default_rng(0), activations=corrected)
+    parts = {name: rows[part] for name, part in split.items()}
     if every != 1:
         sampling = np.random.default_rng(20261225)
         parts = {name: np.sort(sampling.choice(indices, max(1, len(indices) // every), replace=False)) for name, indices in parts.items()}
@@ -594,6 +618,33 @@ def _check_corrected_fires(areas: Iterable[str]) -> None:
         raise ValueError("protected fires in corrected map data: " + ", ".join(sorted(forbidden)))
 
 
+def _check_collection(data: Path, collected: dict) -> None:
+    """A corrected collection is complete, was written by this script and has not changed since."""
+    if not collected.get("corrected") or collected.get("every") != 1:
+        raise ValueError("corrected fitting requires a complete corrected collection")
+    if collected.get("script_sha256") != file_hash(__file__):
+        raise ValueError(f"{data}: collected by another version of fit_maps.py")
+    recorded = collected.get("data_sha256")
+    files = {"speed.pkl", "hold.npz", "hold_oriented.npy", "arrival_X.npy", "arrival_minutes.npy",
+             "arrival_mask.npy", "arrival_fire.npy"}
+    if not recorded or set(recorded) != files or any(file_hash(data / name) != digest for name, digest in recorded.items()):
+        raise ValueError(f"{data}: data files differ from the ones collected")
+
+
+def check(data: Path, family: Path, maps: Path | None = None) -> None:
+    """Refuse to reuse a corrected collection, or its maps, that belong to something else."""
+    collected = json.loads((data / "collected.json").read_text())
+    _check_collection(data, collected)
+    if collected.get("family_manifest_sha256") != file_hash(family / "manifest.json"):
+        raise ValueError(f"{data}: collected from another family than {family}")
+    if maps is not None:
+        info = json.loads((maps / "maps.json").read_text())
+        if info.get("collected") != collected:
+            raise ValueError(f"{maps}: fitted on another collection than {data}")
+        if info.get("sha256") != {name: file_hash(maps / name) for name in MAPS}:
+            raise ValueError(f"{maps}: a map differs from the one recorded")
+
+
 def _speed_partition(groups: list[str], excluded: tuple[str, ...], corrected: bool) -> tuple[set[int], set[int]]:
     available = set(groups) - set(SELECTION)
     unknown = set(excluded) - available
@@ -617,9 +668,10 @@ def fit(data: Path, out: Path, excluded: tuple[str, ...], speed_epochs: int = 60
         corrected: bool = False) -> dict:
     """Write the three maps and maps.json, which lists the fires that each one has seen."""
     collected = json.loads((data / "collected.json").read_text())
-    if corrected != collected.get("corrected", False) or (corrected and collected.get("every") != 1):
+    if corrected != collected.get("corrected", False):
         raise ValueError("corrected fitting requires a complete corrected collection")
     if corrected:
+        _check_collection(data, collected)
         _check_corrected_fires(np.load(data / "arrival_fire.npy"))
         with np.load(data / "hold.npz") as hold:
             _check_corrected_fires(hold["fire"])
@@ -634,10 +686,10 @@ def fit(data: Path, out: Path, excluded: tuple[str, ...], speed_epochs: int = 60
         nets = list(pool.map(lambda seed: _fit_speed(scenarios, samples, training, stopping, seed, speed_epochs, turns=turns), (1, 2, 3)))
     np.savez(partial / MAPS[0], **{f"{i}/{k}": v for i, (weights, _) in enumerate(nets) for k, v in weights.items()})
     seconds["speed"], start = round(time.time() - start), time.time()
-    hold, hold_info = _fit_hold(data, excluded, turns=turns)
+    hold, hold_info = _fit_hold(data, excluded, turns=turns, corrected=corrected)
     np.savez(partial / MAPS[1], **hold)
     seconds["hold"], start = round(time.time() - start), time.time()
-    arrival, arrival_info = _fit_arrival(data, excluded, turns=turns)
+    arrival, arrival_info = _fit_arrival(data, excluded, turns=turns, corrected=corrected)
     np.savez(partial / MAPS[2], **arrival)
     seconds["arrival"] = round(time.time() - start)
     info = {"excluded": sorted(excluded), "training_fires": sorted({groups[i] for i in training}), "stopping_fires": sorted({groups[i] for i in stopping}) if corrected else sorted(SELECTION),
@@ -647,6 +699,8 @@ def fit(data: Path, out: Path, excluded: tuple[str, ...], speed_epochs: int = 60
     if turns:
         info["turns"] = NUM_TRANSFORMS
         info["hold_oriented"] = (data / "hold_oriented.npy").is_file()
+    if corrected:
+        info["hold_oriented"] = True
     (partial / "maps.json").write_text(json.dumps(info, indent=1))
     partial.rename(out)
     print(json.dumps(info))
@@ -663,15 +717,21 @@ def compare(data: Path, folders: list[Path]) -> dict:
     if len(set(names.values())) < len(folders):  # maps-all of two experiments
         names = {folder: str(folder) for folder in folders}
     result: dict[str, dict] = {name: {} for name in names.values()}
+    record = data / "collected.json"
+    corrected = record.is_file() and json.loads(record.read_text()).get("corrected", False)
     with np.load(data / "hold.npz") as z:
-        test = _parts(z["fire"], np.random.default_rng(0))["test"]
+        test = _parts(z["fire"], np.random.default_rng(0), activations=corrected)["test"]
         x, y = z["X"][test], z["y"][test]
+    if corrected:
+        _hold_projections(data, x, test)
+        _policy_range(x)
     for folder in folders:
         p = burn_probability(x, folder / MAPS[1])
         result[names[folder]]["hold_log_loss"] = round(_log_loss(p, y), 4)
         result[names[folder]]["hold_risk_by_drops"] = [round(float(p[np.abs(x[:, DROPS] - k / 3) < 1e-3].mean()), 3) for k in range(4)]
     fires = np.load(data / "arrival_fire.npy")
-    rows = np.flatnonzero(_parts(fires, np.random.default_rng(0))["test"])[::4]
+    test = _parts(fires, np.random.default_rng(0), activations=corrected)["test"]
+    rows = np.flatnonzero(test)[::4]
     grids, minutes, mask = (np.load(data / f"arrival_{name}.npy", mmap_mode="r")[rows] for name in ("X", "minutes", "mask"))
     reached = torch.from_numpy((grids[:, 0] > 0).astype(np.float32))[:, None]
     near = (torch.nn.functional.max_pool2d(reached, 7, 1, 3)[:, 0].numpy() > 0) & (mask > 0)
@@ -682,7 +742,7 @@ def compare(data: Path, folders: list[Path]) -> dict:
                            for i in range(0, len(grids), 64)]).numpy()
         result[names[folder]]["arrival_near_log_loss"] = {f"{limit:g} min": round(_log_loss(p[:, k][near], (minutes <= limit)[near]), 4) for k, limit in enumerate(limits)}
     speeds = {folder: [] for folder in folders}
-    areas = set(fires[_parts(fires, np.random.default_rng(0))["test"]].tolist())
+    areas = set(fires[test].tolist())
     for scenario in pickle.loads((data / "speed.pkl").read_bytes()):
         if scenario["activation_id"] not in areas:
             continue
@@ -718,7 +778,10 @@ def main() -> None:
     fitting.add_argument("--turns", action="store_true", help="Cycle through the eight scenario symmetries during fitting")
     comparing = commands.add_parser("compare")
     comparing.add_argument("--maps", nargs="+", type=Path, required=True)
-    for command in (collecting, fitting, comparing):
+    checking = commands.add_parser("check", help="Verify a corrected collection, and its maps, before reusing them")
+    checking.add_argument("--scenarios-dir", type=Path, required=True)
+    checking.add_argument("--maps", type=Path)
+    for command in (collecting, fitting, comparing, checking):
         command.add_argument("--data", type=Path, required=True)
     args = parser.parse_args()
     try:
@@ -726,9 +789,11 @@ def main() -> None:
             collect(args.runs, args.data, args.workers, args.every, scenarios_dir=args.scenarios_dir, corrected=args.corrected)
         elif args.command == "fit":
             fit(args.data, args.out, tuple(args.exclude), args.speed_epochs, turns=args.turns, corrected=args.corrected)
+        elif args.command == "check":
+            check(args.data, args.scenarios_dir, args.maps)
         else:
             compare(args.data, args.maps)
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         raise SystemExit(" ".join(str(error).splitlines())) from None
 
 

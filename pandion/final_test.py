@@ -18,7 +18,8 @@ from statistics import mean, stdev
 from .cems_catalog import incidents_for_split
 from .geographic_family import canonical_hash, validate_manifest_counts
 from .headline_eval import _file_info
-from .policy_artifact import execution_provenance, file_hash, inference_config, local_filename, read_json_object
+from .policy_artifact import (SCHEMA_VERSION as ARTIFACT_SCHEMA, execution_provenance, file_hash, inference_config,
+                              local_filename, read_json_object)
 from .reserved_test import ROOT, RULES, _git, _write, merged_commit
 
 RECIPE = ROOT / "experiments" / "final-test" / "recipe.json"
@@ -32,6 +33,8 @@ REFERENCES = {BASELINE: (BASELINE, None), "fair_rule": RULES["fair_rule"], "dire
 MAPS = ("learned_speed", "learned_hold", "learned_burn")
 EXECUTION_KEYS = ("source_sha256", "packages", "python")
 SCHEMA = "pandion-final-test-1"
+# The set-up that the test is about; a recipe or a case with anything else is refused before any flight.
+FLEET_SIZE, HORIZON_S = 2, 3600
 # Student t 0.975 quantiles for 1 through 9 degrees of freedom (at most ten areas/fires).
 T975 = (12.7062047361747, 4.30265272969614, 3.18244630528371, 2.77644510519779,
         2.57058183563631, 2.44691185114497, 2.36462425159278, 2.30600413520417, 2.26215716274099)
@@ -167,16 +170,43 @@ def _recipe_info(path: Path, commit: str) -> dict:
     return {"path": relative, "sha256": file_hash(path)}
 
 
+def _require(condition: object, message: str) -> None:
+    if not condition:
+        raise ValueError(message)
+
+
+def _verify_report(seed: str, report: dict, checkpoint_sha256: str, maps: dict) -> dict:
+    """The settings of one training report, which must name this checkpoint and these maps."""
+    bound = report.get("artifact") or {}
+    _require(bound.get("schema_version") == ARTIFACT_SCHEMA and bound.get("checkpoint_sha256") == checkpoint_sha256,
+             f"seed {seed}: the checkpoint is not the one named by its training report")
+    _require(set(maps) == {key for key in MAPS if report.get(key)},
+             "the recipe must pin every learned map used by the training report")
+    _require(bound.get("auxiliary_sha256", {}) == {key: entry["sha256"] for key, entry in maps.items()},
+             f"seed {seed}: the learned maps are not the ones of its training report")
+    config = inference_config(report)
+    _require(config["fleet_size"] == FLEET_SIZE, f"seed {seed}: the test needs {FLEET_SIZE} aircraft")
+    water = config.get("water_model", {})
+    _require(water.get("burning_cells") is True, f"seed {seed}: the test needs water on burning cells")
+    _require("max_stacked_drops" in water and water["max_stacked_drops"] is None,
+             f"seed {seed}: the test needs no cap on stacked drops")
+    return {key: value for key, value in config.items() if key != "imagery_dir" and key not in MAPS}
+
+
 def _verify_inputs(runs: Path, path: Path) -> Inputs:
     recipe = read_json_object(path)
     try:
-        report = read_json_object(_file(runs, recipe["training_report"]))
         checkpoints = {seed: _file(runs, entry) for seed, entry in recipe["checkpoints"].items()}
         if not checkpoints or any(not seed.strip() for seed in checkpoints):
             raise ValueError("the recipe needs at least one named checkpoint")
+        _require(len({entry["sha256"] for entry in recipe["checkpoints"].values()}) == len(checkpoints),
+                 "two seeds name the same checkpoint")
         maps = recipe["learned_maps"]
-        if set(maps) != {key for key in MAPS if report.get(key)}:
-            raise ValueError("the recipe must pin every learned map used by the training report")
+        shared = []
+        for seed, entry in recipe["checkpoints"].items():
+            report = read_json_object(_file(runs, entry["training_report"]))
+            shared.append(_verify_report(seed, report, entry["sha256"], maps))
+        _require(all(settings == shared[0] for settings in shared), "the seeds do not share their inference settings")
         report.update({key: str(_file(runs, entry)) for key, entry in maps.items()})
         inference_config(report)
 
@@ -304,12 +334,31 @@ def _burned(value: float) -> float:
     return float(value)
 
 
-def _fly(inputs: Inputs, scenarios: list[dict], workers: int) -> list[dict]:
+def _configure(inputs: Inputs, scenarios: list[dict]) -> list[dict]:
+    """The cases as they are flown."""
     from .geographic_ppo import with_fleet, with_water_model
 
     config = inference_config(inputs.report)
-    configured = with_water_model(with_fleet(scenarios, config["fleet_size"]), config.get("water_model", {}))
-    items = [(config, inputs.images, inputs.checkpoints, scenario) for scenario in configured]
+    return with_water_model(with_fleet(scenarios, config["fleet_size"]), config.get("water_model", {}))
+
+
+def _check_setup(inputs: Inputs, scenarios: list[dict]) -> None:
+    """Check every case as it would be flown, before the first flight."""
+    for case in _configure(inputs, scenarios):
+        water, fire = case.get("water_model", {}), case.get("fire", {})
+        for right, message in (
+                (case.get("aircraft", {}).get("fleet_size") == FLEET_SIZE, f"{FLEET_SIZE} aircraft"),
+                (water.get("burning_cells") is True, "water on burning cells"),
+                ("max_stacked_drops" in water and water["max_stacked_drops"] is None, "no cap on stacked drops"),
+                (fire.get("horizon_s") == HORIZON_S, f"a horizon of {HORIZON_S} s"),
+                (fire.get("spread_distance") == "along_slope", "fire.spread_distance along_slope"),
+                (water.get("record_held_burning_drops") is True, "water_model.record_held_burning_drops")):
+            _require(right, f"{case['scenario_id']}: the test needs {message}")
+
+
+def _fly(inputs: Inputs, scenarios: list[dict], workers: int) -> list[dict]:
+    config = inference_config(inputs.report)
+    items = [(config, inputs.images, inputs.checkpoints, scenario) for scenario in _configure(inputs, scenarios)]
     with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
         return list(pool.map(_fly_case, items))
 
@@ -340,6 +389,7 @@ def rehearse(runs: Path, recipe: Path, workers: int) -> dict:
     inputs = _verify_inputs(runs, recipe)
     scenarios = _read_cases(inputs.family / "training", "development", TRAINING_AREAS,
                             inputs.recipe["family"]["manifests"]["training"])
+    _check_setup(inputs, scenarios)
     rows = _fly(inputs, scenarios, workers)
     record = _record("training", recipe_info, execution, rows)
     _write(runs / REHEARSAL, record)
@@ -397,6 +447,7 @@ def open_final(runs: Path, recipe: Path, workers: int, *, once: bool, restart_re
         rehearsal_info = _file_info(rehearsal_path)
         inputs = _verify_inputs(runs, recipe)
         scenarios = _load_final_cases(inputs)
+        _check_setup(inputs, scenarios)
         starts = [] if previous is None else previous["starts"]
         starts.append({"at_utc": _timestamp(), "commit": commit, "restart_reason": restart_reason})
         _write(opened, {"schema_version": SCHEMA, **identity, "starts": starts})
