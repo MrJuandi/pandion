@@ -13,6 +13,7 @@ from unittest.mock import patch
 from pandion import geographic_ppo as ppo
 from pandion.geographic_family import build_synthetic_cems_fixture, generate_geographic_scenario
 from pandion.identity import scenario_entry
+from pandion.policy_artifact import file_hash
 
 if ppo.HAS_TORCH:
     import numpy as np
@@ -151,6 +152,54 @@ class TestTrainingState(unittest.TestCase):
         self.assertEqual(actual["candidates"], expected["candidates"])
         self.assert_state_equal(torch.load(self.weights, weights_only=True, map_location="cpu"), weights)
         self.assertNotIn("selection_pending", self.read_state()["active"])
+
+    def check_last_evaluations(self):
+        """The report lists the last two of the three evaluations and their files hold those weights."""
+        report = json.loads(self.report.read_text())
+        listed = report["candidates"][0]["last_evaluations"]
+        self.assertEqual([(entry["update"], entry["checkpoint"]) for entry in listed],
+                         [(2, "model.pt.update2"), (3, "model.pt.update3")])
+        self.assertEqual(sorted(path.name for path in self.root.glob("model.pt.update*")),
+                         ["model.pt.update2", "model.pt.update3"])
+        for entry in listed:
+            self.assertEqual(entry["sha256"], file_hash(self.root / entry["checkpoint"]))
+        loaded = [torch.load(self.root / entry["checkpoint"], weights_only=True, map_location="cpu") for entry in listed]
+        # The final evaluation flew the weights of the last update, saved here as the partial weights too.
+        self.assert_state_equal(loaded[1], torch.load(f"{self.weights}.partial", weights_only=True, map_location="cpu"))
+        self.assertFalse(all(torch.equal(loaded[0][key], value) for key, value in loaded[1].items()))
+        return report["candidates"][0], loaded
+
+    def test_the_last_evaluations_are_kept_and_survive_interruptions(self):
+        args = ["--select", "--candidates", "1", "--eval-every", "1", "--rollout-workers", "2",
+                "--selection-activations", "EMSR583", "--keep-last-evaluations", "2"]
+        self.run_cli(*args)
+        candidate, weights = self.check_last_evaluations()
+        for background, update in ((False, 2), (True, 2), (True, 3)):
+            with self.subTest(background=background, update=update):
+                extra = ["--async-selection"] if background else []
+                self.state.unlink()
+                self.interrupt(*args, *extra, update=update)
+                for path in self.root.glob("model.pt*"):
+                    path.unlink()
+                self.run_cli(*args, *extra, "--continue-state")
+                resumed, loaded = self.check_last_evaluations()
+                self.assertEqual(resumed["selection_history"], candidate["selection_history"])
+                self.assert_state_equal(loaded, weights)
+
+    def test_the_last_evaluations_need_periodic_selection_and_do_not_replace_inputs(self):
+        for args, message in ((["--train", "--eval-every", "1"], "needs"), (["--select"], "needs")):
+            errors = io.StringIO()
+            with redirect_stderr(errors), self.assertRaises(SystemExit):
+                self.run_cli(*args, "--keep-last-evaluations", "2")
+            self.assertIn(message, errors.getvalue())
+        kept = self.root / "model.pt.update3"
+        kept.write_text("{}")
+        errors = io.StringIO()
+        with redirect_stderr(errors), self.assertRaises(SystemExit):
+            self.run_cli("--select", "--candidates", "1", "--eval-every", "2", "--keep-last-evaluations", "1",
+                         "--selection-activations", "EMSR583", "--scenario-weights", str(kept))
+        self.assertIn("would overwrite", errors.getvalue())
+        self.assertEqual(kept.read_text(), "{}")
 
     def test_selection_reference_cache_reuses_only_the_same_cases(self):
         scenarios = ppo.load_geographic_split("development", self.root / "family", synthetic=True)

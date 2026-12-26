@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from .training_state import TrainingState
 
 from .identity import scenario_entry, partition_holdout
-from .policy_artifact import protect_inputs, read_json_object, write_report
+from .policy_artifact import file_hash, protect_inputs, read_json_object, write_report
 from .geographic_benchmark import run_geographic_benchmark
 from .geographic_family import canonical_hash
 from .cems_catalog import ACTIVATIONS, incidents_for_split
@@ -203,6 +203,18 @@ def save_checkpoint(state: dict, path: Path | str) -> None:
 def candidate_checkpoint(checkpoint: Path | None, seed: int, candidates: int) -> Path | None:
     """Where one ``--select`` candidate writes its intermediate weights: its own file when there are several."""
     return checkpoint if checkpoint is None or candidates == 1 else Path(f"{checkpoint}.seed{seed}")
+
+
+def evaluation_checkpoint(checkpoint: Path | str, update: int) -> Path:
+    """Where ``--keep-last-evaluations`` writes the weights that the evaluation of ``update`` flew."""
+    return Path(f"{checkpoint}.update{update}")
+
+
+def last_evaluation_updates(updates: int, eval_every: int, keep: int) -> list[int]:
+    """Updates of the last ``keep`` periodic evaluations of a run of ``updates``, the final one included."""
+    if keep <= 0 or eval_every <= 0:
+        return []
+    return [u for u in range(1, updates + 1) if u % eval_every == 0 or u == updates][-keep:]
 
 
 def publish_best(source: Path, target: Path) -> None:
@@ -1016,6 +1028,7 @@ def train_geographic_ppo(
     selection_scenarios: list[dict[str, Any]] | None = None,
     eval_every: int = 0,
     async_selection: bool = False,
+    keep_last_evaluations: int = 0,
     history: list[dict[str, Any]] | None = None,
     update_diagnostics: list[dict[str, Any]] | None = None,
     rollout_envs: int = 1,
@@ -1042,7 +1055,8 @@ def train_geographic_ppo(
     weights with the lowest mean final burned area are restored before
     returning and saved to ``<checkpoint_path>.best``. Each evaluation is appended
     to ``history`` when given. With ``async_selection``, CPU rollout workers fly the
-    frozen snapshot during the next PPO update. Each PPO update appends its KL and epoch details
+    frozen snapshot during the next PPO update. ``keep_last_evaluations`` also writes the weights of that many
+    last evaluations to ``<checkpoint_path>.update<N>``. Each PPO update appends its KL and epoch details
     to ``update_diagnostics`` when given. With ``augment`` (D-65) each episode uses one of the eight rotations/mirrors
     of its scenario, chosen at random. With ``rollout_envs == 1`` and
     ``rollout_workers > 1`` the existing CPU model-copy collector is retained.
@@ -1080,6 +1094,8 @@ def train_geographic_ppo(
     if vine_states and (rollout_envs != 1 or gamma != 1.0 or input_mode not in ("image", "cells")):
         raise ValueError("vine sampling needs serial or worker collection (rollout_envs 1), gamma 1 "
                          "and image or cells inputs")
+    if keep_last_evaluations < 0 or (keep_last_evaluations and not (eval_every > 0 and selection_scenarios and checkpoint_path)):
+        raise ValueError("keep_last_evaluations must be nonnegative and needs periodic evaluation and checkpoint_path")
     if episodes_per_update < 1 or updates < 0:
         raise ValueError("episodes_per_update must be positive and updates nonnegative")
     if training_state is not None:
@@ -1125,6 +1141,8 @@ def train_geographic_ppo(
     best_state: dict[str, Any] | None = None
     best_score = float("inf")
     pending_selection: tuple[int, dict[str, Any]] | None = None
+    kept_updates = last_evaluation_updates(updates, eval_every, keep_last_evaluations)
+    last_weights: dict[int, dict[str, Any]] = {}  # update: what its evaluation flew
     eval_kwargs = {"deterministic": True, "skip_forced": skip_forced, "drop_bonus_per_cell": drop_bonus_per_cell,
                    **input_options}
 
@@ -1133,8 +1151,16 @@ def train_geographic_ppo(
         return [(build_kwargs, arrays, scenario, {**eval_kwargs, "inference_only": True}, 0)
                 for scenario in selection_scenarios]
 
+    def write_evaluation(update_number: int) -> None:
+        Path(checkpoint_path).parent.mkdir(parents=True, exist_ok=True)
+        _write_training_weights(last_weights[update_number], evaluation_checkpoint(checkpoint_path, update_number),
+                                training_state)
+
     def record_selection(update_number: int, results: list[dict], weights: dict) -> None:
         nonlocal best_state, best_score
+        if update_number in kept_updates:
+            last_weights[update_number] = {k: v.detach().clone() for k, v in weights.items()}
+            write_evaluation(update_number)
         score = sum(r["final_burned_ha"] for r in results) / len(results)
         improved = score < best_score
         if improved:
@@ -1188,6 +1214,7 @@ def train_geographic_ppo(
             "best_weights": best_state, "best_score": best_score,
             "frontier_truncations": getattr(model, "training_frontier_truncated_decisions", 0),
             **({"selection_pending": True} if pending_selection is not None else {}),
+            **({"last_weights": last_weights} if kept_updates else {}),
         })
 
     # Legacy defaults keep per-episode advantage normalization; the improved
@@ -1210,6 +1237,7 @@ def train_geographic_ppo(
                 history[:] = restored["history"]
                 update_diagnostics[:] = restored["diagnostics"]
                 best_state, best_score = restored["best_weights"], restored["best_score"]
+                last_weights.update(restored.get("last_weights", {}))
                 if restored.get("selection_pending"):
                     # The saved training weights are also the weights of this selection flight.
                     pending_selection = selection_snapshot(start_update)
@@ -1221,6 +1249,8 @@ def train_geographic_ppo(
                 save_state(start_update)
                 if checkpoint_path and best_state is not None:
                     _write_training_weights(best_state, Path(f"{checkpoint_path}.best"), training_state)
+                for kept in last_weights:
+                    write_evaluation(kept)
                 if partial_path is not None and start_update and start_update % checkpoint_every == 0:
                     _write_training_weights(model.state_dict(), partial_path, training_state)
         backend = None
@@ -1492,6 +1522,9 @@ def main() -> None:
     parser.add_argument("--eval-every", type=int, default=0,
                         help="with --select: evaluate on the selection scenarios every N updates and keep the "
                              "best weights (D-66)")
+    parser.add_argument("--keep-last-evaluations", type=int, default=0, metavar="K",
+                        help="with --select and --eval-every: also keep the weights of the last K evaluations, the final "
+                             "one included, in <checkpoint>.update<N>")
     parser.add_argument("--selection-reference", action="store_true",
                         help="report finish_limited_heuristic on the same explicit selection cases")
     parser.add_argument("--async-selection", action="store_true",
@@ -1558,6 +1591,9 @@ def main() -> None:
         parser.error("--selection-reference-cache requires --selection-reference")
     if args.async_selection and (not args.select or args.rollout_workers < 2 or args.rollout_envs != 1):
         parser.error("--async-selection requires --select and at least two CPU rollout workers")
+    if args.keep_last_evaluations < 0 or (args.keep_last_evaluations
+                                          and not (args.select and args.eval_every > 0 and args.checkpoint)):
+        parser.error("--keep-last-evaluations needs a nonnegative K, --select, --eval-every and --checkpoint")
     if trains and args.target_state and not (args.action_features and args.action_mode in TARGET_MODES
                                              and args.input_mode != "legacy"):
         parser.error(TARGET_STATE_NEEDS)
@@ -1578,6 +1614,8 @@ def main() -> None:
     if args.checkpoint is not None:
         candidates = [candidate_checkpoint(args.checkpoint, args.seed + i, args.candidates) for i in range(args.candidates)] if args.select else []
         weights = [Path(f"{path}{suffix}") for path in (args.checkpoint, *candidates) for suffix in ("", ".partial", ".best", ".artifact.json")]
+        weights += [evaluation_checkpoint(path, u) for path in candidates
+                    for u in last_evaluation_updates(args.updates, args.eval_every, args.keep_last_evaluations)]
     try:
         read = []
         if args.output is not None or trains and weights or args.state is not None:
@@ -1652,6 +1690,7 @@ def main() -> None:
     train_options = {**model_options, **ppo_options,
                      "checkpoint_path": args.checkpoint, "checkpoint_every": args.checkpoint_every,
                      **({"async_selection": True} if args.async_selection else {}),
+                     **({"keep_last_evaluations": args.keep_last_evaluations} if args.keep_last_evaluations else {}),
                      "rollout_envs": args.rollout_envs, "rollout_workers": args.rollout_workers}
     config_report = {"ppo": {"epochs": args.ppo_epochs, "minibatches": args.minibatches,
                              "gae_lambda": args.gae_lambda, "reward_scaling": args.reward_scaling,
@@ -1850,6 +1889,11 @@ def main() -> None:
                 "update_diagnostics": update_diagnostics,
                 "selection_history": selection_history,
             })
+            if args.keep_last_evaluations:
+                candidate_reports[-1]["last_evaluations"] = [
+                    {"update": u, "checkpoint": path.name, "sha256": file_hash(path)}
+                    for u in last_evaluation_updates(args.updates, args.eval_every, args.keep_last_evaluations)
+                    for path in (evaluation_checkpoint(candidate_path, u),)]
             if burning_frontier:
                 candidate_reports[-1]["training_frontier_truncated_decisions"] = cand_model.training_frontier_truncated_decisions
                 candidate_reports[-1]["selection_frontier_truncated_decisions"] = sum(
