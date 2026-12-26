@@ -47,7 +47,8 @@ def load(scenario: dict, report: dict, weights: dict, imagery: Path) -> dict:
     config = inference_config(report)
     shared = {"input_mode": config["input_mode"], "imagery_dir": imagery, "include_ros": config["include_ros"],
               "include_thermal": config["include_thermal"], "measured_intensity": bool(config.get("measured_intensity", False)),
-              **{key: config.get(key) for key in ("learned_speed", "learned_hold", "learned_burn")}}
+              **{key: config.get(key) for key in ("learned_speed", "learned_hold", "learned_burn")},
+              "target_state": bool(config.get("target_state"))}
     for name, path in weights.items():
         if name not in _MODELS:
             model = build_policy_model(scenario, action_mode=config["action_mode"], recurrent=config["recurrent"],

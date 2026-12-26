@@ -61,7 +61,7 @@ def _config(report: dict[str, Any]) -> dict[str, Any]:
     for field in ("recurrent", "input_mode", "action_mode", "include_ros", "include_thermal",
                   "fleet_size", "imagery_dir", "slot_features", "skip_forced", "drop_distances"):
         config[field] = inf[field]
-    for flag in ("action_features", "action_skip", "measured_intensity"):
+    for flag in ("action_features", "action_skip", "measured_intensity", "target_state"):
         config[flag] = bool(inf.get(flag, False))
     config["team"], config["blind_team"] = inf.get("team", "one"), inf.get("blind_team", False)
     config["water_model"] = inf.get("water_model")

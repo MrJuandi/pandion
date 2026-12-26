@@ -99,6 +99,7 @@ The [corrected training launcher](../experiments/corrected-family/README.md#inpu
 | `--input-mode image --imagery-dir DIR --thermal --measured-intensity` | Image, thermal band and brightness (D-52, D-58, D-97). `--input-mode cells` is the version without the image |
 | `--learned-speed`, `--learned-hold`, `--learned-burn` | The three learned maps (D-92, D-98, D-100) |
 | `--action-mode frontier --action-features --action-skip` | One drop action per candidate cell, with what is known of it (D-82, D-101, D-104). `parametric`, `spatial` and `tactical` are older |
+| `--target-state` | With `--action-features`, add to each drop four values of the cell that gets the water: how hot it looks, how long it has burned, its distance to the aircraft and the drops on it ([inputs](ARCHITECTURE.md#the-network)). Off unless asked for; [the corrected launcher](../experiments/corrected-family/train.sh) asks for it |
 | `--drop-distances`, `--slot-features` | Only for `parametric` actions: drops ahead of the front (D-79) and averages of each front (D-65) |
 | `--fleet-size 2 --water-on-burning --drop-cap none` | Fleet and water of the main configuration (D-62, D-105, D-107) |
 | `--team separate`, `--blind-team` | [One network per aircraft, or inputs that hide the other one](#teams) (D-137) |

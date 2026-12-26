@@ -29,8 +29,8 @@ import numpy as np
 from .environment import MOISTURE_KEYS
 from .geographic_integrated import DEFAULT_CAPACITY_L
 from .imagery_composite import compose_view, state_masks, thermal_view
-from .action_features import (BURNING_FEATURE_NAMES, NUM_ACTION_FEATURES, NUM_TARGET_FEATURES,
-                              ObservedFireBehavior, action_feature_array, target_feature_array)
+from .action_features import (BURNING_FEATURE_NAMES, NUM_ACTION_FEATURES, NUM_TARGET_FEATURES, TARGET_STATE_NAMES,
+                              ObservedFireBehavior, action_feature_array, target_feature_array, target_state_array)
 from .parametric_actions import (MAX_BURNING_FRONTIER, MAX_FRONTIER, MAX_SLOTS, FrontierActionMapper,
                                  ParametricActionMapper, fire_slots)
 from .policies import candidate_cells, drop_count_scale
@@ -84,11 +84,12 @@ class GeographicInputTensorizer:
                  action_features: bool = False, drop_distances: Any = (0,),
                  measured_intensity: bool = False, learned_speed: Any = None, learned_hold: Any = None,
                  learned_burn: Any = None, frontier: bool = False,
-                 blind_team: bool = False, aircraft_number: bool = False) -> None:
+                 blind_team: bool = False, aircraft_number: bool = False, target_state: bool = False) -> None:
         """``base_image=None`` with ``explicit_fire=True`` is the no-image ablation:
         fire state enters as per-cell channels and ``extract`` returns (cells, vector).
         ``blind_team`` gives every input the value it has without other aircraft; ``aircraft_number``
-        ends the vector with the index of the aircraft that decides (``team_model``)."""
+        ends the vector with the index of the aircraft that decides (``team_model``).
+        ``target_state`` ends each action's features with ``TARGET_STATE_NAMES``."""
         grid = scenario["grid"]
         self.rows, self.cols = int(grid["rows"]), int(grid["cols"])
         self.cell_size_m = float(grid["cell_size_m"])
@@ -131,7 +132,10 @@ class GeographicInputTensorizer:
         self.blind_team, self.aircraft_number = blind_team, aircraft_number
         if action_features and not focus_slots:
             raise ValueError("action features belong to parametric actions (focus_slots)")
+        if target_state and not action_features:
+            raise ValueError("target state columns are action features")
         self.action_features = action_features
+        self.target_state = target_state
         self.num_action_features = 0
         if action_features:
             self.num_action_features = NUM_ACTION_FEATURES
@@ -139,6 +143,8 @@ class GeographicInputTensorizer:
                 self.num_action_features = NUM_TARGET_FEATURES + (4 if learned_hold else 0) + (2 if self.arrival_outputs > 1 else 0)
             if burning_enabled:
                 self.num_action_features += len(BURNING_FEATURE_NAMES)
+            if target_state:
+                self.num_action_features += len(TARGET_STATE_NAMES)
             self._action_mapper = (FrontierActionMapper(self.cell_size_m, ceiling=self.frontier_ceiling)
                                    if frontier  # D-104
                                    else ParametricActionMapper(self.cell_size_m, drop_distances))
@@ -335,9 +341,12 @@ class GeographicInputTensorizer:
         arrays = [cells, vector_array] if rgb is None else [rgb, cells, vector_array]
         if self.action_features:
             details = self._action_mapper.target_details(observation, candidates)  # action features need focus_slots
-            arrays.append(target_feature_array(observation, self._action_mapper, fuel_family, self.learned_hold,
-                                               self.horizon_s, arrival, details) if self.measured_intensity
-                          else action_feature_array(observation, self._action_mapper, self._behavior, details))
+            features = (target_feature_array(observation, self._action_mapper, fuel_family, self.learned_hold,
+                                             self.horizon_s, arrival, details) if self.measured_intensity
+                        else action_feature_array(observation, self._action_mapper, self._behavior, details))
+            if self.target_state:
+                features = np.concatenate([features, target_state_array(observation, self._action_mapper, details)], axis=1)
+            arrays.append(features)
         return tuple(arrays)
 
     def _others(self, observation: dict) -> list[dict]:

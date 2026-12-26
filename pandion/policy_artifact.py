@@ -197,6 +197,10 @@ def inference_config(report: dict) -> dict:
         inference["team"] = "separate"
     if report.get("blind_team"):
         inference["blind_team"] = True
+    if not isinstance(report.get("target_state", False), bool):
+        raise ValueError("target_state must be boolean")
+    if report.get("target_state"):
+        inference["target_state"] = True
     for key in ("learned_speed", "learned_hold", "learned_burn"):
         if report.get(key):
             inference[key] = report[key]
@@ -391,7 +395,7 @@ def load_policy_artifact(checkpoint: Path, report_path: Path, scenarios: list[di
                                drop_distances=tuple(config["drop_distances"]),
                                action_features=bool(config.get("action_features", False)),
                                **({"action_skip": True} if config.get("action_skip") else {}),
-                               **{key: config[key] for key in ("team", "blind_team") if key in config},
+                               **{key: config[key] for key in ("team", "blind_team", "target_state") if key in config},
                                measured_intensity=bool(config.get("measured_intensity", False)),
                                learned_speed=config.get("learned_speed"),
                                learned_hold=config.get("learned_hold"), learned_burn=config.get("learned_burn"))

@@ -280,7 +280,7 @@ def _fly_case(item: tuple) -> dict:
                 scenario, action_mode=config["action_mode"], recurrent=config["recurrent"],
                 slot_features=bool(config["slot_features"]), drop_distances=tuple(config["drop_distances"]),
                 action_features=bool(config.get("action_features")), action_skip=bool(config.get("action_skip")),
-                **{key: config[key] for key in ("team", "blind_team") if key in config}, **shared,
+                **{key: config[key] for key in ("team", "blind_team", "target_state") if key in config}, **shared,
             )
             model.load_state_dict(torch.load(checkpoint, weights_only=True, map_location="cpu"))
             _MODELS[checkpoint] = model.eval()
