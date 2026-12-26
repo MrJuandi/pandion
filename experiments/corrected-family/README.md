@@ -111,6 +111,23 @@ The correction does not change the comparison. The networks learned on almost al
 
 Not shown. Three seeds of 500 updates average 0.07 ha more than `finish_limited_heuristic` on the 128 corrected selection cases, and the criterion asked for at least 1 ha less. The table and its reading are in [NEXT_TRAINING](../../docs/NEXT_TRAINING.md#step-3-in-detail).
 
+### Why is the lead of step 1 not there?
+
+The networks of [step 1](../../docs/NEXT_TRAINING.md#step-1-in-detail) (500 updates, old physics) burned less than the rule on the selection fires. Both groups flew the 128 selection cases under both sets of physics, with a criterion written first. Weights of update 500, which nobody chose; mean hectares minus `finish_limited_heuristic`, seeds 42, 43 and 44:
+
+| Networks | Old physics | Corrected | Corrected, with the maps of the other group |
+|---|---:|---:|---:|
+| Step 1 | −1.28 (−1.36, −1.41, −1.06) | **−1.09** (−1.06, −1.28, −0.91) | −1.05 |
+| Step 3 | −0.63 (−1.46, +0.10, −0.53) | **−0.37** (−1.10, +0.15, −0.16) | −0.38 |
+
+- **It is not the physics.** Correcting it takes 0.19 ha from the lead of step 1, inside the ±0.5 ha that the criterion ignores.
+- **It is not the maps.** Exchanging them changes the means by 0.04 ha or less.
+- **What is left is not resolved:** the training cases and areas, or luck between trainings. Step 3 burns 0.72 ha more than step 1, but it is worse in 7 of the 9 pairs of seeds and the criterion asked for 8.
+- **On 537 training cases that both groups learned from,** step 1 burns 1.31 ha less than the rule [−1.93, −0.70] and step 3 burns 1.03 less [−1.70, −0.43], by activation.
+- **It confirms no lead.** There are only four selection fires, they chose the weights, and the lead of step 1 comes mostly from one of them: −3.40 ha on EMSR719, and +1.28 on EMSR632. By activation its interval is [−2.80, +0.66].
+
+Step 3 is −0.37 here and +0.07 in its own criterion because that one averages the last three checkpoints and this uses only the last. Each network repeated exactly the mean that its training recorded. Records: `runs/cross-recipes-20261226` (`CRITERION.md`, `fly.py`, `rows.json`, `summary.txt`).
+
 ## Inputs for training
 
 Join the October family and both sets of new training areas. The assembler verifies case hashes, registered source identity, corrected fields, unique IDs and unique seeds. It checks each case against its 4-pixel-per-cell image and preserves the development, validation and reserved splits. It refuses final-test cases. Set `RUNS` and `PYTHON` as above and use new output directories.

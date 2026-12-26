@@ -133,7 +133,7 @@ UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 OUT=runs/length-500 STATE=runs/length-500
 | **Mean** | | **68.39** | **+0.07** |
 
 - **Both conditions fail:** the mean is not 1 ha below the rule, and one seed burns more than it. The t interval over the three seeds is [−0.88, +1.02]. It covers the luck of training, not other fires.
-- **The 1.05 ha of step 1 does not appear here.** Those networks burned less than the rule on the selection cases with the old physics. The physics, the learned maps and the training areas all changed between the two, so this does not say which one matters.
+- **The lead of step 1 does not appear here, and the physics is not the reason.** Those networks, flown on these same corrected cases, still burn 1.09 ha less than the rule. Neither the physics nor the new maps explain the difference; the training cases or luck between trainings may ([comparison](../experiments/corrected-family/README.md#why-is-the-lead-of-step-1-not-there)).
 - **The best checkpoints do not change the reading.** They burn 67.22, 68.26 and 67.31 ha, but they were chosen on these same fires.
 - **What it does not show:** that no network can do better. [Plans made for several hours](../experiments/ceiling/README.md#is-the-room-still-there-with-the-corrected-physics) still save 5.4 ha on training fires.
 
