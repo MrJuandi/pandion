@@ -12,7 +12,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-from .geographic_ppo import load_geographic_split
+from .geographic_split import load_geographic_split
 from .geographic_integrated import run_geographic_integrated
 from .pilot_terrain import load_terrain
 from .viewer import write_viewer_html
@@ -128,7 +128,8 @@ def load_policy(checkpoint: Path, report_path: Path, scenarios: list[dict], **op
 
 
 def policy_replay(model, scenario: dict) -> dict:
-    from .geographic_ppo import rollout_geographic, with_fleet
+    from .geographic_ppo import rollout_geographic
+    from .geographic_split import with_fleet
     config = getattr(model, "_pandion_inference", {})
     scenario = with_fleet([scenario], config.get("fleet_size", 1))[0]
     replays = []
@@ -144,7 +145,7 @@ def reference_replays(scenario: dict, inference: dict | None) -> list[dict]:
     """The rules on one scenario, with the fleet and the water model of the policy they are compared with.
 
     A policy with the measured sensor is also compared with the fair rule, which gets the same observation without the learned maps."""
-    from .geographic_ppo import with_fleet, with_water_model
+    from .geographic_split import with_fleet, with_water_model
     inference = inference or {}
     flown = with_water_model(with_fleet([scenario], inference.get("fleet_size", 1)), inference.get("water_model") or {})[0]
     rules = ["heuristic", "containment_heuristic", "no_intervention"]
@@ -240,7 +241,7 @@ def build_fold_workspace(scenarios_dir: Path, folds_dir: Path, output_dir: Path,
 
     ``scenario_ids`` replays exactly those held-out cases instead of the first ``episodes``.
     """
-    from .geographic_ppo import with_fleet
+    from .geographic_split import with_fleet
     from .identity import incident_group
     if episodes < 1:
         raise ValueError("fold workspace requires at least one episode per fold")

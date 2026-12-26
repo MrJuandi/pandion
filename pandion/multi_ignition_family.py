@@ -34,7 +34,7 @@ from typing import Any
 from .environment import MOISTURE_KEYS, SCHEMA_VERSION as ENVIRONMENT_SCHEMA_VERSION
 from .identity import content_hash, without_generation_times
 from .geographic_family import canonical_hash, write_family
-from .geographic_ppo import load_geographic_split
+from .geographic_split import load_geographic_split
 from .ignition_family import IGNITION_SEED_BAND_SIZE, SPLITS, ignition_candidates
 from .policies import _is_burnable_fuel
 from .policy_artifact import check_new_directory

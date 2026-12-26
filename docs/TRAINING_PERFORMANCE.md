@@ -282,6 +282,27 @@ The collected episode now also keeps the `softmax` probabilities of each decisio
 
 The saving depends on how often a branch meets a sequence already seen, which a network that still acts almost at random hardly ever does. In a tiny CPU training (two updates, four episodes each, 128 branch returns) the branches asked the network 282 times instead of 343 from a trained network, 18 % fewer, and 806 instead of 808 from new weights, with the same actions, returns and final weights. Those counts are from before branches with four equal actions stopped being flown. On top of that change the calls go from 217 to 202 and from 473 to 434 with two trained networks, 7 and 8 % fewer. Duration of a whole update: not measured yet.
 
+## Commands that start without PyTorch (2026-12-27)
+
+The loader of a scenario family and its fleet and water copies are in `pandion/geographic_split.py`, which does not
+import PyTorch. `geographic_ppo` still exports the same names. The scenario builders, `workspace` without
+`--checkpoint`, the rule experiments, `fleet_metrics` with rules alone and the corrected-family scripts import from the
+new module. `tests/test_torch_free_imports.py` fails if one of them imports PyTorch again.
+
+Measured on the homelab (Intel i5, 4 cores, 8 GB, warm disk cache, median of 5 runs of `--help`, with PyTorch made
+unimportable as a stand-in for this change, identical output, other work running):
+
+| Command | With PyTorch (s) | Without (s) |
+|---|---:|---:|
+| `pandion.environment_family` | 4.44 | 0.41 |
+| `pandion.terrain_acquire` | 3.29 | 0.52 |
+| `experiments.corrected-family.preflight` | 2.98 | 0.41 |
+| `pandion.workspace` | 2.59 | 0.44 |
+| `pandion.multi_ignition_family` | 2.01 | 0.31 |
+
+A full run saves about the same 2 to 4 s of start, not a share of its work. The times of this change itself are still
+to be measured.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.

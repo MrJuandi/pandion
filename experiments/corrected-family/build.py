@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 from pandion.geographic_family import canonical_hash, validate_manifest_counts, write_family
-from pandion.geographic_ppo import load_geographic_split
+from pandion.geographic_split import load_geographic_split
 from pandion.ignition_family import SPLITS, ignition_candidates
 from pandion.policy_artifact import check_new_directory, read_json_object
 
