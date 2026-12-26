@@ -53,7 +53,7 @@ One change at a time, with its criterion written before training.
 |---|---|---|---|
 | 1 | **Twice as long** ([detail](#step-1-in-detail)): the same recipe for 500 updates, against the same one for 250, seed 42 | About 4 hours the two, estimated from the measured update | The two conditions of the detail. Then seeds 43 and 44, about 6.5 hours more. **Done: 500 updates burn 2.09 ha less, with the same sign in the three seeds** |
 | 2 | **One network or two:** the four trainings left of [experiments/teams](../experiments/teams/README.md), with the length that step 1 chooses; its networks are the arm `one` | About 9 hours with the 500 updates chosen, estimated from step 1; not started | Its own criterion |
-| 3 | **The corrected family** ([detail](#step-3-in-detail)). The joined cases and images are ready. The learned maps need a fresh fit. | About 3 h 21–39 min at 250 updates or 6 h 27 min at 500 for three seeds, plus the maps | At least 1 ha less than the finishing rule on corrected selection cases, with the same sign in all three seeds |
+| 3 | **The corrected family** ([detail](#step-3-in-detail)). The joined cases and images are ready. The learned maps need a fresh fit. | About 7 hours for three seeds of 500 updates, plus the maps | At least 1 ha less than the finishing rule on corrected selection cases, with the same sign in all three seeds |
 | 4 | **New difficult fires** for the final test, with the [criterion already written](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) | The 320 cases of the corrected family and their images are [ready](NEW_FIRES.md#cases-of-the-corrected-family-2026-12-25). The [program that opens them once](../experiments/final-test/README.md) is written (D-154). Missing: the frozen recipe, its weights and the rehearsal | Needed for any claim, whatever the recipe |
 
 ### Step 1 in detail
@@ -91,7 +91,7 @@ Part of the 2.18 may be a weak control: the three D-107 networks, also of 250 up
 |---|---:|---:|---:|---:|
 | 42 | 72.61 | 70.43 | −2.18 | −0.76 |
 | 43 | 72.28 | 69.99 | −2.29 | −1.20 |
-| 44 | 71.81 | 70.01 | −1.80 | −1.18 |
+| 44 | 71.81 | 70.02 | −1.79 | −1.17 |
 | **Mean** | **72.24** | **70.15** | **−2.09** | **−1.05** |
 
 The criterion asked for 1 ha on average and the same sign in the three. Another three seeds would probably give something similar: the t interval over seeds is [−2.73, −1.45].
@@ -115,11 +115,11 @@ UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 OUT=runs/length-500 STATE=runs/length-500
 
 **Why.** The corrected October comparison kept the order of the four rules across 960 paired cases. Step 3 asks whether a network can improve on the best rule under the corrected physics. It ends the comparison with D-107.
 
-**How long.** The logs in `runs/length-20261225` give 1 h 07–13 min per seed at 250 updates. At 500, seed 42 took 2 h 09 min and seed 43 took 2 h 22 min. Using the seed 42 reference for 500, estimate **3 h 21–39 min** at 250 or **6 h 27 min** at 500 for three seeds, excluding the map work. Each update samples 32 episodes and the scheduled evaluation still has 128 selection cases, so this estimate uses the same episode and evaluation counts. Changes in how cases burn can change the time per episode. The map collection flies every eligible case, so its time and disk estimates scale by that count. The map fit also depends on the collected data and has no timing measurement on this family.
+**How long.** The logs in `runs/length-20261225` give 1 h 07–13 min per seed at 250 updates. At 500, the three seeds took 2 h 09 min, 2 h 22 min and 2 h 24 min. Estimate **about 7 hours** at 500 for three seeds, excluding the map work. Each update samples 32 episodes and the scheduled evaluation still has 128 selection cases, so this estimate uses the same episode and evaluation counts. Changes in how cases burn can change the time per episode. The map collection flies every eligible case, so its time and disk estimates scale by that count. The map fit also depends on the collected data and has no timing measurement on this family.
 
 **How to know if it worked.** For each seed, average the mean burned hectares on all 128 corrected selection cases at the last three checkpoints (updates 200, 225 and 250, or 450, 475 and 500). The training evaluation flies `finish_limited_heuristic` on those same cases. The mean paired difference across three seeds must be at least 1 ha in favour of the network, with less area burned by the network in every seed. Selection fires choose the weights and confirm nothing. The final test confirms or rejects the result using its own criterion.
 
-**Still open for the owner.** Choose 250 or 500 updates after seeds 43 and 44 of step 1, and one network or two after step 2. Decide whether to admit the eight retained EMSR837 areas now that the final test is elsewhere, what to do with EMSR837 AOI17 and EMSR881, and whether to use the other inventory areas screened in `runs/more-training-20261226`.
+**Chosen before starting (2026-12-26).** The owner approved this training. It uses 500 updates (D-159) and one network for both aircraft, because step 2 has not been trained. All of EMSR837 and EMSR881 stay out, and so do the other areas screened in `runs/more-training-20261226`.
 
 ### Two ideas that need a decision first
 
