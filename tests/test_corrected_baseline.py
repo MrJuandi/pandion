@@ -1,10 +1,14 @@
-"""The check before training, on invented cases."""
+"""The height rebuild and the check before training, on invented cases."""
+from contextlib import redirect_stdout
 from importlib import import_module
+import io
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qsl, urlsplit
 
 import numpy as np
 
@@ -15,6 +19,7 @@ from pandion.multi_ignition_family import SCHEMA_VERSION
 from pandion.policy_artifact import file_hash, read_json_object
 from test_corrected_family import scenario, write_fixture
 
+heights = import_module("experiments.corrected-family.heights")
 preflight = import_module("experiments.corrected-family.preflight")
 
 GRID = {"rows": 30, "cols": 30, "cell_size_m": 100,
@@ -57,6 +62,72 @@ class Folder(unittest.TestCase):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+
+
+def fake_download(command, **_):
+    """A sloping 25 m grid over the subset that the request asks for."""
+    subset = [value for key, value in parse_qsl(urlsplit(command[-3]).query) if key == "SUBSET"]
+    (west, east), (south, north) = (map(float, re.findall(r"-?\d+", value)) for value in subset)
+    cols, rows = int((east - west) / 25), int((north - south) / 25)
+    lines = [f"ncols {cols}", f"nrows {rows}", f"xllcorner {west}", f"yllcorner {south}", "cellsize 25"]
+    lines += [" ".join(str(row + col) for col in range(cols)) for row in range(rows)]
+    Path(command[-1]).write_text("\n".join(lines) + "\n")
+
+
+class HeightTests(Folder):
+    def setUp(self):
+        super().setUp()
+        self.cases = [case("EMSR375"), case("EMSR375", 1), case("EMSR719"), case("EMSR672_AOI01", terrain=DSM),
+                      case("EMSR837_AOI06")]
+        self.old, self.images, self.out = (self.root / name for name in ("old", "images", "out"))
+        family(self.old, self.cases, family_id="invented")
+        imagery(self.images, self.cases)
+        # A protected case is never opened.
+        (self.old / "development" / "emsr837_aoi06-0.json").write_text("not read")
+        for patcher in (patch.object(heights, "EXPECTED", (1, 1)), patch.object(heights, "COMPARISON_AREAS", ()),
+                        patch("pandion.terrain_acquire.subprocess.run", side_effect=fake_download)):
+            self.addCleanup(patcher.stop)
+            patcher.start()
+        quiet = redirect_stdout(io.StringIO())
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
+
+    def test_only_heights_and_their_record_change(self):
+        heights.build(self.old, self.images, self.out)
+        heights.verify(self.old, self.images, self.out)
+        manifest = read_json_object(self.out / "training-family" / "manifest.json")
+        self.assertEqual(manifest["family_id"], heights.FAMILY_ID)
+        self.assertEqual(manifest["counts"], {"development": 4, "total": 4})
+        for before in self.cases[:4]:
+            after = read_json_object(self.out / "training-family" / "development" / f"{before['scenario_id']}.json")
+            if before["activation_id"] == "EMSR672_AOI01":
+                self.assertEqual(after, before)
+                continue
+            self.assertEqual(heights.differences(before, after), heights.CHANGED)
+            self.assertNotEqual(after["fire"]["elevation_m"], before["fire"]["elevation_m"])
+            self.assertEqual(after["provenance"]["terrain_correction"]["previous_scenario_hash"],
+                             before["scenario_hash"])
+        self.assertFalse((self.out / "training-images" / "emsr837_aoi06.npy").exists())
+
+    def test_verification_refuses_any_other_change(self):
+        heights.build(self.old, self.images, self.out)
+        path = self.out / "training-family" / "development" / "emsr375-0.json"
+        changed = read_json_object(path)
+        changed["fire"]["wind_to_m_s"] = [1, 0]
+        changed["scenario_hash"] = canonical_hash({k: v for k, v in changed.items() if k != "scenario_hash"})
+        path.write_text(json.dumps(changed))
+        manifest_path = self.out / "training-family" / "manifest.json"
+        manifest = read_json_object(manifest_path)
+        next(e for e in manifest["scenarios"]["development"]
+             if e["scenario_id"] == "emsr375-0")["hash"] = changed["scenario_hash"]
+        manifest_path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "unexpected case change.*fire.wind_to_m_s"):
+            heights.verify(self.old, self.images, self.out)
+
+    def test_an_unexpected_number_of_areas_stops_the_build(self):
+        with patch.object(heights, "EXPECTED", (28, 4)), self.assertRaisesRegex(ValueError, "found 1 and 1"):
+            heights.build(self.old, self.images, self.out)
+        self.assertFalse(self.out.exists())
 
 
 class PreflightTests(Folder):
