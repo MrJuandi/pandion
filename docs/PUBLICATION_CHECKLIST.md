@@ -14,7 +14,7 @@ The code and the documents are already public on GitHub (checked on 2026-12-24).
 ## Technical quality
 
 - [x] The commands of the README work (run on 2026-12-26). A new command needs its own check.
-- [x] CI runs the standard-library unit suite on push and pull request. External-data tests skip when their raw source is absent.
+- [x] CI runs the standard-library unit suite on pull requests and on pushes to `main`. External-data tests skip when their raw source is absent.
 - [x] Configuration, seeds, source versions, and expected outputs are documented for the headline result ([REPRODUCING.md](REPRODUCING.md), D-107 since 2026-12-24). Publishing its checkpoints and data is still open.
 - [ ] No large generated checkpoints, private data, credentials, caches, or local paths are committed.
 - [ ] Claims in README match reproducible experiment artifacts.

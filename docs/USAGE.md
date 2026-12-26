@@ -274,7 +274,7 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m unittest discover -s tests
 ruff check .   # version 0.6.9, as in GitHub
 ```
 
-The same unit suite runs in GitHub Actions for pushes and pull requests. The `unit` job checks the standard-fuel path; `unit-rl` also installs CPU PyTorch and requires its import before running the suite. Tests that need a downloaded external source skip when the audited file is absent.
+The same unit suite runs in GitHub Actions for pull requests and for pushes to `main`; a new commit on a pull request stops its older run. The `unit` job checks the standard-fuel path; `unit-rl` also installs CPU PyTorch and requires its import before running the suite. Tests that need a downloaded external source skip when the audited file is absent.
 
 The standalone browser checks use temporary deterministic fixtures and the bundled project page. They require Node, Playwright and Chromium. Install Playwright in a scratch directory and add its `node_modules` to `NODE_PATH` when running the commands below from the repository root. The project-page check defaults to Google Chrome for H.264 playback. Set `PANDION_CHROMIUM_EXECUTABLE` to use another compatible browser build.
 
