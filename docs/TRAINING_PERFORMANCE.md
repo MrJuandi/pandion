@@ -220,6 +220,14 @@ runs before training returns. A stop with a pending selection keeps the
 weights and the pending marker in the training state so it can finish after
 restart.
 
+When a forked branch can no longer reach another cell by the horizon, it can
+return the remaining area reward without running more policy decisions. This
+applies when drops carry no bonus and the reference reward can be summed
+exactly. In two short development checks with seeds 42 and 43, CPU branch
+policy calls fell from 1,394 to 1,338 and from 1,017 to 731. Those are call
+counts, with the PPO learner on MPS. Actions, log-probabilities, branch returns
+and areas matched exactly on CPU for both seeds.
+
 ### How others do it
 
 Published figures, on other problems and machines. None was measured here.

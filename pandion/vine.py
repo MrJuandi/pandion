@@ -130,7 +130,7 @@ def _new_env(scenario: dict, model: Any, options: dict) -> tuple[Any, dict, Any,
         scenario, drop_bonus_per_cell=options["drop_bonus_per_cell"],
                                 action_mode=action_mode, drop_distances=drop_distances,
                                 reward_reference=options.get("reward_reference"), share_observations=True)
-    observation = env.reset(seed=scenario.get("seed"))
+    observation = env.reset(seed=scenario.get("seed"), _branch_return_only=options.get("_branch_return_only", False))
     tensorizer = make_input_tensorizer(scenario, input_mode=options.get("input_mode", "legacy"),
                                        imagery_dir=options.get("imagery_dir"),
                                        include_ros=options.get("include_ros", False),
@@ -243,7 +243,7 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
     """``vine_episode`` with one replay: each branch is a forked child of the replaying process."""
     if not hasattr(os, "fork"):
         raise RuntimeError("snapshot branching needs os.fork")
-    env, observation, mapper, tensorizer = _new_env(scenario, model, options)
+    env, observation, mapper, tensorizer = _new_env(scenario, model, {**options, "_branch_return_only": True})
     results = []
     wanted = set(chosen)
     state, decision, last = None, 0, max(chosen)
@@ -323,7 +323,11 @@ def _continue(model: Any, env: Any, mapper: Any, tensorizer: Any, action: int, s
     """Take ``action`` and finish the episode with the policy (common random numbers); summed reward."""
     observation, total, done, _ = env.step_discrete(action)
     generator = torch.Generator().manual_seed(crn_seed)
+    remaining_reward = getattr(env, "_remaining_branch_reward", None)
     while not done:
+        remaining = remaining_reward() if remaining_reward is not None else None
+        if remaining is not None:
+            return float(total + remaining)
         valid, forced = _valid_actions(mapper, observation, skip_forced)
         if forced is not None:
             observation, reward, done, _ = env.step_discrete(forced)
