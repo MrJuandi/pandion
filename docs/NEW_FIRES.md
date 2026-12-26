@@ -209,6 +209,16 @@ PYTHONPATH=. python experiments/new-fires/corrected.py report --out runs/new-fir
 
 The CORINE extracts of these areas cover the tactical window and are the ones that `inventory.py` writes; copy them and the packages to `data/raw/cems` with the names of the catalogue. Now that the 12 areas count as used, a new inventory leaves them out: commit 31c665c repeats the recorded one.
 
+## More training areas (2026-12-26)
+
+The third pass screened 54 additional areas with the corrected simulator and no aircraft, using eight draws of wind and moisture by two draws of the starting foci. EMSR818 had 80 eligible starting cells and was refused. The owner chose the 21 areas where at least 8 of 16 cases grew by more than 10 ha. The 14 areas with 4–7 and the 18 with 0–3 stay out. The seeds, counts and source inventory are in `runs/more-training-20261226` (`areas/`, `report.txt`, `inventory.json` and `chosen.json`).
+
+The 21 areas enter development only (D-155). The catalogue records the package and CORINE extract hashes from the inventory. It appends the areas in the order of `chosen.json` to preserve the existing development seed bands. Their training family uses the recorded terrain crops, eight draws by four foci per area, and the same minimum of 100 starting cells.
+
+The minimum was 103 starting cells. Of the 672 training cases, 393 grew by more than 10 ha without aircraft. These draws describe the training pool. The original 16-case screen chose the areas. The case manifest and growth by case are in `runs/more-training-20261226/training`, built and flown with `experiments/new-fires/corrected.py` and `--training-areas` pointing to `chosen.json`.
+
+All 21 areas passed the same Sentinel-2 screen as the earlier areas. Their images predate their events, have zero unfilled pixels and match every case at 8 and 4 pixels per cell. The images are in `runs/more-training-20261226/images`; scene dates, crop obscuration and pixel shares are in `runs/corrected-family-20261226/new-imagery-scenes.md`.
+
 ## Command
 
 ```sh

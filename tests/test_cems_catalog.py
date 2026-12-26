@@ -20,13 +20,6 @@ from pandion.cems_catalog import (
     universal_clc_to_scott_burgan,
 )
 
-RAPID_MAPPING_INCIDENTS = {
-    "EMSR656", "EMSR704", "EMSR719", "EMSR837_AOI03",
-    "EMSR837_AOI05", "EMSR837_AOI06", "EMSR837_AOI07", "EMSR837_AOI08", "EMSR837_AOI14", "EMSR837_AOI15",
-    "EMSR837_AOI16", "EMSR837_AOI17", "EMSR881", "EMSR888", "EMSR892", "EMSR896", "EMSR898_AOI01",
-    "EMSR900_AOI01", "EMSR900_AOI02", "EMSR900_AOI03", "EMSR913", "EMSR921",
-}
-
 
 class TestCemsCatalog(unittest.TestCase):
     def test_build_cli_uses_cached_package_and_corine_paths(self):
@@ -87,14 +80,22 @@ class TestCemsCatalog(unittest.TestCase):
     def test_additional_development_incidents_are_development_only(self):
         from pandion.cems_catalog import incidents_for_split, raw_package_name
         development = incidents_for_split("development")
-        self.assertEqual(development[0], "EMSR578")
-        self.assertEqual(set(development[1:]), {"EMSR583", "EMSR625_AOI01", "EMSR625_AOI02",
-                                                "EMSR602_AOI02", "EMSR602_AOI04",
-                                                "EMSR365", "EMSR375", "EMSR457", "EMSR458", "EMSR522",
-                                                "EMSR538", "EMSR545", "EMSR581", "EMSR597", "EMSR599_AOI01",
-                                                "EMSR599_AOI02", "EMSR620", "EMSR623", "EMSR632"}
-                         | RAPID_MAPPING_INCIDENTS | {"EMSR678_AOI01", "EMSR812_AOI01"})
-        self.assertEqual(development[-2:], ("EMSR678_AOI01", "EMSR812_AOI01"))  # last, so that the others keep their seeds
+        self.assertEqual(development, (
+            "EMSR578", "EMSR583", "EMSR625_AOI01", "EMSR625_AOI02", "EMSR602_AOI02",
+            "EMSR602_AOI04", "EMSR365", "EMSR375", "EMSR457", "EMSR458",
+            "EMSR522", "EMSR538", "EMSR545", "EMSR581", "EMSR597",
+            "EMSR599_AOI01", "EMSR599_AOI02", "EMSR620", "EMSR623", "EMSR632",
+            "EMSR656", "EMSR704", "EMSR719", "EMSR837_AOI03", "EMSR837_AOI05",
+            "EMSR837_AOI06", "EMSR837_AOI07", "EMSR837_AOI08", "EMSR837_AOI14", "EMSR837_AOI15",
+            "EMSR837_AOI16", "EMSR837_AOI17", "EMSR881", "EMSR888", "EMSR892",
+            "EMSR896", "EMSR898_AOI01", "EMSR900_AOI01", "EMSR900_AOI02", "EMSR900_AOI03",
+            "EMSR913", "EMSR921", "EMSR678_AOI01", "EMSR812_AOI01",
+            "EMSR672_AOI01", "EMSR674_AOI01", "EMSR690_AOI01", "EMSR740_AOI02", "EMSR747_AOI01",
+            "EMSR749_AOI01", "EMSR806_AOI01", "EMSR809_AOI01", "EMSR815_AOI01", "EMSR824_AOI02",
+            "EMSR824_AOI03", "EMSR825_AOI01", "EMSR831_AOI01", "EMSR833_AOI01", "EMSR833_AOI02",
+            "EMSR895_AOI01", "EMSR906_AOI02", "EMSR907_AOI01", "EMSR923_AOI01", "EMSR925_AOI01",
+            "EMSR931_AOI01",
+        ))
         self.assertEqual(len(incidents_for_split("final_test")), 10)
         self.assertFalse({a[:7] for a in incidents_for_split("final_test")} & {a[:7] for a in ACTIVATIONS
                                                                                if ACTIVATIONS[a]["default_split"] != "final_test"})
