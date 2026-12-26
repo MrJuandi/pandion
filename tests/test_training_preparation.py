@@ -7,13 +7,14 @@ from pathlib import Path
 import pickle
 import shlex
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 import numpy as np
 
-from pandion.cems_catalog import incidents_for_split
+from pandion.cems_catalog import COMPARISON_AREAS, incidents_for_split
 from pandion.geographic_family import canonical_hash
 from pandion.geographic_ppo import load_geographic_split
 from pandion.imagery_acquire import SCHEMA_VERSION as IMAGERY_SCHEMA, load_activation_image
@@ -25,7 +26,8 @@ assembly = import_module("experiments.corrected-family.assemble")
 maps = import_module("experiments.generalisation.fit_maps")
 ROOT = Path(__file__).resolve().parents[1]
 SELECTION = ("EMSR719", "EMSR632", "EMSR892", "EMSR457")
-PROTECTED = ("EMSR837_AOI06", "EMSR590", "EMSR592", "EMSR600", *SELECTION, *incidents_for_split("final_test"))
+PROTECTED = ("EMSR837_AOI06", "EMSR590", "EMSR592", "EMSR600", *SELECTION, *incidents_for_split("final_test"),
+             *COMPARISON_AREAS)
 
 
 class AssemblyTests(unittest.TestCase):
@@ -122,6 +124,9 @@ class MapBoundaryTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             data = Path(directory)
             (data / "collected.json").write_text('{"corrected": true, "every": 1}')
+            complete = patch.object(maps, "_check_collection")
+            complete.start()
+            self.addCleanup(complete.stop)
             for area in PROTECTED:
                 with self.subTest(area=area):
                     with self.assertRaisesRegex(ValueError, "protected fires"):
@@ -138,10 +143,110 @@ class MapBoundaryTests(unittest.TestCase):
             (data / "speed.pkl").write_bytes(pickle.dumps([{"activation_id": "EMSR590"}]))
             with self.assertRaisesRegex(ValueError, "protected fires.*EMSR590"):
                 maps.fit(data, data / "map", (), corrected=True)
-        groups = ["EMSR365", "EMSR365", "EMSR375", "EMSR678"]
+        groups = ["EMSR365", "EMSR365", "EMSR375", "EMSR581"]
         train, stop = maps._speed_partition(groups, (), True)
         self.assertEqual(train | stop, set(range(len(groups))))
         self.assertFalse({groups[i] for i in train} & {groups[i] for i in stop})
+
+
+class MapDataTests(unittest.TestCase):
+    """What a corrected fit may reuse, and how it splits the fires."""
+    FILES = ("speed.pkl", "hold.npz", "hold_oriented.npy", "arrival_X.npy", "arrival_minutes.npy",
+             "arrival_mask.npy", "arrival_fire.npy")
+
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.data, self.family, self.maps = (self.root / name for name in ("data", "family", "maps"))
+        for folder in (self.data, self.family, self.maps):
+            folder.mkdir()
+        for name in self.FILES:
+            (self.data / name).write_bytes(name.encode())
+        (self.family / "manifest.json").write_text("{}")
+        self.collected = {"corrected": True, "every": 1, "script_sha256": file_hash(maps.__file__),
+                          "family_manifest_sha256": file_hash(self.family / "manifest.json"),
+                          "data_sha256": {name: file_hash(self.data / name) for name in self.FILES}}
+        (self.data / "collected.json").write_text(json.dumps(self.collected))
+        for name in maps.MAPS:
+            (self.maps / name).write_bytes(name.encode())
+        (self.maps / "maps.json").write_text(json.dumps(
+            {"collected": self.collected, "sha256": {name: file_hash(self.maps / name) for name in maps.MAPS}}))
+
+    def test_a_collection_is_reused_only_with_its_family_script_and_data(self):
+        maps.check(self.data, self.family, self.maps)
+        for path, message in [(self.data / "hold.npz", "data files differ"),
+                              (self.family / "manifest.json", "another family"),
+                              (self.maps / maps.MAPS[0], "a map differs")]:
+            with self.subTest(path=path.name):
+                before = path.read_bytes()
+                path.write_bytes(before + b" ")
+                with self.assertRaisesRegex(ValueError, message):
+                    maps.check(self.data, self.family, self.maps)
+                path.write_bytes(before)
+        for key, value, message in [("script_sha256", "another", "another version"),
+                                    ("every", 7, "complete corrected collection")]:
+            with self.subTest(key=key):
+                (self.data / "collected.json").write_text(json.dumps({**self.collected, key: value}))
+                with self.assertRaisesRegex(ValueError, message):
+                    maps.check(self.data, self.family)
+        (self.data / "collected.json").write_text(json.dumps({**self.collected, "seconds": 1}))
+        with self.assertRaisesRegex(ValueError, "another collection"):
+            maps.check(self.data, self.family, self.maps)
+
+    @unittest.skipUnless(find_spec("torch"), "requires torch")
+    def test_speed_samples_are_tied_to_the_flights_they_come_from(self):
+        def write(value):
+            (self.data / "speed.pkl").write_bytes(pickle.dumps([{"activation_id": "EMSR365", "value": value, "forcing": [
+                {"start_s": 0.0}]}]))
+
+        def derive(data):
+            import torch
+            return {"value": torch.tensor([data[0]["value"]])}
+
+        with patch.object(maps, "_speed_samples", side_effect=derive) as samples:
+            for value in (1, 1, 2):
+                write(value)
+                self.assertEqual(int(maps._speed_data(self.data)[1]["value"]), value)
+            (self.data / "speed_samples.pt").write_bytes(b"a cache of unknown origin is not read")
+            maps._speed_data(self.data)
+        self.assertEqual(samples.call_count, 2)
+
+    def test_corrected_parts_keep_the_areas_of_a_fire_together(self):
+        fires = np.repeat([f"EMSR{fire}_AOI0{area}" for fire in range(10) for area in (1, 2)], 3)
+        for seed in range(5):
+            parts = maps._parts(fires, np.random.default_rng(seed), activations=True)
+            groups = [{fire[:-6] for fire in fires[part]} for part in parts.values()]
+            self.assertEqual([len(group) for group in groups], [2, 2, 6])
+            self.assertEqual(len(set.union(*groups)), 10)
+        # The old commands split by mapped area, and so reproduce their maps.
+        parts = maps._parts(fires, np.random.default_rng(0))
+        self.assertEqual([len(set(fires[part])) for part in parts.values()], [4, 4, 12])
+
+    @unittest.skipUnless(find_spec("torch"), "requires torch")
+    def test_the_corrected_water_fit_reads_the_projections_of_the_policy(self):
+        import torch
+
+        previous = torch.get_num_threads()
+        torch.set_num_threads(1)
+        self.addCleanup(torch.set_num_threads, previous)
+        rng = np.random.default_rng(42)
+        x = rng.normal(size=(100, 21)).astype(np.float32)
+        oriented = np.stack([rng.uniform(-2, 2, 100), rng.uniform(-3, 3, 100)], 1).astype(np.float32)
+        labels = (x[:, 0] > 0).astype(np.float32)
+        fires = np.repeat([f"EMSR{i}" for i in range(10)], 10)
+        np.savez(self.data / "hold.npz", X=x, y=labels, fire=fires)
+        np.save(self.data / "hold_oriented.npy", oriented)
+        actual, _ = maps._fit_hold(self.data, (), corrected=True)
+        # The same as fitting rows that already hold what action_features would read.
+        x[:, 3], x[:, 4] = np.clip(oriented[:, 0], -1, 1), np.clip(oriented[:, 1], -1.5, 1.5)
+        np.savez(self.data / "hold.npz", X=x, y=labels, fire=fires)
+        expected, _ = maps._fit_hold(self.data, ())
+        for name in expected:
+            np.testing.assert_array_equal(actual[name], expected[name])
+        (self.data / "hold_oriented.npy").unlink()
+        with self.assertRaises(FileNotFoundError):
+            maps._fit_hold(self.data, (), corrected=True)
 
 
 class LauncherTests(unittest.TestCase):
