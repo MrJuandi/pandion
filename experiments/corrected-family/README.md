@@ -180,7 +180,7 @@ FAMILY="$OUT/training-family" OUT="$OUT" DATA="$OUT/map-data" PYTHON="$PYTHON" \
 ## Training
 
 ```sh
-UPDATES=500 RUNS="$RUNS" PYTHON="$PYTHON" experiments/corrected-family/train.sh SEED
+UPDATES=700 RUNS="$RUNS" PYTHON="$PYTHON" experiments/corrected-family/train.sh SEED
 ```
 
 The launcher reads `training-family`, `training-images` and `maps-all` in `$RUNS/corrected-baseline-20261226`, writes to its `policy` folder and saves a state per seed. `preflight.py` runs first and refuses to start when a case lacks the corrected spread or the record of held drops, the family, images and maps do not carry each other's hashes, a comparison, selection or protected fire is in the training cases or the map data, the training set is not 41 areas of 32 cases, or `UPDATES` is not given.

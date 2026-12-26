@@ -305,5 +305,3 @@ printf '%s\\n' "$@"
           --checkpoint {directory}/out/seed42.pt --output {directory}/out/seed42.json --selection-reference --target-state
           --keep-last-evaluations 3""")
         self.assertEqual(got, expected)
-
-
