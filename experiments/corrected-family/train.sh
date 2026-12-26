@@ -10,5 +10,5 @@ OUT=${OUT:-$BASE/policy}
 SCENARIOS_DIR=${SCENARIOS_DIR:-$BASE/training-family} \
 IMAGERY_DIR=${IMAGERY_DIR:-$BASE/training-images} \
 MAPS=${MAPS:-$BASE/maps-all} OUT="$OUT" STATE="${STATE:-$OUT/seed$SEED.state}" \
-HOLDOUT="" EXCLUDE=EMSR837 EXTRA=--selection-reference UPDATES="$UPDATES" \
+HOLDOUT="" EXCLUDE=EMSR837 EXTRA="--selection-reference --target-state --keep-last-evaluations 3" UPDATES="$UPDATES" \
 exec "$HERE/../headline-d107/train.sh" "$SEED"

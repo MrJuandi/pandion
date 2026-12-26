@@ -94,7 +94,7 @@ The [corrected training launcher](../experiments/corrected-family/README.md#inpu
 | Options | Effect |
 |---|---|
 | `--select --candidates N --eval-every N` | Fly the selection fires every N updates and keep the best weights (D-66). `--train` only trains |
-| `--keep-last-evaluations K` | With `--select`, `--eval-every` and `--checkpoint`, also keep the weights of the last K evaluations, the final one included, in `<checkpoint>.update<N>` (`<checkpoint>.seed<S>.update<N>` with several candidates). The selection report lists their names and hashes. A `--state` file holds them too, so they are written again after an interruption |
+| `--keep-last-evaluations K` | With `--select`, `--eval-every` and `--checkpoint`, also keep the weights of the last K evaluations, the final one included, in `<checkpoint>.update<N>` (`<checkpoint>.seed<S>.update<N>` with several candidates). The selection report lists their names and hashes. A `--state` file holds them too, so they are written again after an interruption. [The corrected launcher](../experiments/corrected-family/train.sh) keeps three |
 | `--selection-activations`, `--holdout-activation`, `--exclude-activations` | Fires that choose the weights (D-84), fire left out and flown at the end (D-68), fires left out and not flown (D-126) |
 | `--selection-reference` | With `--select` and explicit `--selection-activations`, report `finish_limited_heuristic` on those same cases |
 | `--input-mode image --imagery-dir DIR --thermal --measured-intensity` | Image, thermal band and brightness (D-52, D-58, D-97). `--input-mode cells` is the version without the image |

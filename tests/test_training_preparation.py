@@ -169,5 +169,6 @@ class LauncherTests(unittest.TestCase):
               --exclude-activations EMSR837 --selection-activations EMSR719 EMSR892 EMSR632 EMSR457
               --updates 250 --episodes-per-update 32 --checkpoint-every 25 --eval-every 25
               --rollout-workers 9 --vine-states 4 --vine-actions 4 --seed 42 --state {directory}/out/seed42.state --continue-state
-              --checkpoint {directory}/out/seed42.pt --output {directory}/out/seed42.json --selection-reference""")
+              --checkpoint {directory}/out/seed42.pt --output {directory}/out/seed42.json --selection-reference --target-state
+              --keep-last-evaluations 3""")
             self.assertEqual(got, expected)
