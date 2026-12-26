@@ -20,14 +20,14 @@ What Pandion is for, where it stands and what comes next. No dates or results ar
 
 The order, the cost and the criterion of each step are in [NEXT_TRAINING.md](NEXT_TRAINING.md). The owner decides each training.
 
-1. **How long to train.** Seed 42 met its criterion with 500 updates. Seeds 43 and 44 are being trained.
+1. **How long to train: decided, 500 updates.** They burn 2.1 ha less than 250 on the selection fires, with the same sign in three seeds (D-159).
 2. **The next training, on corrected fires.** The physics is corrected (D-129) and there are 23 more areas (D-153, D-155). The rules have [already flown the corrected cases](../experiments/corrected-family/README.md) and keep their order. The three learned maps have to be fitted again.
 3. **The final test,** once, on ten new difficult areas that nobody has flown, with a [criterion written before](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) and a [program that opens it only once](../experiments/final-test/README.md).
 
 ## Open questions of stage 2
 
 - **Does a network beat `finish_limited_heuristic`?** It is the reference since D-146.
-- **One network or one for each aircraft?** The [comparison](../experiments/teams/README.md) is written and waits for the length of training.
+- **One network or one for each aircraft?** The [comparison](../experiments/teams/README.md) is written, with 500 updates; its four trainings wait for the owner.
 - **Do networks memorise their fires?** The experiment ended [without a clear answer](GENERALISATION_PLAN.md#result-2026-12-25-not-clear), and it will not be repeated.
 - **Do networks hold when drops fail, the wind is stronger or an aircraft is lost?** The rules [keep their order](EVALUATION.md#does-the-finishing-rule-survive-other-conditions-d-130-and-d-132-2026-12-25); the networks have not flown those conditions.
 - **What does each aircraft do?** The [tool](EVALUATION.md#per-aircraft-activity) is ready; the flights on all the development scenarios are not done.

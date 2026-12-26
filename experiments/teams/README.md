@@ -26,7 +26,7 @@ Revised on 2026-12-25, before any `separate` or `blind` network was trained. The
 - Arms `one`, `separate` and `blind`; seeds 42 and 43.
 - **Code:** commit `9cf4adb` for the three arms, the one that trained step 1. `execution.source_sha256` must be the same in the six reports.
 - **Recipe:** [headline-d107/train.sh](../headline-d107/train.sh) with `HOLDOUT="" EXCLUDE=EMSR837`, as in step 1.
-- **Length:** 500 updates if step 1 succeeds with its three seeds, and 250 if not. It is the same for the three arms.
+- **Length:** 500 updates, because step 1 [succeeded with its three seeds](../../docs/NEXT_TRAINING.md#step-1-in-detail); it would have been 250 if not. It is the same for the three arms.
 - **The arm `one` is not trained again.** Its networks are those of step 1 with that length. Four trainings are left, in this order: `separate-42`, `blind-42`, `separate-43`, `blind-43`.
 - **Flights:** the selected networks, deterministic, on the 312 unseen scenarios (EMSR837 and EMSR590), the 128 of selection and the training ones without EMSR837, each set apart. The reserved fires EMSR592 and EMSR600 and the [new fires](../../docs/NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) are not flown.
 - **Main measure:** burned hectares of `separate` minus `one` on the unseen scenarios, mean of the two seeds, with the 95 % interval over mapped areas. The t interval is reported beside it.
@@ -45,7 +45,7 @@ Revised on 2026-12-25, before any `separate` or `blind` network was trained. The
 `RUNS` holds the scenarios, the images and the learned maps of D-107, which are not published yet.
 
 ```sh
-# from a clean checkout of 9cf4adb, once the length is known (500 here)
+# from a clean checkout of 9cf4adb
 UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 RUNS=runs experiments/teams/train.sh separate-42 blind-42 separate-43 blind-43
 ```
 
