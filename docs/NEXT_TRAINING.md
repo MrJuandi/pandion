@@ -12,6 +12,7 @@
   About half of that remains when the wind and the moisture are a little different from those of the search ([experiments/ceiling](../experiments/ceiling/README.md)).
 - **Part of that room does not need the exact weather.** Plans that fix about five orders of the rule, found over several possible hours, burn 4.2 ha less than it [2.6, 6.2] in hours that were not used to find them, on 40 training cases
   ([result](../experiments/ceiling/README.md#can-fixed-orders-gain-without-the-exact-weather)). A network that looks at the fire could aim for that; whether it can learn it is not known.
+- **The room is still there with the corrected physics:** 5.4 ha less than the same rule [3.2, 8.4] in hours the search did not see, on 82 training cases ([result](../experiments/ceiling/README.md#is-the-room-still-there-with-the-corrected-physics)).
 - **The training may have stopped too soon,** although the last two networks finished say otherwise ([below](#had-the-training-finished)).
 - **The networks do not agree with each other.** With several burning cells to choose from, two of them take the same one 52 % of the time.
 - **More of the same tuning of rules does not help.** 116 written variants were tried in two rounds; the second found nothing worth flying.

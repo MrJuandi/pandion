@@ -6,7 +6,7 @@ What Pandion is for, where it stands and what comes next. No dates or results ar
 
 - **Question:** can a network decide where to drop water better than a good written rule, inside a conventional fire simulator?
 - **Answer so far:** it is not shown. The three networks of the main configuration (D-107) do about as well as a two-line rule on every set of fires ([results](EVALUATION.md#where-the-evidence-stands)).
-- **There is room to do better.** Orders fixed in advance, found over several possible hours, burn 4.2 ha less than the rule [2.6, 6.2] in hours that the search did not see ([ceiling](../experiments/ceiling/README.md#can-fixed-orders-gain-without-the-exact-weather)).
+- **There is room to do better.** Orders fixed in advance, found over several possible hours, burn 4.2 ha less than the rule [2.6, 6.2] in hours that the search did not see ([ceiling](../experiments/ceiling/README.md#can-fixed-orders-gain-without-the-exact-weather)). With the corrected physics [the room remains](../experiments/ceiling/README.md#is-the-room-still-there-with-the-corrected-physics).
 - **Out of scope** (D-108, D-109): validation against real fires, rekindling, crown fire and spotting. Nothing here says how a real fire would behave.
 
 | Stage | Status |

@@ -152,6 +152,24 @@ python -m experiments.ceiling.several --family "$FAMILY" --scenarios "$SCENARIOS
 
 Each row keeps the areas and both plans. The scenarios and the rows of this table are in `runs/ceiling-20261225` (`several-ids.json`, `several.json`, which has no plans because it was flown before they were kept).
 
+### Is the room still there with the corrected physics?
+
+Yes, by the criterion written before the flights (2026-12-26). The search for several hours was repeated on the 82 training cases, of 22 incidents and all growing more than 10 ha without aircraft under the old physics, whose plans were used [to teach a network](#can-a-network-learn-from-the-plans), now with the two corrections of D-129: fire no longer runs too fast on slopes, and drops that hold a burning cell are recorded. Starts, wind and number of tries (500) are the same.
+
+| In the six hours the search did not see, in hectares | Old physics | Corrected physics |
+|---|---|---|
+| The finishing rule burns | 72.49 | 70.18 |
+| **Plan for several hours, minus the rule** | −6.10 [−9.40, −3.61] | **−5.41 [−8.43, −3.20]** |
+| Plan for the recorded hour, minus the rule | −5.02 [−7.66, −3.04] | −4.81 [−7.79, −2.80] |
+
+- The criterion asked for a saving with a lower limit of more than 2 ha. The plan saves 8 %: it is better in 61 cases, equal in 21 and worse in none.
+- The saving is 0.69 ha smaller than before the correction, [−0.11, +1.56] by incident. That difference is not established, and a loss of up to 1.6 ha is not excluded.
+- These are other cases than the 40 of the section above, so the two savings are not comparable.
+- The rule is `finish_urgent_heuristic`, as in the older searches, and not `finish_limited_heuristic`, the reference of the next training.
+- As before, it does not show that a network can find these orders.
+
+The command is the one above, with the [corrected family](../corrected-family/README.md). The cases, the criterion, the rows with both plans and the comparison are in `runs/margin-corrected-20261226` (`ids.json`, `CRITERION.md`, `several.json`, `compare.py`).
+
 ### Can a network learn from the plans?
 
 Not so far. It is a measurement about what can be learned, on training fires only, with the criterion written before
