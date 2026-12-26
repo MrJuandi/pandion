@@ -250,29 +250,59 @@ class MapDataTests(unittest.TestCase):
 
 
 class LauncherTests(unittest.TestCase):
-    def test_corrected_launcher_refuses_missing_length_and_uses_headline_recipe(self):
-        with TemporaryDirectory() as directory:
-            stub = Path(directory) / "python"
-            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
-            stub.chmod(0o700)
-            env = {"PATH": os.environ["PATH"], "PYTHON": str(stub), "RUNS": directory, "OUT": f"{directory}/out"}
-            launch = ROOT / "experiments/corrected-family/train.sh"
-            missing = subprocess.run([launch, "42"], env=env, capture_output=True, text=True)
-            self.assertNotEqual(missing.returncode, 0)
-            self.assertIn("UPDATES", missing.stderr)
-            self.assertFalse(Path(env["OUT"]).exists())
-            got = subprocess.check_output([launch, "42"], env={**env, "UPDATES": "250"}, text=True).splitlines()
-            base = f"{directory}/corrected-family-20261226"
-            expected = shlex.split(f"""-u -m pandion.geographic_ppo --select --candidates 1
-              --scenarios-dir {base}/training-family --imagery-dir {base}/training-images --device auto
-              --ppo-epochs 4 --minibatches 4 --gae-lambda 0.95 --reward-scaling --target-kl 0.02
-              --entropy-coef 0.01 --entropy-coef-final 0.001 --input-mode image --thermal --measured-intensity
-              --action-mode frontier --fleet-size 2 --skip-forced --drop-bonus 0 --augment --slot-features
-              --drop-distances 0 --gamma 1.0 --reward-reference heuristic --action-features --action-skip
-              --learned-speed {base}/maps-all/learned_spread.npz --learned-hold {base}/maps-all/learned_hold.npz
-              --learned-burn {base}/maps-all/learned_arrival.npz --water-on-burning --drop-cap none
-              --exclude-activations EMSR837 --selection-activations EMSR719 EMSR892 EMSR632 EMSR457
-              --updates 250 --episodes-per-update 32 --checkpoint-every 25 --eval-every 25
-              --rollout-workers 9 --vine-states 4 --vine-actions 4 --seed 42 --state {directory}/out/seed42.state --continue-state
-              --checkpoint {directory}/out/seed42.pt --output {directory}/out/seed42.json --selection-reference""")
-            self.assertEqual(got, expected)
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = temporary.name
+        self.launch = ROOT / "experiments/corrected-family/train.sh"
+        self.env = {"PATH": os.environ["PATH"], "RUNS": self.directory, "OUT": f"{self.directory}/out"}
+
+    def stub(self, preflight_status=0):
+        """A Python that passes or fails the preflight, and prints the training command."""
+        stub = Path(self.directory) / "python"
+        stub.write_text(f"""#!/bin/sh
+case "$1" in
+  *preflight.py) printf '%s\\n' "$@" > "{self.directory}/preflight"; echo COMPARE1 COMPARE2; exit {preflight_status};;
+esac
+printf '%s\\n' "$@"
+""")
+        stub.chmod(0o700)
+        return str(stub)
+
+    def test_launcher_stops_when_the_preflight_refuses(self):
+        refused = subprocess.run([self.launch, "42"], env={**self.env, "PYTHON": self.stub(1), "UPDATES": "500"},
+                                 capture_output=True, text=True)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertNotIn("pandion.geographic_ppo", refused.stdout)
+        self.assertFalse(Path(self.env["OUT"]).exists())
+
+    def test_launcher_refuses_a_missing_length(self):
+        missing = subprocess.run([self.launch, "42"], env={**self.env, "PYTHON": sys.executable},
+                                 capture_output=True, text=True)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("refusing to train: UPDATES", missing.stderr)
+        self.assertFalse(Path(self.env["OUT"]).exists())
+
+    def test_launcher_checks_the_baseline_and_uses_headline_recipe(self):
+        got = subprocess.check_output([self.launch, "42"], env={**self.env, "PYTHON": self.stub(), "UPDATES": "500"},
+                                      text=True).splitlines()
+        directory = self.directory
+        base = f"{directory}/corrected-baseline-20261226"
+        checked = (Path(directory) / "preflight").read_text().splitlines()
+        self.assertEqual(checked[1:], shlex.split(f"""--scenarios-dir {base}/training-family
+            --imagery-dir {base}/training-images --maps {base}/maps-all --updates 500"""))
+        expected = shlex.split(f"""-u -m pandion.geographic_ppo --select --candidates 1
+          --scenarios-dir {base}/training-family --imagery-dir {base}/training-images --device auto
+          --ppo-epochs 4 --minibatches 4 --gae-lambda 0.95 --reward-scaling --target-kl 0.02
+          --entropy-coef 0.01 --entropy-coef-final 0.001 --input-mode image --thermal --measured-intensity
+          --action-mode frontier --fleet-size 2 --skip-forced --drop-bonus 0 --augment --slot-features
+          --drop-distances 0 --gamma 1.0 --reward-reference heuristic --action-features --action-skip
+          --learned-speed {base}/maps-all/learned_spread.npz --learned-hold {base}/maps-all/learned_hold.npz
+          --learned-burn {base}/maps-all/learned_arrival.npz --water-on-burning --drop-cap none
+          --exclude-activations COMPARE1 COMPARE2 --selection-activations EMSR719 EMSR892 EMSR632 EMSR457
+          --updates 500 --episodes-per-update 32 --checkpoint-every 25 --eval-every 25
+          --rollout-workers 9 --vine-states 4 --vine-actions 4 --seed 42 --state {directory}/out/seed42.state --continue-state
+          --checkpoint {directory}/out/seed42.pt --output {directory}/out/seed42.json --selection-reference""")
+        self.assertEqual(got, expected)
+
+
