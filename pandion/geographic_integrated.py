@@ -78,6 +78,17 @@ POLICIES = ("no_intervention", "random_valid", "heuristic", "containment_heurist
             "finish_limited_heuristic")
 
 
+class _FireView(list):
+    """The rows of one real-time fire view and ``reached``, the set of cells it shows as reached, so that
+    candidates need not be searched for in the whole grid. Valid while nobody changes the view. Copies and
+    pickles are plain lists without it."""
+
+    __slots__ = ("reached",)
+
+    def __reduce__(self):
+        return list, (), None, iter(self)
+
+
 def run_geographic_integrated(
     scenario: dict[str, Any],
     policy: str,
@@ -128,7 +139,9 @@ def run_geographic_integrated(
             elif policy == "no_intervention":
                 order = {"type": "HOLD"}  # it looks at nothing
             else:
-                order = choose_order(policy, observation, candidates=candidate_cells(observation), rng=rng,
+                # The observation has just arrived, so its reached cells are still right.
+                reached = getattr(observation["fire"]["cells"], "reached", None)
+                order = choose_order(policy, observation, candidates=candidate_cells(observation, reached), rng=rng,
                                      behavior=behavior)
             step += 1
             observation, _, _ = episode.send(order)
@@ -369,6 +382,8 @@ def geographic_episode(
     best = [[float("inf")] * cols for _ in range(rows)]
     queue: list[tuple[float, int, int, int, int]] = []  # (time, row, col, source row, source col)
 
+    reached_cells: list[tuple[int, int]] = []  # cells with an arrival time, each once
+
     # Initialize queue with initial burn perimeters
     initial_burned_count = 0
     for r in range(rows):
@@ -378,6 +393,7 @@ def geographic_episode(
                 burnout[r][c] = 0.0
                 best[r][c] = 0.0
                 initial_burned_count += 1
+                reached_cells.append((r, c))
                 if is_burnable(r, c):
                     heappush(queue, (0.0, r, c, -1, -1))
 
@@ -480,6 +496,8 @@ def geographic_episode(
                             and linked(pr, pc, dr, dc) and not edge_held(pr, pc, dr, dc)):
                         relax(pr, pc, dr, dc)
                 continue
+            if arrival[r][c] is None:
+                reached_cells.append((r, c))
             arrival[r][c] = cur_time
             if init_mask[r][c] and cur_time == 0.0:
                 # Mapped initial perimeter: only cells bordering unburned
@@ -714,32 +732,31 @@ def geographic_episode(
         ``burned``. Slow flank and rear fronts therefore stay visible as burning.
         ``visible_state`` ignores pre-wetting (D-95) and can show direct knockdown.
         """
-        cells = []
         unreached = {"fire_detected": False, "fire_state": "unburned", "visible_state": "unburned", "thermal_byte": None,
                      "arrival_time_s": None, "observed_at_s": time_s, "age_s": 0.0, "source_id": "realtime"}
-        for r in range(rows):
-            line = []
-            for c, arrived in enumerate(arrival[r]):
-                if arrived is None or arrived > time_s + 1e-9:
-                    line.append(unreached.copy())
-                    continue
-                state = visible = "burning" if is_burning(r, c, time_s) else "burned"
-                # A camera can see direct knockdown (owner decision pending (O-20)).
-                if (r, c) in knocked_down:
-                    visible = "burned"
-                elif state == "burned" and front_open(r, c):
-                    visible = "burning"  # stays alight whatever the water in front of it
-                line.append({
-                    "fire_detected": True,
-                    "fire_state": state,
-                    "visible_state": visible,
-                    "thermal_byte": thermal_reading(r, c, time_s) if visible == "burning" else None,
-                    "arrival_time_s": round(arrived, 6),
-                    "observed_at_s": time_s,
-                    "age_s": 0.0,
-                    "source_id": "realtime",
-                })
-            cells.append(line)
+        cells = _FireView([unreached.copy() for _ in range(cols)] for _ in range(rows))
+        cells.reached = set()
+        for r, c in reached_cells:
+            arrived = arrival[r][c]
+            if arrived > time_s + 1e-9:
+                continue
+            cells.reached.add((r, c))
+            state = visible = "burning" if is_burning(r, c, time_s) else "burned"
+            # A camera can see direct knockdown (owner decision pending (O-20)).
+            if (r, c) in knocked_down:
+                visible = "burned"
+            elif state == "burned" and front_open(r, c):
+                visible = "burning"  # stays alight whatever the water in front of it
+            cells[r][c] = {
+                "fire_detected": True,
+                "fire_state": state,
+                "visible_state": visible,
+                "thermal_byte": thermal_reading(r, c, time_s) if visible == "burning" else None,
+                "arrival_time_s": round(arrived, 6),
+                "observed_at_s": time_s,
+                "age_s": 0.0,
+                "source_id": "realtime",
+            }
         return {"time_s": time_s, "cells": cells}
 
     pending_observation = None
@@ -813,8 +830,7 @@ def geographic_episode(
                 current_obs["aircraft_index"] = ego
                 current_obs["fleet"] = fleet_view(cur_sim_time)
 
-        burned_now = sum(1 for r in range(rows) for c in range(cols)
-                         if arrival[r][c] is not None and arrival[r][c] <= cur_sim_time + 1e-9)
+        burned_now = sum(1 for r, c in reached_cells if arrival[r][c] <= cur_sim_time + 1e-9)
         if _branch_growth_pending is not None:
             # Only processing an arrival can queue another one. Water never adds arrivals.
             _branch_growth_pending[0] = bool(queue and queue[0][0] <= last_arrival_s)

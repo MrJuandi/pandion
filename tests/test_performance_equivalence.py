@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from pandion import geographic_integrated
+from pandion import geographic_integrated, policies
 from pandion.action_features import target_feature_array
 from pandion.geographic_integrated import run_geographic_integrated
 from pandion.geographic_training_env import GeographicTrainingEnv, _copy, valid_geographic_actions
@@ -96,6 +96,39 @@ def without_observations(replay):
     for decision in replay["decisions"]:
         decision.pop("observation", None)
     return json.dumps(replay)
+
+
+class ReachedCells(unittest.TestCase):
+    """Candidates from the reached cells a view carries, against a search of the whole grid."""
+
+    def test_the_cells_a_view_carries_are_the_ones_it_shows_as_reached(self):
+        for name, scenario, mode in hard_flights():
+            if mode != "realtime":
+                continue  # delayed views are built from reports and carry nothing
+            with self.subTest(name):
+                env = GeographicTrainingEnv(scenario, action_mode="frontier", share_observations=True)
+                seen, done, step = env.reset(), False, 0
+                while not done:
+                    cells = seen["fire"]["cells"]
+                    self.assertEqual(cells.reached, {(r, c) for r, line in enumerate(cells)
+                                                     for c, record in enumerate(line) if record["fire_detected"]})
+                    self.assertEqual(policies._candidate_cells(seen, cells.reached), policies._candidate_cells(seen))
+                    valid = [i for i, ok in enumerate(env.action_mapper().compute_mask(seen)) if ok]
+                    seen, _, done, _ = env.step_discrete(valid[-1 - step % len(valid)])
+                    step += 1
+                self.assertGreater(step, 5)
+
+    def test_copies_recorded_observations_and_pickles_are_plain_grids(self):
+        observation, _, _ = next(geographic_integrated.geographic_episode(flight_scenario(), "heuristic"))
+        replay = run_geographic_integrated(flight_scenario(), "heuristic")
+        for cells in (deepcopy(observation)["fire"]["cells"], pickle.loads(pickle.dumps(observation))["fire"]["cells"],
+                      replay["decisions"][-1]["observation"]["fire"]["cells"]):
+            self.assertIs(type(cells), list)
+
+    def test_every_cell_of_a_view_has_its_own_record(self):
+        observation, _, _ = next(geographic_integrated.geographic_episode(flight_scenario(), "heuristic"))
+        records = [record for line in observation["fire"]["cells"] for record in line]
+        self.assertEqual(len({id(record) for record in records}), len(records))
 
 
 class UnreadFlights(unittest.TestCase):

@@ -102,16 +102,20 @@ def share_candidates(observation: dict | None) -> None:
     _SHARED[:] = [observation, None]
 
 
-def candidate_cells(observation: dict) -> list[list[int]]:
-    """``_candidate_cells``, remembered for the last observation given to ``share_candidates``."""
+def candidate_cells(observation: dict, reached: set[tuple[int, int]] | None = None) -> list[list[int]]:
+    """``_candidate_cells``, remembered for the last observation given to ``share_candidates``.
+
+    ``reached`` is the set of cells the view shows as reached, from a caller that knows it has not changed.
+    """
     if observation is not _SHARED[0]:
-        return _candidate_cells(observation)
+        return _candidate_cells(observation, reached)
     if _SHARED[1] is None:
-        _SHARED[1] = _candidate_cells(observation)
+        # A shared observation does not change, so the set its view carries is right.
+        _SHARED[1] = _candidate_cells(observation, getattr(observation["fire"]["cells"], "reached", None))
     return _SHARED[1]
 
 
-def _candidate_cells(observation: dict) -> list[list[int]]:
+def _candidate_cells(observation: dict, reached: set[tuple[int, int]] | None = None) -> list[list[int]]:
     """Return admissible drop targets from the current fire observation.
 
     Pre-wetting targets are observed unburned burnable cells adjacent to an
@@ -134,8 +138,9 @@ def _candidate_cells(observation: dict) -> list[list[int]]:
     cols = len(cells[0]) if rows else 0
     if len(fuel) != rows or any(len(row) != cols for row in cells) or any(len(row) != cols for row in fuel):
         raise ValueError("fire.cells and fuel_model must have matching rectangular shapes")
-    reached = {(r, c) for r, line in enumerate(cells) for c, record in enumerate(line)
-               if isinstance(record, dict) and record.get("fire_detected") is True}
+    if reached is None:
+        reached = {(r, c) for r, line in enumerate(cells) for c, record in enumerate(line)
+                   if isinstance(record, dict) and record.get("fire_detected") is True}
     full = full_cells(observation)
     forbidden = claimed_cells(observation)
     candidates = set()

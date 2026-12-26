@@ -282,6 +282,23 @@ The collected episode now also keeps the `softmax` probabilities of each decisio
 
 The saving depends on how often a branch meets a sequence already seen, which a network that still acts almost at random hardly ever does. In a tiny CPU training (two updates, four episodes each, 128 branch returns) the branches asked the network 282 times instead of 343 from a trained network, 18 % fewer, and 806 instead of 808 from new weights, with the same actions, returns and final weights. Those counts are from before branches with four equal actions stopped being flown. On top of that change the calls go from 217 to 202 and from 473 to 434 with two trained networks, 7 and 8 % fewer. Duration of a whole update: not measured yet.
 
+## Work only for reached cells (2026-12-27)
+
+A flight used to do work on the whole grid at every decision, although fire reaches few cells.
+Two changes, with the same replays, observations and rewards:
+
+- A flight without aircraft orders that is not recorded (`no_intervention`, as in reference and new-fire scripts)
+  builds no observation, because nothing reads it. A stopped flight still builds it, for `pending_observation`.
+- The simulator keeps the list of reached cells. The real-time view fills in only those cells, the burned area is
+  counted from the list, and drop candidates are searched from the same cells. The view carries the set; the search
+  uses it only when the observation has just arrived or is shared and therefore does not change. Any other caller
+  searches the whole grid as before. Copies and saved replays are plain lists.
+
+Each cell still has its own record. One record shared by all unreached cells would be faster to build, but a caller
+that wrote on it would change many cells.
+
+Times: TO MEASURE.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.
