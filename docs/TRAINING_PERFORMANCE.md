@@ -266,7 +266,7 @@ The simulator is deterministic, so two flights of one episode that have taken th
 
 The collected episode now also keeps the `softmax` probabilities of each decision, because the branches sample from them and `exp(log_softmax)` does not have the same bits. Branches without `fork` ask for everything, and the tests compare both kinds, with and without the collected answers.
 
-The saving depends on how often a branch meets a sequence already seen, which a network that still acts almost at random hardly ever does. In a tiny CPU training (two updates, four episodes each, 128 branch returns) the branches asked the network 282 times instead of 343 from a trained network, 18 % fewer, and 806 instead of 808 from new weights, with the same actions, returns and final weights. Duration of a whole update: not measured yet.
+The saving depends on how often a branch meets a sequence already seen, which a network that still acts almost at random hardly ever does. In a tiny CPU training (two updates, four episodes each, 128 branch returns) the branches asked the network 282 times instead of 343 from a trained network, 18 % fewer, and 806 instead of 808 from new weights, with the same actions, returns and final weights. Those counts are from before branches with four equal actions stopped being flown. On top of that change the calls go from 217 to 202 and from 473 to 434 with two trained networks, 7 and 8 % fewer. Duration of a whole update: not measured yet.
 
 ## Additional learner experiments (2026-10-05)
 
