@@ -311,7 +311,8 @@ if HAS_TORCH:
                        state: tuple[torch.Tensor, torch.Tensor] | None = None, trail: list | None = None) -> tuple:
             """``get_action(*inputs, action_mask, ...)``; same contract as ``SpatialActorCritic``.
 
-            ``trail`` receives what branching needs of this decision: every action's log-probability and the next state."""
+            ``trail`` receives what branching needs of this decision: every action's log-probability, the next state and
+            every action's probability (a branch that reaches the same decisions samples from these exact values)."""
             *inputs, action_mask = inputs_and_mask
             if self.recurrent:
                 logits, values, next_state = self.forward(*inputs, state=state)
@@ -319,7 +320,8 @@ if HAS_TORCH:
                 logits, values = self.forward(*inputs)
             masked = self._masked(logits, action_mask)
             if trail is not None:
-                trail.append((torch.log_softmax(masked, dim=-1)[0], next_state if self.recurrent else None))
+                trail.append((torch.log_softmax(masked, dim=-1)[0], next_state if self.recurrent else None,
+                              torch.softmax(masked, dim=-1)[0]))
             dist = Categorical(logits=masked)
             actions = torch.argmax(masked, dim=-1) if deterministic else dist.sample()
             result = (actions, dist.log_prob(actions), dist.entropy(), values)

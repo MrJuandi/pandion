@@ -256,6 +256,14 @@ Close other programs that use much memory, and if swap keeps growing train two t
 
 Profiling one branch worker against nine and the inner loop of the simulator were not looked at in this round. Scripts and runs: `runs/full-review-20261226/speed`.
 
+## Answers the branches already have (2026-12-26)
+
+The simulator is deterministic, so two flights of one episode that have taken the same decisions since its start are in the same state, with the same observation, inputs, network answer and next memory. A forked branch now keeps those answers in a table keyed by the sequence of decisions. The table starts with the answers of the collected episode, and each branch hands the ones it added back to the replaying process, as it already did with the learned speed maps. On a hit the branch builds no inputs and does not ask the network. The table lives for one episode and one set of weights, and an entry is one probability per action and the memory.
+
+The collected episode now also keeps the `softmax` probabilities of each decision, because the branches sample from them and `exp(log_softmax)` does not have the same bits. Branches without `fork` ask for everything, and the tests compare both kinds, with and without the collected answers.
+
+The saving depends on how often a branch meets a sequence already seen, which a network that still acts almost at random hardly ever does. In a tiny CPU training (two updates, four episodes each, 128 branch returns) the branches asked the network 282 times instead of 343 from a trained network, 18 % fewer, and 806 instead of 808 from new weights, with the same actions, returns and final weights. Duration of a whole update: not measured yet.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.

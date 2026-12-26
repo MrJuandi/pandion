@@ -181,7 +181,7 @@ def vine_episode(
     With ``snapshot`` the episode is replayed once and every branch runs in a forked copy
     of the process at its decision, instead of rebuilding and replaying the simulator per
     branch (D-90). The results are identical; it needs ``os.fork`` and a CPU-only process
-    (rollout workers), since a forked child must not use the GPU. ``trail`` holds the log-probabilities and
+    (rollout workers), since a forked child must not use the GPU. ``trail`` holds the probabilities, their logarithms and
     the next recurrent state of every decision, kept while the episode was collected with the same weights on the
     same kind of process: the replay then only moves the simulator and does not ask the network again.
     """
@@ -244,6 +244,10 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
     if not hasattr(os, "fork"):
         raise RuntimeError("snapshot branching needs os.fork")
     env, observation, mapper, tensorizer = _new_env(scenario, model, {**options, "_branch_return_only": True})
+    # What the network answered after each sequence of decisions: probabilities and next recurrent state. The simulator
+    # is deterministic, so the sequence fixes the observation and the state. This episode and these weights only.
+    answers = {} if trail is None else {tuple(decision_actions[:i]): (probs, after)
+                                        for i, (_, after, probs) in enumerate(trail)}
     results = []
     wanted = set(chosen)
     state, decision, last = None, 0, max(chosen)
@@ -256,11 +260,13 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
                     raise RuntimeError("episode ended before a recorded decision; replay diverged")
                 continue
             if trail is not None:
-                log_probs, next_state = trail[decision]
+                log_probs, next_state, _ = trail[decision]
             else:
                 inputs = tuple(tensorizer.to_torch(observation, device=device))
                 logits, next_state = _forward(model, inputs, state)
-                log_probs = torch.log_softmax(model._masked(logits, _mask_tensor(valid, device)), dim=-1)[0]
+                masked = model._masked(logits, _mask_tensor(valid, device))
+                log_probs = torch.log_softmax(masked, dim=-1)[0]
+                answers[tuple(decision_actions[:decision])] = torch.softmax(masked, dim=-1)[0].cpu(), next_state
             if decision in wanted:
                 if trail is not None and not results:
                     tensorizer.to_torch(observation)  # builds the tables of the map once, before the copies are made
@@ -270,7 +276,8 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
                 crn_seed = _mix(seed, decision, 1)
                 returns_by_action = {
                     a: _forked_return(lambda a=a: _continue(model, env, mapper, tensorizer, a, next_state,
-                                                            crn_seed, skip_forced, device))
+                                                            crn_seed, skip_forced, device, answers,
+                                                            tuple(decision_actions[:decision])), answers)
                     for a in dict.fromkeys(sampled)}
                 results.append({"decision": decision, "actions": sampled,
                                 "log_probs": [float(log_probs[a]) for a in sampled],
@@ -285,11 +292,17 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
     return sorted(results, key=lambda r: order[r["decision"]])
 
 
-def _forked_return(run: Any) -> float:
+def _each(state: Any, change: Any) -> Any:
+    """``change`` applied to every part of a recurrent state: tensors cross the pipe far faster as arrays."""
+    return None if state is None else tuple(change(part) for part in state)
+
+
+def _forked_return(run: Any, answers: dict | None = None) -> float:
     """Run ``run()`` in a forked child and return its float result; the parent's state is untouched.
 
     The learned speed maps the child had to compute come back too, so the next branch does not repeat
-    them: they are a pure function of the observed map, wind and moisture that key them."""
+    them: they are a pure function of the observed map, wind and moisture that key them. So do the network's
+    answers that the child added to ``answers``."""
     from .learned_spread import _SPEED_CACHE, keep_speed_maps
     read_fd, write_fd = os.pipe()
     pid = os.fork()
@@ -297,9 +310,11 @@ def _forked_return(run: Any) -> float:
         code = 0
         try:
             os.close(read_fd)
-            known = set(_SPEED_CACHE)
+            known, asked = set(_SPEED_CACHE), set(answers or ())
             value = float(run())
-            payload = pickle.dumps((value, {k: v for k, v in _SPEED_CACHE.items() if k not in known}))
+            added = {k: (probs.numpy(), _each(state, lambda t: t.numpy() if torch.is_tensor(t) else t))
+                     for k, (probs, state) in (answers or {}).items() if k not in asked}
+            payload = pickle.dumps((value, {k: v for k, v in _SPEED_CACHE.items() if k not in known}, added))
         except BaseException:  # noqa: BLE001 - any failure is reported to the parent
             payload, code = b"", 1
         try:
@@ -313,15 +328,21 @@ def _forked_return(run: Any) -> float:
     _, status = os.waitpid(pid, 0)
     if status != 0 or not payload:
         raise RuntimeError(f"forked vine branch failed (status {status})")
-    value, maps = pickle.loads(payload)
+    value, maps, added = pickle.loads(payload)
     keep_speed_maps(maps)
+    for key, (probs, state) in added.items():
+        answers[key] = torch.tensor(probs), _each(state, lambda a: torch.tensor(a) if hasattr(a, "dtype") else a)
     return value
 
 
 def _continue(model: Any, env: Any, mapper: Any, tensorizer: Any, action: int, state: Any, crn_seed: int,
-              skip_forced: bool, device: Any) -> float:
-    """Take ``action`` and finish the episode with the policy (common random numbers); summed reward."""
+              skip_forced: bool, device: Any, answers: dict | None = None, taken: tuple = ()) -> float:
+    """Take ``action`` and finish the episode with the policy (common random numbers); summed reward.
+
+    ``taken`` holds the decisions before ``action``; with ``answers`` the network is only asked after a sequence
+    of decisions that is not there yet, and its answer is added."""
     observation, total, done, _ = env.step_discrete(action)
+    taken = (*taken, action)
     generator = torch.Generator().manual_seed(crn_seed)
     remaining_reward = getattr(env, "_remaining_branch_reward", None)
     while not done:
@@ -333,11 +354,18 @@ def _continue(model: Any, env: Any, mapper: Any, tensorizer: Any, action: int, s
             observation, reward, done, _ = env.step_discrete(forced)
             total += reward
             continue
-        inputs = tuple(tensorizer.to_torch(observation, device=device))
-        mask = _mask_tensor(valid, device)
-        logits, state = _forward(model, inputs, state)
-        probs = torch.softmax(model._masked(logits, mask), dim=-1)[0].cpu()
+        answer = None if answers is None else answers.get(taken)
+        if answer is None:
+            inputs = tuple(tensorizer.to_torch(observation, device=device))
+            mask = _mask_tensor(valid, device)
+            logits, state = _forward(model, inputs, state)
+            probs = torch.softmax(model._masked(logits, mask), dim=-1)[0].cpu()
+            if answers is not None:
+                answers[taken] = probs, state
+        else:
+            probs, state = answer
         choice = int(torch.multinomial(probs, 1, generator=generator).item())
+        taken = (*taken, choice)
         observation, reward, done, _ = env.step_discrete(choice)
         total += reward
     return float(total)

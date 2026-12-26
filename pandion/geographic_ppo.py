@@ -896,18 +896,22 @@ def _unpack_records(packed: dict[str, Any], device: Any = None) -> list[dict]:
 
 
 def _pack_trail(trail: list) -> tuple:
-    """Log-probabilities and next recurrent states of an episode, as arrays."""
-    states = [state for _, state in trail]
-    return (torch.stack([log_probs for log_probs, _ in trail]).numpy() if trail else None,
-            tuple(torch.stack(part).numpy() for part in zip(*states)) if trail and states[0] is not None else None)
+    """Log-probabilities, next recurrent states and probabilities of an episode, as arrays."""
+    if not trail:
+        return None, None, None
+    log_probs, states, probs = zip(*trail)
+    return (torch.stack(log_probs).numpy(),
+            None if states[0] is None else tuple(torch.stack(part).numpy() for part in zip(*states)),
+            torch.stack(probs).numpy())
 
 
 def _unpack_trail(packed: tuple) -> list:
-    log_probs, states = packed
+    log_probs, states, probs = packed
     if log_probs is None:
         return []
     return list(zip(torch.from_numpy(log_probs).unbind(),
-                    [None] * len(log_probs) if states is None else zip(*(torch.from_numpy(part).unbind() for part in states))))
+                    [None] * len(log_probs) if states is None else zip(*(torch.from_numpy(part).unbind() for part in states)),
+                    torch.from_numpy(probs).unbind()))
 
 
 def _prepare_task(task: tuple) -> dict[str, dict]:

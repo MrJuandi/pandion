@@ -256,7 +256,7 @@ class NetworkShortcuts(unittest.TestCase):
         records = [{"time_s": 60.0 * i, "inputs": (torch.randint(0, 256, (4, 8, 8), dtype=torch.uint8), torch.rand(3)),
                     "mask": torch.tensor([True, i > 0]), "action": torch.tensor(i), "return": torch.rand(()), "value": 0.1 * i}
                    for i in range(3)]
-        trail = [(torch.rand(5), (torch.rand(1, 4), torch.rand(1, 4))) for _ in range(3)]
+        trail = [(torch.rand(5), (torch.rand(1, 4), torch.rand(1, 4)), torch.rand(5)) for _ in range(3)]
 
         def same(one, other):
             if torch.is_tensor(one):
@@ -274,7 +274,8 @@ class NetworkShortcuts(unittest.TestCase):
 
         same(records, _unpack_records(pickle.loads(pickle.dumps(_pack_records(records)))))
         same(trail, _unpack_trail(pickle.loads(pickle.dumps(_pack_trail(trail)))))
-        same([(row, None) for row, _ in trail], _unpack_trail(_pack_trail([(row, None) for row, _ in trail])))
+        same([(row, None, probs) for row, _, probs in trail],
+             _unpack_trail(_pack_trail([(row, None, probs) for row, _, probs in trail])))
         self.assertEqual((_unpack_records(_pack_records([])), _unpack_trail(_pack_trail([]))), ([], []))
 
 
