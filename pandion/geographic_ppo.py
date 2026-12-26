@@ -1539,8 +1539,10 @@ def main() -> None:
         water_model["max_stacked_drops"] = args.drop_cap
 
     def load_split(split: str, fleet_size: int, overrides: dict) -> list[dict]:
-        scenarios = load_geographic_split(split, args.scenarios_dir, synthetic=args.synthetic)
-        return with_water_model(with_fleet(scenarios, fleet_size), overrides)
+        scenarios = list(load_geographic_split(split, args.scenarios_dir, synthetic=args.synthetic))
+        for index, scenario in enumerate(scenarios):  # each case replaces the loaded one, which is then freed
+            scenarios[index] = with_water_model(with_fleet([scenario], fleet_size), overrides)[0]
+        return scenarios
 
     dev_scenarios = load_split("development", args.fleet_size, water_model)
     input_options = {"input_mode": args.input_mode, "imagery_dir": args.imagery_dir, "include_ros": args.ros,

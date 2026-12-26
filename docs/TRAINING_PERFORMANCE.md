@@ -303,6 +303,16 @@ unimportable as a stand-in for this change, identical output, other work running
 A full run saves about the same 2 to 4 s of start, not a share of its work. The times of this change itself are still
 to be measured.
 
+## Cases of an area share what they repeat (2026-12-27)
+
+The cases of an area have the same fuel, water and height grids, water points and observation schedule. `load_geographic_split` now keeps one object for each of these values, and one string for each key name. `with_fleet` and `with_water_model` no longer deep-copy a case: the new case has its own `aircraft`, `water_model` and `provenance` entries and shares the rest. `geographic_ppo` replaces each loaded case by its configured one, so two versions of a split are not held at once.
+
+Scenario contents, order and hashes are the same, and a case sent to a worker pickles no larger. Each case is still hashed once when loaded and once by each of the two functions, because the second hash is recorded inside the next copy.
+
+The shared parts are read only: `deepcopy` a case before changing it. `tests/test_performance_equivalence.py` flies, augments and, with PyTorch, trains on shared cases and then checks every hash.
+
+Time and memory of the startup: TO MEASURE.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.

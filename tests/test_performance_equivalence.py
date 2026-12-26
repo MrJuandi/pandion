@@ -13,6 +13,12 @@ import numpy as np
 
 from pandion import geographic_integrated
 from pandion.action_features import target_feature_array
+from pandion.augmentation import NUM_TRANSFORMS, augment_scenario
+from pandion.fleet_variants import FLEET_VARIANTS, with_variant
+from pandion.geographic_family import build_synthetic_cems_fixture, canonical_hash, generate_geographic_scenario
+from pandion.geographic_split import load_geographic_split, with_fleet, with_water_model
+from pandion.identity import scenario_entry
+from pandion.stress_variants import with_stress
 from pandion.geographic_training_env import GeographicTrainingEnv, _copy, valid_geographic_actions
 from pandion.imagery_composite import _distance_to_nearest, state_masks
 from pandion.model import HAS_TORCH
@@ -373,6 +379,95 @@ class NetworkShortcuts(unittest.TestCase):
         same([(row, None, probs) for row, _, probs in trail],
              _unpack_trail(_pack_trail([(row, None, probs) for row, _, probs in trail])))
         self.assertEqual((_unpack_records(_pack_records([])), _unpack_trail(_pack_trail([]))), ([], []))
+
+
+class SharedCaseTests(unittest.TestCase):
+    """Loaded cases hold the same objects for what they repeat, so nothing may change them in place."""
+
+    WATER = {"burning_cells": True, "max_stacked_drops": None}
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        (self.root / "development").mkdir()
+        manifest = {"source_kind": "synthetic_fixture", "scenarios": {"development": []}}
+        for activation in ("EMSR578", "EMSR583"):
+            fixture = build_synthetic_cems_fixture(activation, rows=25, cols=25)
+            made = generate_geographic_scenario(fixture, index=0, split="development", window_rows=15,
+                                                window_cols=15, horizon_s=2400.0)  # longer than the latest loss of an aircraft
+            made["fire"]["elevation_m"] = [[float(activation[-3:]) + row + col for col in range(15)] for row in range(15)]
+            for number in range(3):  # the same ground three times, as the cases of one area
+                case = {**made, "scenario_id": f"{activation}-{number}", "seed": number}
+                case.pop("scenario_hash")
+                case["scenario_hash"] = canonical_hash(case)
+                manifest["scenarios"]["development"].append({**scenario_entry(case), "hash": case["scenario_hash"]})
+                (self.root / "development" / f"{activation}-{number}.json").write_text(json.dumps(case))
+        (self.root / "manifest.json").write_text(json.dumps(manifest))
+        self.plain = [json.loads(path.read_text()) for path in sorted((self.root / "development").glob("*.json"))]
+        self.loaded = load_geographic_split("development", self.root, synthetic=True)
+        self.fleet = with_fleet(self.loaded, 2)
+        self.flown = with_water_model(self.fleet, self.WATER)
+
+    def assert_unchanged(self):
+        for cases in (self.loaded, self.fleet, self.flown):
+            for case in cases:
+                self.assertEqual(canonical_hash({k: v for k, v in case.items() if k != "scenario_hash"}),
+                                 case["scenario_hash"], case["scenario_id"])
+
+    def test_cases_equal_full_copies_and_pickle_no_larger(self):
+        def full_copy(case, part, values, record):
+            copy = deepcopy(case)
+            copy.setdefault(part, {}).update(deepcopy(values))
+            copy.setdefault("provenance", {})[record[0]] = {**record[1], "original_scenario_hash": case["scenario_hash"]}
+            copy.pop("scenario_hash")
+            copy["scenario_hash"] = canonical_hash(copy)
+            return copy
+
+        fleet = [full_copy(case, "aircraft", {"fleet_size": 2}, ("fleet_override", {"fleet_size": 2}))
+                 for case in self.plain]
+        flown = [full_copy(case, "water_model", self.WATER, ("water_model_override", {"water_model": dict(self.WATER)}))
+                 for case in fleet]
+        for plain, shared in ((self.plain, self.loaded), (fleet, self.fleet), (flown, self.flown)):
+            self.assertEqual([json.dumps(case) for case in shared], [json.dumps(case) for case in plain])
+            for one, other in zip(shared, plain):
+                self.assertLessEqual(len(pickle.dumps(one, 5)), len(pickle.dumps(other, 5)))
+
+    def test_repeated_parts_are_one_object_only_between_cases(self):
+        first, second, other = self.flown[0], self.flown[1], self.flown[3]
+        for part, key in (("fire", "fuel_grid"), ("fire", "water_mask"), ("fire", "elevation_m")):
+            self.assertIs(first[part][key], second[part][key])
+        self.assertIs(first["observation_schedule"], second["observation_schedule"])
+        self.assertIsNot(first["fire"]["elevation_m"], other["fire"]["elevation_m"])
+        copy = deepcopy(first)  # what is changed in a copy reaches no other case
+        copy["fire"]["water_mask"][0][0] = not copy["fire"]["water_mask"][0][0]
+        copy["fire"]["burn_mask"][0][0] = not copy["fire"]["burn_mask"][0][0]
+        self.assert_unchanged()
+
+    def test_flights_and_copies_leave_every_case_as_it_was(self):
+        for case in self.flown:
+            for _ in flight(case):
+                pass
+            geographic_integrated.run_geographic_integrated(case, "heuristic")
+            for transform in range(1, NUM_TRANSFORMS):
+                augment_scenario(case, transform)
+        for name in sorted(FLEET_VARIANTS):
+            with_variant(self.flown, name)
+        for name in ("drops_fail_10", "wind_x1.25", "dry_x0.5"):
+            with_stress(self.flown, name)
+        self.assert_unchanged()
+
+    @unittest.skipUnless(HAS_TORCH, "requires torch")
+    def test_a_training_step_leaves_every_case_as_it_was(self):
+        import torch
+
+        from pandion.geographic_ppo import train_geographic_ppo
+
+        torch.manual_seed(0)
+        train_geographic_ppo(self.flown, updates=2, episodes_per_update=3, augment=True, input_mode="cells",
+                             action_mode="frontier", action_features=True, measured_intensity=True, vine_states=1, vine_actions=2,
+                             reward_reference="heuristic")
+        self.assert_unchanged()
 
 
 if __name__ == "__main__":
