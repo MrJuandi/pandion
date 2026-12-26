@@ -95,6 +95,18 @@ The simulator and controllers are from `a2c7ad0`. The run used Python 3.12.8, Nu
 
 The staged family check took 34.96 s. Repeating the check with `--family "$OUT/family"` took 41.78 s. The first 480-case shard ran for 34 min 29 s including a 10 min 14 s pause while the full suite used subprocesses. The second shard took 1,431.16 s and the summary took 8.65 s. The full suite ran 962 tests with four skipped in 964.20 s wall time. The focused runs passed five experiment tests in 5.89 s and seven documentation tests in 6.70 s.
 
+## Do the networks keep their place?
+
+The networks trained with the old physics flew 537 training cases of 25 activations under both sets of physics: those that grow by more than 10 ha without aircraft in either. The criterion was written first: a change within ±0.5 ha does not matter for the comparison. Mean hectares minus `finish_limited_heuristic`, three seeds, 95% intervals by activation:
+
+| Networks | Old physics | Corrected | Change |
+|---|---:|---:|---:|
+| D-107 | +0.22 [−0.59, +0.98] | +0.04 [−0.78, +0.81] | −0.18 [−0.42, +0.02] |
+| Step 1, 250 updates | +0.76 [+0.03, +1.50] | +0.65 [−0.15, +1.41] | −0.11 [−0.32, +0.05] |
+| Step 1, 500 updates | −1.36 [−2.13, −0.64] | −1.49 [−2.28, −0.72] | −0.13 [−0.44, +0.13] |
+
+The correction does not change the comparison. The networks learned on almost all of these fires, so the table does not say how good they are on others. Records: `runs/networks-corrected-20261226`.
+
 ## Inputs for training
 
 Join the October family and both sets of new training areas. The assembler verifies case hashes, registered source identity, corrected fields, unique IDs and unique seeds. It checks each case against its 4-pixel-per-cell image and preserves the development, validation and reserved splits. It refuses final-test cases. Set `RUNS` and `PYTHON` as above and use new output directories.

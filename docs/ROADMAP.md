@@ -21,7 +21,7 @@ What Pandion is for, where it stands and what comes next. No dates or results ar
 The order, the cost and the criterion of each step are in [NEXT_TRAINING.md](NEXT_TRAINING.md). The owner decides each training.
 
 1. **How long to train: decided, 500 updates.** They burn 2.1 ha less than 250 on the selection fires, with the same sign in three seeds (D-159).
-2. **The next training, on corrected fires.** The physics is corrected (D-129) and there are 23 more areas (D-153, D-155). The rules have [already flown the corrected cases](../experiments/corrected-family/README.md) and keep their order. The [joined cases and images](../experiments/corrected-family/README.md#inputs-for-training) are ready. The three learned maps have to be fitted again.
+2. **The next training, on corrected fires.** The physics is corrected (D-129) and there are 23 more areas (D-153, D-155). The rules have [already flown the corrected cases](../experiments/corrected-family/README.md) and keep their order. The [joined cases and images](../experiments/corrected-family/README.md#inputs-for-training) are ready. The three learned maps are fitted again, and three seeds are being trained.
 3. **The final test,** once, on ten new difficult areas that nobody has flown, with a [criterion written before](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) and a [program that opens it only once](../experiments/final-test/README.md).
 
 ## Open questions of stage 2
