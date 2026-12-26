@@ -19,6 +19,7 @@ Inside this simulator, with three networks trained from different random seeds (
 - On unseen fires the networks clearly burn less than the **fair rule**, which gets the same observation without the learned maps. Most of that margin is a weakness of the rule: told to take burning cells first (a check made afterwards), it comes within 0.42 ha of them. Part of the rest may come from learned maps the rule lacks (not measured).
 - They are about as good as **direct attack**, which only drops on burning cells.
 - They are **not shown to beat a two-line rule** that finishes a started cell before a new one, on average, on any set of fires, their training fires included.
+- Three more networks, trained twice as long with a corrected simulator and more areas, [tie with that rule too](docs/NEXT_TRAINING.md#step-3-in-detail) (+0.07 ha, on the fires that choose the weights).
 - So a network can learn, without being told, to attack much like a good written rule. That it does better is not shown.
 
 **312 scenarios from two Copernicus activations the networks never saw** (EMSR837, nine separate burnt areas, and EMSR590, one; an activation is one request to the Copernicus emergency mapping service). Areas are mean hectares burned after one hour. The networks burned **35.02 ha**. A negative difference means the networks burn less. Intervals are 95 %.
@@ -42,7 +43,7 @@ Inside this simulator, with three networks trained from different random seeds (
 - **Nothing about imperfect information.** Controllers see the whole grid's fire and the current weather, with no delay or noise (D-49).
 - **The water rules favour direct attack.** Water may fall on burning cells, with no limit on drops per cell, and a cell that is put out never lights again. Crown fire and spotting are not modelled (D-108, D-109).
 - **Few test fires.** Both unseen activations had been used before, and EMSR590 chose the weights of earlier networks. One area, EMSR837 AOI17, is almost one fire repeated 32 times; without it the margins are −3.05 against the fair rule and −0.42 against direct attack.
-- **A known error.** Fire runs too fast on slopes: areas are about 3 % too large, but differences hold ([audit](docs/EVALUATION.md#audit-of-the-simulator-and-the-training-d-128-2026-12-24)). It is corrected for the next training, and there [the rules keep their order](experiments/corrected-family/README.md#results).
+- **A known error.** Fire runs too fast on slopes: areas are about 3 % too large, but differences hold ([audit](docs/EVALUATION.md#audit-of-the-simulator-and-the-training-d-128-2026-12-24)). The latest training has it corrected, and there [the rules keep their order](experiments/corrected-family/README.md#results).
 - **An open question.** An experiment on fires left out of training gave [no clear answer](docs/GENERALISATION_PLAN.md#result-2026-12-25-not-clear) on whether the networks memorised theirs.
 
 ## Try it in two minutes

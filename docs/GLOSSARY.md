@@ -22,7 +22,7 @@ Words the documents use without explaining them. Field names are in [SCENARIO_FO
 - **Candidate:** a cell where a drop is allowed at that moment.
 - **Direct attack:** dropping on cells that are burning, instead of on the ground ahead of them.
 - **Hold limits:** the strongest front that water stops in this simulator: 1,000 kW/m with one drop on a cell and 3,200 kW/m with three. Controllers are not told, except the hold-aware rule.
-- **Corrected physics:** the simulator with the slope error fixed (D-129). The published results do not use it; the next training will.
+- **Corrected physics:** the simulator with the slope error fixed (D-129). The published results do not use it; the training of 2026-12-26 does.
 - **Free water:** the setting of the main configuration: drops may fall on burning cells and there is no limit per cell (D-107).
 - **Replay:** the record of an episode: every decision, drop and burned cell.
 
@@ -31,7 +31,7 @@ Words the documents use without explaining them. Field names are in [SCENARIO_FO
 - **Downwind heuristic** (`heuristic`): drops where the wind pushes the fire most, then on the nearest cell.
 - **Fair rule** (`blind_hold_aware_heuristic`): gets the same observation as the network, without its learned maps. It takes cells without water first, and among them the one next to the weakest flames.
 - **Direct-attack rule:** the fair rule allowed to drop only on burning cells. The tables call it "burning cells only".
-- **Finishing rule** (`finish_urgent_heuristic`): drops only on burning cells, first on the one that has taken most drops and is still alight, and among equals on the one that is weak and has burned longest. The best rule of a search that was not allowed to use the three-drop limit (D-131). `finish_limited_heuristic` is the same rule told that limit: a cell still alight after three drops goes last. It is the reference of the next training (D-146).
+- **Finishing rule** (`finish_urgent_heuristic`): drops only on burning cells, first on the one that has taken most drops and is still alight, and among equals on the one that is weak and has burned longest. The best rule of a search that was not allowed to use the three-drop limit (D-131). `finish_limited_heuristic` is the same rule told that limit: a cell still alight after three drops goes last. It is the reference of every new training (D-146).
 - **Hold-aware rule** (`hold_aware_heuristic`): the downwind heuristic that also knows the hold limits. It is a reference with privileged information, not a fair rival.
 
 ## Training
