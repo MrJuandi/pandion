@@ -152,4 +152,35 @@ PYTHONPATH=. OMP_NUM_THREADS=1 "$PYTHON" experiments/generalisation/fit_maps.py 
 
 The joined family has 2,016 development cases, 24 validation cases and 24 reserved cases. The loaders verified all 2,064 cases against 66 images. The one-process probe collected 7 of the 1,632 eligible cases in 69 s after loading and setup, while a training was running, and wrote about 10 MiB. A linear estimate is **about 4.5 hours and 2.3 GiB** for all eligible cases on one low-priority process. The D-126 collection flew 1,056 cases in 346 s with nine workers on a free machine. Growth and the number of recorded water effects vary by case. The estimate covers collection alone. Records are in `assembly-check.json`, `map-probe-original-water/collected.json` under `OUT`.
 
-After approval, `experiments/generalisation/run_maps.sh --corrected` takes `FAMILY="$OUT/training-family"`, `OUT` and `PYTHON` and runs the full collection and one fit. The corrected `train.sh SEED` launcher takes `RUNS` and `PYTHON`, requires the chosen `UPDATES`, sets `HOLDOUT=""` and `EXCLUDE=EMSR837`, and saves a state per seed. The decision and reporting criterion are in [NEXT_TRAINING](../../docs/NEXT_TRAINING.md#step-3-in-detail).
+The D-158 maps and the 500-update training of this family are in [NEXT_TRAINING](../../docs/NEXT_TRAINING.md#step-3-in-detail), with the decision and reporting criterion. A review of 2026-12-26 found displaced heights in 32 of its areas and a water map fitted with a different slope and wind from the ones the policy reads. The next training uses the baseline below instead. The maps of that family are reproduced only by the code of commit `282cf3f`.
+
+## The corrected baseline
+
+`corrected-baseline-20261226` is the joined family above with the same cases, starts, wind, weather, fuel, water points and seeds.
+
+- **Heights.** The 28 training areas and 4 selection fires whose IGN heights were requested at one value per 100 m cell are read again from the native 25 m grid, bilinearly at the cell centres, as in D-113. The areas come from the terrain source recorded in each case. Only `fire.elevation_m`, `environment.terrain.source`, `provenance.terrain_correction` and the hashes change. The other 23 areas are unchanged, including all the GLO-30 ones. Nothing else stored in a case is derived from heights: slopes and the policy inputs are computed from them in flight.
+- **Left out.** EMSR837, the validation and reserved fires are not in the family, and their cases are not opened.
+- **Comparison areas.** EMSR674, EMSR678, EMSR690, EMSR747, EMSR749, EMSR831, EMSR895, EMSR923, EMSR925 and EMSR931 (all AOI01), listed in `pandion.cems_catalog.COMPARISON_AREAS`, stay in the family to compare networks with the rule. Neither the maps nor the training use them. That leaves 41 training areas and 1,312 cases.
+- **Maps.** The collection excludes the areas above, the selection fires and every final-test activation. The water map reads slope and wind as `pandion.action_features` does, and the three fits test and stop on whole activations. A collection, maps or cached speed samples are reused only if their sources match.
+
+Set `RUNS` and `PYTHON` as above. `heights.py build` downloads 32 crops from the IGN service and needs a new or empty output folder; `verify` compares every case with the previous family and prints the height changes per area.
+
+```sh
+export PYTHONPATH=.
+OLD="$RUNS/corrected-family-20261226"
+OUT="$RUNS/corrected-baseline-20261226"
+for step in build verify; do
+  "$PYTHON" experiments/corrected-family/heights.py "$step" \
+    --old "$OLD/training-family" --images "$OLD/training-images" --out "$OUT"
+done
+FAMILY="$OUT/training-family" OUT="$OUT" DATA="$OUT/map-data" PYTHON="$PYTHON" \
+  experiments/generalisation/run_maps.sh --corrected
+```
+
+## Training
+
+```sh
+UPDATES=500 RUNS="$RUNS" PYTHON="$PYTHON" experiments/corrected-family/train.sh SEED
+```
+
+The launcher reads `training-family`, `training-images` and `maps-all` in `$RUNS/corrected-baseline-20261226`, writes to its `policy` folder and saves a state per seed. `preflight.py` runs first and refuses to start when a case lacks the corrected spread or the record of held drops, the family, images and maps do not carry each other's hashes, a comparison, selection or protected fire is in the training cases or the map data, the training set is not 41 areas of 32 cases, or `UPDATES` is not given.
