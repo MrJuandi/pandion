@@ -213,6 +213,13 @@ results. The cache matches the ordered scenario hashes, rule, source and
 runtime fingerprint, and checks the result hash before reuse. This affects
 only the reference result in the selection report.
 
+Set `ASYNC_SELECTION=1` to let the rollout workers fly a periodic selection
+while the learner runs the next update. They fly the weights saved at the
+scheduled update and record the score against that update. The last selection
+runs before training returns. A stop with a pending selection keeps the
+weights and the pending marker in the training state so it can finish after
+restart.
+
 ### How others do it
 
 Published figures, on other problems and machines. None was measured here.

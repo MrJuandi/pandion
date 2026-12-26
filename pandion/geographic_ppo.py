@@ -995,6 +995,7 @@ def train_geographic_ppo(
     drop_distances: Any = (0,),
     selection_scenarios: list[dict[str, Any]] | None = None,
     eval_every: int = 0,
+    async_selection: bool = False,
     history: list[dict[str, Any]] | None = None,
     update_diagnostics: list[dict[str, Any]] | None = None,
     rollout_envs: int = 1,
@@ -1019,7 +1020,8 @@ def train_geographic_ppo(
     evaluated deterministically every ``eval_every`` updates and at the end; the
     weights with the lowest mean final burned area are restored before
     returning and saved to ``<checkpoint_path>.best``. Each evaluation is appended
-    to ``history`` when given. Each PPO update appends its KL and epoch details
+    to ``history`` when given. With ``async_selection``, CPU rollout workers fly the
+    frozen snapshot during the next PPO update. Each PPO update appends its KL and epoch details
     to ``update_diagnostics`` when given. With ``augment`` (D-65) each episode uses one of the eight rotations/mirrors
     of its scenario, chosen at random. With ``rollout_envs == 1`` and
     ``rollout_workers > 1`` the existing CPU model-copy collector is retained.
@@ -1100,33 +1102,22 @@ def train_geographic_ppo(
     partial_path = Path(f"{checkpoint_path}.partial") if checkpoint_path and checkpoint_every > 0 else None
     best_state: dict[str, Any] | None = None
     best_score = float("inf")
+    pending_selection: tuple[int, dict[str, Any]] | None = None
+    eval_kwargs = {"deterministic": True, "skip_forced": skip_forced, "drop_bonus_per_cell": drop_bonus_per_cell,
+                   **input_options}
 
-    def select(update_number: int) -> None:
+    def selection_tasks(weights: dict) -> list:
+        arrays = {key: value.detach().cpu().numpy() for key, value in weights.items()}
+        return [(build_kwargs, arrays, scenario, {**eval_kwargs, "inference_only": True}, 0)
+                for scenario in selection_scenarios]
+
+    def record_selection(update_number: int, results: list[dict], weights: dict) -> None:
         nonlocal best_state, best_score
-        eval_kwargs = {"deterministic": True, "skip_forced": skip_forced, "drop_bonus_per_cell": drop_bonus_per_cell,
-                       **input_options}
-        if pool is not None:
-            weights = {k: v.detach().cpu().numpy() for k, v in model.state_dict().items()}
-            tasks = [(build_kwargs, weights, scenario, eval_kwargs, 0) for scenario in selection_scenarios]
-            results = [metrics for _, metrics in pool.map(_rollout_task, tasks)]
-        else:
-            model.eval()
-            try:
-                if backend is not None:
-                    _, results = rollout_geographic_batch(
-                        model, selection_scenarios, device=device, rollout_envs=rollout_envs,
-                        backend=backend, **eval_kwargs)
-                else:
-                    with torch.no_grad():
-                        results = [rollout_geographic(model, scenario, device=device, **eval_kwargs)[1]
-                                   for scenario in selection_scenarios]
-            finally:
-                model.train()
         score = sum(r["final_burned_ha"] for r in results) / len(results)
         improved = score < best_score
         if improved:
             best_score = score
-            best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+            best_state = {k: v.detach().clone() for k, v in weights.items()}
             if checkpoint_path:
                 Path(checkpoint_path).parent.mkdir(parents=True, exist_ok=True)
                 _write_training_weights(best_state, Path(f"{checkpoint_path}.best"), training_state)
@@ -1141,6 +1132,29 @@ def train_geographic_ppo(
                   if burning_frontier else "")
         print(f"  [Select @ {update_number}] mean burned {score:.2f} ha{' (best)' if improved else ''}{suffix}", flush=True)
 
+    def select(update_number: int) -> None:
+        weights = model.state_dict()
+        if pool is not None:
+            results = [metrics for _, metrics in pool.map(_rollout_task, selection_tasks(weights))]
+        else:
+            model.eval()
+            try:
+                if backend is not None:
+                    _, results = rollout_geographic_batch(
+                        model, selection_scenarios, device=device, rollout_envs=rollout_envs,
+                        backend=backend, **eval_kwargs)
+                else:
+                    with torch.no_grad():
+                        results = [rollout_geographic(model, scenario, device=device, **eval_kwargs)[1]
+                                   for scenario in selection_scenarios]
+            finally:
+                model.train()
+        record_selection(update_number, results, weights)
+
+    def selection_snapshot(update_number: int) -> tuple[int, dict[str, Any]]:
+        return update_number, {key: value.detach().to(device="cpu", copy=True)
+                               for key, value in model.state_dict().items()}
+
     scaler = RewardScaler(gamma) if reward_scaling else None
     start_update = 0
 
@@ -1151,6 +1165,7 @@ def train_geographic_ppo(
             "losses": losses, "history": history, "diagnostics": update_diagnostics,
             "best_weights": best_state, "best_score": best_score,
             "frontier_truncations": getattr(model, "training_frontier_truncated_decisions", 0),
+            **({"selection_pending": True} if pending_selection is not None else {}),
         })
 
     # Legacy defaults keep per-episode advantage normalization; the improved
@@ -1173,6 +1188,9 @@ def train_geographic_ppo(
                 history[:] = restored["history"]
                 update_diagnostics[:] = restored["diagnostics"]
                 best_state, best_score = restored["best_weights"], restored["best_score"]
+                if restored.get("selection_pending"):
+                    # The saved training weights are also the weights of this selection flight.
+                    pending_selection = selection_snapshot(start_update)
                 if burning_frontier:
                     model.training_frontier_truncated_decisions = restored["frontier_truncations"]
                 restore_rng(restored["rng"], rng_device)
@@ -1332,6 +1350,10 @@ def train_geographic_ppo(
                 random.setstate(before)
                 ahead = {key: pool.submit(_prepare_task, (sc, reward_reference, input_options.get("learned_speed")))
                          for key, sc in following.items()}
+            selection_jobs = []
+            if pending_selection is not None:
+                selection_jobs = [pool.submit(_rollout_task, task)
+                                  for task in selection_tasks(pending_selection[1])]
             diagnostics: dict[str, Any] = {}
             loss = ppo_update_geographic(model, optimizer, batch_records, epochs=ppo_epochs,
                                          minibatches=minibatches, normalize_advantages=batch_normalized,
@@ -1357,11 +1379,18 @@ def train_geographic_ppo(
                   f"update {elapsed - rollout_seconds - vine_seconds:.2f} s]{suffix}",
                   flush=True)
             update_number = update_idx + 1
+            if pending_selection is not None:
+                selected_update, selected_weights = pending_selection
+                record_selection(selected_update, [job.result()[1] for job in selection_jobs], selected_weights)
+                pending_selection = None
             if partial_path is not None and update_number % checkpoint_every == 0:
                 partial_path.parent.mkdir(parents=True, exist_ok=True)
                 _write_training_weights(model.state_dict(), partial_path, training_state)
             if eval_every > 0 and selection_scenarios and (update_number % eval_every == 0 or update_number == updates):
-                select(update_number)
+                if async_selection and pool is not None and update_number < updates:
+                    pending_selection = selection_snapshot(update_number)
+                else:
+                    select(update_number)
             if training_state is not None and (update_number % training_state.every == 0 or update_number == updates):
                 save_state(update_number)
 
@@ -1443,6 +1472,8 @@ def main() -> None:
                              "best weights (D-66)")
     parser.add_argument("--selection-reference", action="store_true",
                         help="report finish_limited_heuristic on the same explicit selection cases")
+    parser.add_argument("--async-selection", action="store_true",
+                        help="fly periodic selection on CPU workers during the next learner update")
     parser.add_argument("--selection-reference-cache", type=Path,
                         help="share a hashed selection reference cache across runs of the same family")
     parser.add_argument("--augment", action="store_true",
@@ -1501,6 +1532,8 @@ def main() -> None:
         parser.error("--selection-reference requires --select and explicit --selection-activations")
     if args.selection_reference_cache is not None and not args.selection_reference:
         parser.error("--selection-reference-cache requires --selection-reference")
+    if args.async_selection and (not args.select or args.rollout_workers < 2 or args.rollout_envs != 1):
+        parser.error("--async-selection requires --select and at least two CPU rollout workers")
     if args.rollout_envs < 1 or args.rollout_workers < 0:
         parser.error("--rollout-envs must be positive and --rollout-workers nonnegative")
     try:
@@ -1590,6 +1623,7 @@ def main() -> None:
                    "scenario_weights": json.loads(args.scenario_weights.read_text()) if args.scenario_weights else None}
     train_options = {**model_options, **ppo_options,
                      "checkpoint_path": args.checkpoint, "checkpoint_every": args.checkpoint_every,
+                     **({"async_selection": True} if args.async_selection else {}),
                      "rollout_envs": args.rollout_envs, "rollout_workers": args.rollout_workers}
     config_report = {"ppo": {"epochs": args.ppo_epochs, "minibatches": args.minibatches,
                              "gae_lambda": args.gae_lambda, "reward_scaling": args.reward_scaling,
@@ -1608,6 +1642,7 @@ def main() -> None:
                      "updates": args.updates, "episodes_per_update": args.episodes_per_update,
                      "training_settings": {"learning_rate": args.lr, "augment": args.augment,
                          "drop_bonus_per_cell": args.drop_bonus, "eval_every": args.eval_every,
+                         **({"async_selection": True} if args.async_selection else {}),
                          "image_checkpoint_chunk": args.image_checkpoint_chunk,
                          "resume_checkpoint_sha256": hashlib.sha256(args.resume.read_bytes()).hexdigest() if args.resume else None}}
     if water_model:
@@ -1623,6 +1658,8 @@ def main() -> None:
 
         np.random.seed(args.seed % 2**32)
         options = {k: v for k, v in vars(args).items() if k not in ("state", "continue_state")}
+        if not args.async_selection:
+            options.pop("async_selection")
         options.pop("selection_reference_cache")
         options["state_every"] = args.state_every or 1
         identity = training_identity(options, splits, device)

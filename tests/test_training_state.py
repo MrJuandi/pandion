@@ -136,6 +136,22 @@ class TestTrainingState(unittest.TestCase):
         self.assertIsNotNone(final["active"]["best_weights"])
         self.assertEqual(len(final["completed_selection"]["reports"]), 1)
 
+    def test_async_selection_resumes_pending_flight_with_same_weights(self):
+        args = ["--select", "--eval-every", "1", "--rollout-workers", "2",
+                "--selection-activations", "EMSR583"]
+        self.run_cli(*args)
+        expected = json.loads(self.report.read_text())
+        weights = torch.load(self.weights, weights_only=True, map_location="cpu")
+        self.state.unlink()
+        self.interrupt(*args, "--async-selection")
+        self.assertTrue(self.read_state()["active"]["selection_pending"])
+        self.run_cli(*args, "--async-selection", "--continue-state")
+        actual = json.loads(self.report.read_text())
+        self.assertEqual(actual["continued_from"], [{"candidate_index": 0, "update": 1}])
+        self.assertEqual(actual["candidates"], expected["candidates"])
+        self.assert_state_equal(torch.load(self.weights, weights_only=True, map_location="cpu"), weights)
+        self.assertNotIn("selection_pending", self.read_state()["active"])
+
     def test_selection_reference_cache_reuses_only_the_same_cases(self):
         scenarios = ppo.load_geographic_split("development", self.root / "family", synthetic=True)
         path = self.root / "reference.sqlite"
