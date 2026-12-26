@@ -96,7 +96,7 @@ class TestCemsCatalog(unittest.TestCase):
             "EMSR895_AOI01", "EMSR906_AOI02", "EMSR907_AOI01", "EMSR923_AOI01", "EMSR925_AOI01",
             "EMSR931_AOI01",
         ))
-        self.assertEqual(len(incidents_for_split("final_test")), 10)
+        self.assertEqual(len(incidents_for_split("final_test")), 22)
         self.assertFalse({a[:7] for a in incidents_for_split("final_test")} & {a[:7] for a in ACTIVATIONS
                                                                                if ACTIVATIONS[a]["default_split"] != "final_test"})
         self.assertEqual(incidents_for_split("validation"), ("EMSR590",))
@@ -178,6 +178,10 @@ class TestCemsCatalog(unittest.TestCase):
                 with self.assertRaises(FileNotFoundError):
                     build_cems_scenario("EMSR921", zip_path, cell_size_m=200.0)
                 scenario = build_cems_scenario("EMSR921", zip_path, cell_size_m=200.0, landcover_path=extract)
+            with patch.dict(ACTIVATIONS["EMSR921"]["products"]["del"],
+                            {**hashes, "layers_sha256": hashes["sha256"], "sha256": "0" * 64}):
+                layers_scenario = build_cems_scenario("EMSR921", zip_path, cell_size_m=200.0, landcover_path=extract)
+            self.assertEqual(layers_scenario, scenario)
             with patch.dict(ACTIVATIONS["EMSR921"]["products"]["del"], {**hashes, "landcover_sha256": "0" * 64}):
                 with self.assertRaisesRegex(ValueError, "CORINE extract SHA-256"):
                     build_cems_scenario("EMSR921", zip_path, cell_size_m=200.0, landcover_path=extract)

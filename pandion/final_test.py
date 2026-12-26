@@ -35,9 +35,12 @@ EXECUTION_KEYS = ("source_sha256", "packages", "python")
 SCHEMA = "pandion-final-test-1"
 # The set-up that the test is about; a recipe or a case with anything else is refused before any flight.
 FLEET_SIZE, HORIZON_S = 2, 3600
-# Student t 0.975 quantiles for 1 through 9 degrees of freedom (at most ten areas/fires).
+# Student t 0.975 quantiles for 1 through 21 degrees of freedom (at most 22 areas/fires).
 T975 = (12.7062047361747, 4.30265272969614, 3.18244630528371, 2.77644510519779,
-        2.57058183563631, 2.44691185114497, 2.36462425159278, 2.30600413520417, 2.26215716274099)
+        2.57058183563631, 2.44691185114497, 2.36462425159278, 2.30600413520417, 2.26215716274099,
+        2.22813885196494, 2.20098516008295, 2.17881282966342, 2.16036865646101,
+        2.14478668791693, 2.13144954555932, 2.11990529922101, 2.10981557783318,
+        2.10092204024096, 2.09302405440826, 2.08596344726584, 2.07961384472766)
 SUCCESS = "The networks met the final-test criterion against the finishing rule."
 LESS = "The networks burned less than the finishing rule but did not meet the final-test criterion."
 NO_ADVANTAGE = "The final test did not establish an advantage over the finishing rule."
@@ -104,8 +107,8 @@ def score(rows: list[dict]) -> dict:
     empty = sorted(area_counts.keys() - area_values.keys())
     if empty:
         raise ValueError("areas without deciding cases: " + ", ".join(empty))
-    if not 2 <= len(area_counts) <= 10:
-        raise ValueError("the t interval needs two to ten mapped areas")
+    if not 2 <= len(area_counts) <= len(T975) + 1:
+        raise ValueError(f"the t interval needs between 2 and {len(T975) + 1} mapped areas")
 
     def summarize(group: list[dict]) -> dict:
         return {

@@ -151,7 +151,7 @@ One set of weights on one split, without comparisons:
 python -m pandion.geographic_ppo --eval --split development --scenarios-dir FAMILY --imagery-dir IMAGERY --checkpoint MODEL.pt --training-report MODEL.json --output runs/evaluation.json
 ```
 
-**Tests that open once.** `python -m pandion.reserved_test` rehearses, opens (once) and scores the reserved test: see [RESERVED_TEST.md](RESERVED_TEST.md#commands). `python -m pandion.final_test` does the same for the [final test](../experiments/final-test/README.md) on the ten new areas. It needs a committed recipe, which does not exist yet.
+**Tests that open once.** `python -m pandion.reserved_test` rehearses, opens (once) and scores the reserved test: see [RESERVED_TEST.md](RESERVED_TEST.md#commands). `python -m pandion.final_test` does the same for the [final test](../experiments/final-test/README.md) on 22 areas. It needs a committed recipe, which does not exist yet.
 
 **Folds.** `python -m pandion.fold_report RUN_DIR [RUN_DIR ...] --output report.json` joins trainings that each left fires out, and refuses reports that are not comparable ([rules](RESEARCH_WORKFLOWS.md#comparable-reports)).
 

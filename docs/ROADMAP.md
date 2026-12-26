@@ -22,7 +22,7 @@ The order, the cost and the criterion of each step are in [NEXT_TRAINING.md](NEX
 
 1. **How long to train: decided, 500 updates.** They burn 2.1 ha less than 250 on the selection fires, with the same sign in three seeds (D-159).
 2. **Training on corrected fires: done, and it did not succeed.** With the physics corrected (D-129), 23 more areas (D-153, D-155) and new learned maps, three networks [average 0.07 ha more than the rule](NEXT_TRAINING.md#step-3-in-detail) on the selection fires; the criterion asked for 1 ha less. The networks of step 1 [keep a lead of 1.1 ha there](../experiments/corrected-family/README.md#why-is-the-lead-of-step-1-not-there), on fires that cannot confirm it. A full review on 2026-12-26 corrected what it found, and [a training from that baseline](NEXT_TRAINING.md#step-5-in-detail) is ready and waits for the owner.
-3. **The final test,** once, on ten new difficult areas that nobody has flown, with a [criterion written before](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) and a [program that opens it only once](../experiments/final-test/README.md).
+3. **The final test,** once, on 22 new difficult areas that nobody has flown, with a [criterion written before](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) and a [program that opens it only once](../experiments/final-test/README.md).
 
 ## Open questions of stage 2
 

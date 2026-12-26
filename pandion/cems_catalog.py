@@ -687,6 +687,103 @@ ACTIVATIONS.update({
         landcover_sha256="ce1a989fb3a385b4187cbc1260b55b8a1f200fdd1a9c52a84216f139dfa86bb0", country="Croatia"),
 })
 
+# D-163: older products are pinned both as delivered and as two GeoJSON layers.
+# These entries use the inventory's rasterized area at 100 m as the reference area.
+# Changing the reference changes the parent hash and would redraw the foci and shifted wind.
+def _older_final_incident(key: str, name: str, country: str, zone: int,
+                          bounds: tuple[float, float, float, float], archive: str,
+                          source_sha256: str, layers_sha256: str, reference_area_ha: float,
+                          cover_sha256: str, version: str, product: str) -> dict[str, Any]:
+    code, aoi = key.split("_")
+    entry = _rapid_mapping_incident(key, code, aoi, name, "", "", zone, bounds, "",
+                                    source_sha256, reference_area_ha, cover_sha256,
+                                    version=version, product=product, country=country,
+                                    default_split="final_test")
+    entry["source_page"] = f"https://mapping.emergency.copernicus.eu/activations/{code}/"
+    entry["products"]["del"].update(
+        vector_filename=archive.rsplit("/", 1)[-1],
+        download_url=f"https://cems-mapping-website.s3.eu-west-1.amazonaws.com/static/activations/{archive}",
+        layers_sha256=layers_sha256,
+    )
+    return entry
+
+
+ACTIVATIONS.update({
+    "EMSR369_AOI01": _older_final_incident(
+        "EMSR369_AOI01", "Makrichori", "Greece", 34,
+        (23.915334024, 38.484920447, 24.026348407, 38.586654933),
+        "EMSR369/EMSR369_AOI01_GRA_PRODUCT_r1_RTP01_v3_vector.zip",
+        "3fb0f8a1560582a745fd1ed4f78a87747b01ce960aac4053e873119c232b086f", "b4abbce0f5f3008198260caf6e70d1282aff00da11b1b9c4d2e1470f0f7eb4c6",
+        494.0, "78d30823c6f4b67220c3b128481a0ac765cbd08c2bce227ae97ec1765e092c46", "v3", "GRA"),
+    "EMSR370_AOI01": _older_final_incident(
+        "EMSR370_AOI01", "Huecija", "Spain", 30,
+        (-2.706, 36.897, -2.6, 36.96833333),
+        "EMSR370/EMSR370_AOI01_GRA_PRODUCT_r1_RTP01_v1_vector.zip",
+        "f061d745d7569c97ff77e3a7c643b5aeb4f3b56f90d71662602ac40ed1077b98", "d0f3c76cc3662cb316b62a17e000bc6d85d2a85b369dd1a5763314088b3cceca",
+        1143.0, "6539decdffc55bd027dcdb084fedf4e62fdd0edec8421b9fe74c06460ec2d71e", "v1", "GRA"),
+    "EMSR373_AOI01": _older_final_incident(
+        "EMSR373_AOI01", "Lecinena", "Spain", 30,
+        (-0.640882, 41.744863, -0.498149, 41.83456),
+        "EMSR373/EMSR373_AOI01_GRA_PRODUCT_r1_RTP01_v2_vector.zip",
+        "753aca64f9afed27ff5ebe59147db0948a3c3f61c66401e1e4e2bc930b742d3e", "11cd058d9062c4025413555aafb19ee6f6ab1ae2141d3c3e7724e3d4db718ef3",
+        868.0, "5a81c2a1ff65d5ef5b9841d51cf64c64caedb8d84a70dfd478d541625b47df28", "v2", "GRA"),
+    "EMSR377_AOI01": _older_final_incident(
+        "EMSR377_AOI01", "Dualchi", "Italy", 32,
+        (8.838996754, 40.197194828, 8.9501004, 40.293427465),
+        "EMSR377/EMSR377_AOI01_GRA_PRODUCT_r1_RTP01_v1_vector.zip",
+        "e316eb88d961b0ea4f0e59bd0ecd2585e0c195072aefd547ad6e95b3684a3801", "bb3ae7fbb241a22bdb6b167843706e35b40ceaab9a9f8e9ef5f07fe52e6528ae",
+        336.0, "1d839e17c74ec80bd6e3ac8cd914e3499405db7ce7905c73a6f51cd81881ee0e", "v1", "GRA"),
+    "EMSR455_AOI01": _older_final_incident(
+        "EMSR455_AOI01", "Drosopigi", "Greece", 34,
+        (22.393139388, 36.634379171, 22.526317306, 36.751590214),
+        "EMSR455/EMSR455_AOI01_DEL_PRODUCT_r1_RTP01_v2_vector.zip",
+        "edab8dfbce951cf37365aed62f1fcd7f8f773fb73f2463eb679a31555e3d2f04", "eea62c695684fe885b64e7b24d25fe65d15d4d9ce18bae6cc14a6d638a1cfd33",
+        1855.0, "72480f2edb546ff3fbee924358a0be9d91806d7cdc092894b34b5987f32c2a55", "v2", "DEL"),
+    "EMSR530_AOI01": _older_final_incident(
+        "EMSR530_AOI01", "Fokida", "Greece", 34,
+        (22.069649, 38.323186, 22.281712, 38.453272),
+        "EMSR530/EMSR530_AOI01_DEL_PRODUCT_r1_RTP01_v1_vector.zip",
+        "b687665d0abf19922c967bba6e16c14adcfd734dacf2fc2e9ea47c940e862a19", "a63a75e080b5259968c6b747e60d57395f67f4ddee41b403114a00d8c6ab04f4",
+        2693.0, "cef1dc5c1d559214e20bd02232dd3501d29f68f5cd427946dc19eddb6083f7c0", "v1", "DEL"),
+    "EMSR539_AOI01": _older_final_incident(
+        "EMSR539_AOI01", "Castro Marim", "Portugal", 29,
+        (-7.69715698, 37.127208122, -7.44147428, 37.388385203),
+        "EMSR539/EMSR539_AOI01_DEL_PRODUCT_r1_RTP01_v1_vector.zip",
+        "cee0c367e52cd9f2103c3bbc2f0db08b837f1493dfab65182321b339b721218c", "8fea830df68888edef57da9987352915398d8b726ae98bb902524e50dd240b61",
+        5958.0, "8e2e41ee087d83a2c2c11f3d59216f56d79fcb3d09000e799eacf8c0dcf80889", "v1", "DEL"),
+    "EMSR540_AOI01": _older_final_incident(
+        "EMSR540_AOI01", "Bilia", "Greece", 34,
+        (23.073925042, 37.969198575, 23.568755062, 38.276289679),
+        "EMSR540/EMSR540_AOI01_DEL_PRODUCT_r1_RTP01_v1_vector.zip",
+        "8c73379b60e5cd5b2a2ae531e82dc3688e9b6b9e12570c62589e777be749500e", "dad97bd3eae83af2c8f0fa1357402002805a5b587418cb63cd59c91388647591",
+        6602.0, "0e7431b5eea5cc1edc70616346687176a0543ab5f8babe80de55b47439298cd5", "v1", "DEL"),
+    "EMSR541_AOI01": _older_final_incident(
+        "EMSR541_AOI01", "Gonfaron", "France", 32,
+        (6.254583175, 43.124600783, 6.738815434, 43.374755365),
+        "EMSR541/EMSR541_AOI01_DEL_PRODUCT_r1_RTP01_v1_vector.zip",
+        "3cfdd5c51e04f78e70304a001bdb367f6069396bf6686a1cc9228ab7863f149b", "ba454328f4748f8b086e3363cb6892d254fb0dce692ba426105299ae831aaf4e",
+        4498.0, "6c1f98a719cbaf3d3326aeeed708de061206e27005706b56c42a0b98e14f4e10", "v1", "DEL"),
+    "EMSR580_AOI01": _older_final_incident(
+        "EMSR580_AOI01", "Sierra Culebra", "Spain", 29,
+        (-6.461632601, 41.780719743, -5.946607211, 42.023651541),
+        "EMSR580/EMSR580_AOI01_GRA_PRODUCT_r1_RTP01_v1_vector.zip",
+        "94fdede5522a041c41a776308cbfe01a736c06937b5c096029029d036635eae9", "8dec905956825dc4edc9a886a2874d9c78fa33f901840e78c141415daf3e4454",
+        25235.0, "bcc6ef4ba088fc75e46d5af3df5babe8f9b5f7722e47f3f3525559430e4f9855", "v1", "GRA"),
+    "EMSR588_AOI01": _older_final_incident(
+        "EMSR588_AOI01", "Itea", "Greece", 34,
+        (22.353474181, 38.414155131, 22.496896055, 38.547456147),
+        "EMSR588/EMSR588_AOI01_GRA_PRODUCT_r1_RTP01_v1_vector.zip",
+        "4556dd5472838d434455170468c3cdb7312b8ffa49eb5d563e46442da4b199a6", "dfa4f1bee7cc6092f7d76c7bfb72639a1224050f47247ffd4f432d76db87d94c",
+        1208.0, "567f0533eace5eb4313161bdb7a32a39bb9f45c414ebebc8e05fafa65af721ae", "v1", "GRA"),
+    "EMSR617_AOI01": _older_final_incident(
+        "EMSR617_AOI01", "Pedro Bernardo", "Spain", 30,
+        (-5.032037, 40.186641, -4.893777, 40.267509),
+        "EMSR617/EMSR617_AOI01_GRA_PRODUCT_r1_RTP01_v2_vector.zip",
+        "898dde5ad07e0c49092051c4c04688b79d4c9dd3caac822475fc7a017b508361", "77e6182044dac3021607384de95c74d4ceb9b7874622179f1950ac3bf8be234c",
+        1498.0, "658cb2f92076861c16d21a98cd247c7511ab1f4880516e78293abc024492f783", "v2", "GRA"),
+})
+
+
 FIXED_SPLIT_INCIDENTS = {
     "validation": ("EMSR590",), "reserved": ("EMSR592", "EMSR600"),
     # D-152. No loader accepts this split: nothing flies here until the recipe and the weights are fixed.
@@ -969,6 +1066,12 @@ def _sea_source(easting_m: float, northing_m: float, shore_clearance_m: float) -
 
 
 SCOOPING_SOURCES: dict[str, list[dict[str, Any]]] = {
+    "EMSR369_AOI01": [_sea_source(761337.19, 4253985.72, 668.9)],
+    "EMSR370_AOI01": [_sea_source(538963.63, 4073498.85, 657.9)],
+    "EMSR455_AOI01": [_sea_source(634775.99, 4058147.47, 683.5)],
+    "EMSR530_AOI01": [_sea_source(601160.23, 4243956.76, 686.2)],
+    "EMSR540_AOI01": [_sea_source(694263.3, 4224886.52, 669.3)],
+    "EMSR588_AOI01": [_sea_source(623110.81, 4255147.32, 675.7)],
     "EMSR578": [
         _osm_source("Pantà de Camarasa", 322486.15, 4643939.15, 551.08, 14160.5, 285.8, "relation/5598197"),
         _osm_source("Pantà de Sant Llorenç de Montgai", 320647.84, 4636430.05, 126.26, 4676.4, 360.5, "relation/6004039"),
@@ -1250,8 +1353,8 @@ def build_cems_scenario(
     if not zip_path.exists():
         raise FileNotFoundError(f"Vector package not found: {zip_path}")
     actual_sha = file_hash(zip_path)
-    if actual_sha != prod_info["sha256"]:
-        raise ValueError(f"{zip_path}: {activation_id} {stage} source ZIP SHA-256 {actual_sha} differs from registered hash {prod_info['sha256']}")
+    if actual_sha not in (prod_info["sha256"], prod_info.get("layers_sha256")):
+        raise ValueError(f"{zip_path}: {activation_id} {stage} source ZIP SHA-256 {actual_sha} differs from registered hash")
 
     _check_zip(zip_path, zip_path)
     with ZipFile(zip_path) as archive:
