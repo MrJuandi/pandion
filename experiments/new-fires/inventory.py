@@ -1,12 +1,16 @@
 """Inventory of wildfires that Pandion does not use yet (docs/NEW_FIRES.md). No aircraft, network or rule flies here.
 
-    inventory.py --out DIR [--limit N] [--clc2018 FILE]
+    inventory.py --out DIR [--limit N] [--clc2018 FILE] [--period FIRST LAST] [--also-used FILE]
 
 Reads the public Copernicus Rapid Mapping catalogue (2023 on), downloads the first delineation of each European
 wildfire area and its CORINE land cover, and applies the criteria of docs/NEW_FIRES.md with the scenario builder of the
 repository. Downloads are kept in DIR/raw, so a stopped run continues where it was. Writes DIR/inventory.json. If the
 CORINE service does not answer or a download does not finish, those areas are left pending and the exit code is 75: run it
 again later. With --clc2018 the land cover is read from that CORINE 2018 GeoPackage and the service is not asked.
+
+With --period (dates before 2023) the activations of those days come from the older activation list and its pages, which
+give the activation time and not the date of the event. The candidates and likely difficult areas of each --also-used
+inventory.json count as used windows.
 """
 from __future__ import annotations
 
@@ -14,18 +18,21 @@ import argparse
 from collections import Counter
 from datetime import datetime, timezone
 from hashlib import sha256
+import html
 from http.client import HTTPException
 from io import BytesIO
 import json
 from math import cos, hypot, radians
 from pathlib import Path
 import random
+import re
+import struct
 import sys
 import time
 import types
 from urllib.error import HTTPError
 from urllib.request import urlopen
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 
 import numpy as np
 
@@ -45,6 +52,11 @@ except ImportError:  # these rules need only numpy, but their modules import the
     del sys.modules["pandion.geographic_ppo"]  # nobody else may find the stand-in
 
 API = "https://rapidmapping.emergency.copernicus.eu/backend/dashboard-api"
+OLDER = "https://mapping.emergency.copernicus.eu/activations"  # the portal before Rapid Mapping: it has every activation
+# The two layers the scenario builder reads. From 2019 they come as GeoJSON or, in a few packages, as Esri JSON beside
+# a shapefile; in 2017 and 2018 only as shapefiles, under other names.
+LAYERS = {"areaOfInterestA": r"areaOfInterestA\w*\.(json|shp)$|area_of_interest(_a)?\.shp$",
+          "observedEventA": r"observedEventA\w*\.(json|shp)$|(observed_event_a|crisis_information_poly(_grading)?)\.shp$"}
 EUROPE = (-10.0, 34.0, 30.0, 72.0)  # west, south, east, north: UTM 29 to 35, inside CORINE 2018
 EUROPEAN_COUNTRIES = {  # as the catalogue names them; the box alone also holds North Africa
     "Albania", "Austria", "Belgium", "Bosnia and Herzegovina", "Bulgaria", "Croatia", "Czech Republic", "Czechia", "Denmark", "Estonia",
@@ -134,6 +146,130 @@ def products(code: str, raw: Path) -> list[dict]:
     return found
 
 
+def whole_page(data: bytes) -> None:
+    if b"</html>" not in data:
+        raise ValueError("page cut short")
+
+
+def zip_or_page(data: bytes) -> None:
+    """The portal holds web pages under the name of a package: asking again does not turn them into one."""
+    (whole_page if data.lstrip().startswith(b"<!DOCTYPE") else whole_zip)(data)
+
+
+def older_activations(raw: Path, first: str, last: str) -> list[dict]:
+    """Rapid Mapping activations of the older list, with the keys of the new one."""
+    path = raw / "activations-older.json"
+    if not path.exists():
+        atomic_write(path, get(f"{OLDER}/api/activations/?limit=5000"))
+    listing = json.loads(path.read_text())
+    if listing["next"]:
+        raise ValueError("the older activation list is cut into pages")
+    return [{"code": a["code"], "category": "Wildfire" if a["category"]["slug"] == "fire" else a["category"]["slug"],
+             "centroid": a["centroid"], "countries": [c["short_name"] for c in a["countries"]], "eventTime": a["activationTime"]}
+            for a in listing["results"] if a["code"].startswith("EMSR") and first <= a["activationTime"][:10] <= last]
+
+
+def older_products(code: str, raw: Path) -> list[dict]:
+    """As ``products``, from the page of an older activation; monitoring and first estimate products are left out."""
+    path = raw / f"{code}.html"
+    if not path.exists():
+        atomic_write(path, get(f"{OLDER}/{code}/", whole_page))
+    page = path.read_text()
+    tabs = re.findall(r'aria-controls="aoi-\d+"\s+aria-selected="\w+">\s*AOI\s*(\d+)\s+(.*?)\s*</a>', page, re.S)
+    places = {int(number): html.unescape(name) for number, name in tabs}
+    links: dict[int, list] = {}
+    for url in re.findall(r'href="(https://[^"]+_vector\.zip)"', page):
+        match = re.match(rf"{code}_(?:AOI)?(\d\d).*?_(DEL_PRODUCT|01DELINEATION_MAP|GRA_PRODUCT|02GRADING_MAP)_.*?v(\d+)_vector",
+                         url.rsplit("/", 1)[1])
+        if match:
+            links.setdefault(int(match[1]), []).append(("DEL" if "DEL" in match[2] else "GRA", -int(match[3]), url))
+    found = []
+    for number in sorted({*places, *links}):
+        ready = sorted(links.get(number, []))  # the delineation before the grading, then the latest version
+        product = {"type": ready[0][0], "downloadPath": ready[0][2], "older": True} if ready else None
+        found.append({"code": code, "aoi": f"AOI{number:02d}", "place": places.get(number, ""), "product": product})
+    return found
+
+
+def dbf_rows(data: bytes) -> list[dict[str, str]]:
+    count, head, size = struct.unpack("<IHH", data[4:12])
+    fields = [(data[at:at + 11].split(b"\0")[0].decode("latin-1"), data[at + 16]) for at in range(32, head - 1, 32)]
+    rows = []
+    for index in range(count):
+        at, row = head + index * size + 1, {}
+        for name, length in fields:
+            row[name] = data[at:at + length].decode("latin-1").strip()
+            at += length
+        rows.append(row)
+    return rows
+
+
+def shapefile_layer(package: ZipFile, name: str) -> dict:
+    """Polygons of a shapefile as GeoJSON in longitude and latitude (ESRI Shapefile Technical Description, 1998).
+
+    Outer rings are clockwise and holes are not. Every polygon of a delineation is burnt area, whatever its attributes
+    say; a grading leaves out those graded "Not Affected". That is what matches the burnt area printed on the 2017 maps.
+    """
+    prj = package.read(name[:-4] + ".prj").decode("latin-1")
+    zone = re.match(r'PROJCS\["WGS_1984_UTM_Zone_(\d+)N"', prj)
+    if not zone and not prj.startswith('GEOGCS["GCS_WGS_1984"'):
+        raise ValueError(f"unknown projection: {prj[:60]}")
+    data, rows = package.read(name), dbf_rows(package.read(name[:-4] + ".dbf"))
+    features, at, index = [], 100, 0
+    while at < len(data):
+        length = 2 * struct.unpack(">I", data[at + 4:at + 8])[0]
+        record, row = data[at + 8:at + 8 + length], rows[index]
+        at, index = at + 8 + length, index + 1
+        kind = struct.unpack("<I", record[:4])[0]
+        if kind == 0 or name.endswith("_grading.shp") and row["grading"] == "Not Affected":
+            continue
+        if kind not in (5, 15, 25):
+            raise ValueError(f"shape type {kind} is not a polygon")
+        parts, total = struct.unpack("<II", record[36:44])
+        starts = [*struct.unpack(f"<{parts}I", record[44:44 + 4 * parts]), total]
+        points = np.frombuffer(record, "<f8", 2 * total, 44 + 4 * parts).reshape(total, 2)
+        polygons, holes = [], []
+        for first, last in zip(starts, starts[1:]):
+            ring = points[first:last]
+            x, y = (ring - ring[0]).T
+            (polygons if np.dot(x[:-1], y[1:]) <= np.dot(x[1:], y[:-1]) else holes).append([ring])
+        low, high = (np.array([end(p[0], axis=0) for p in polygons]).reshape(-1, 2) for end in (np.min, np.max))
+        smallest_first = np.argsort(np.prod(high - low, axis=1))  # a record of 2017 can hold thousands of rings
+        for hole in holes:
+            point = hole[0][:1]
+            boxed = smallest_first[((low <= point) & (point <= high)).all(axis=1)[smallest_first]]
+            around = next((polygons[k] for k in boxed if catalog._points_in_polygon(point, polygons[k][0])[0]), None)
+            (around.append(hole[0]) if around else polygons.append(hole))
+        coordinates = [[[list(utm_to_wgs84(px, py, zone=int(zone[1]))) if zone else [px, py] for px, py in ring.tolist()]
+                        for ring in polygon] for polygon in polygons]
+        features.append({"type": "Feature", "properties": row,
+                         "geometry": {"type": "MultiPolygon", "coordinates": coordinates}})
+    return {"type": "FeatureCollection", "features": features}
+
+
+def older_layers(archive: Path) -> Path:
+    """A small package with the two layers of an older one, both as GeoJSON; the download is kept as it came."""
+    out = archive.with_name(f"{archive.stem}_layers.zip")
+    if out.exists():
+        return out
+    contents = {}
+    with ZipFile(archive) as package:
+        for layer, pattern in LAYERS.items():
+            names = [n for n in package.namelist() if re.search(pattern, n)]
+            geojson = [n for n in names if n.endswith(".json") and json.loads(package.read(n)).get("type") == "FeatureCollection"]
+            shapefiles = [n for n in names if n.endswith(".shp")]
+            if not geojson and not shapefiles:
+                raise ValueError("package without burnt area")
+            contents[f"{layer}.json"] = (package.read(geojson[0]) if geojson
+                                         else json.dumps(shapefile_layer(package, shapefiles[0])).encode())
+    store = BytesIO()
+    with ZipFile(store, "w") as small:
+        for name, content in contents.items():
+            small.writestr(ZipInfo(name), content, compress_type=ZIP_DEFLATED)  # a fixed date, so the same bytes every time
+    atomic_write(out, store.getvalue())
+    return out
+
+
 def bounds_of(archive: Path) -> tuple[float, float, float, float]:
     with ZipFile(archive) as z:
         names = [n for n in z.namelist() if n.endswith(".json")]
@@ -169,7 +305,10 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool, clc2018: Path | N
     key, product = f"{area['code']}_{area['aoi']}", area["product"]
     archive = raw / f"{key}.zip"
     if not archive.exists():
-        atomic_write(archive, get(product["downloadPath"], whole_zip))
+        atomic_write(archive, get(product["downloadPath"], zip_or_page if product.get("older") else whole_zip))
+    download = archive
+    if product.get("older"):
+        archive = older_layers(archive)
     entry = incident(area, archive)
     zone = entry["utm_zone"]
     cover = raw / f"{key}_clc2018.geojson"
@@ -190,7 +329,7 @@ def build(area: dict, raw: Path, row: dict, cover_ready: bool, clc2018: Path | N
         row.update({"centre_lon_lat": list(centre), "utm_zone": zone,
                     "burnt_ha": first["initial_perimeter"]["rasterized_area_ha"], "window_shape": [window["rows"], window["cols"]],
                     "window_burnt_cells": int(np.sum(window["burn_mask"])), "nearest_km": nearest[0], "nearest_used": nearest[1],
-                    "package_sha256": sha256(archive.read_bytes()).hexdigest()})
+                    "package_sha256": sha256(download.read_bytes()).hexdigest()})
         if reasons(row):
             return
         dlat = MAX_WATER_KM / 110.9
@@ -244,7 +383,11 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--limit", type=int, help="only the first activations, to try the command")
     parser.add_argument("--clc2018", type=Path, metavar="FILE", help="CORINE 2018 GeoPackage to read instead of the service")
+    parser.add_argument("--period", nargs=2, metavar=("FIRST", "LAST"), help="activation dates, as 2017-01-01 2022-12-31")
+    parser.add_argument("--also-used", type=Path, action="append", default=[], metavar="FILE", help="an earlier inventory.json")
     args = parser.parse_args()
+    if args.period and not "" < args.period[0] <= args.period[1] < "2023":
+        parser.error("--period takes two dates in order, before 2023")
     if args.clc2018:
         try:  # a tiny box, only to check that the file can be read
             catalog.read_clc2018(args.clc2018, (10.0, 52.0, 10.0001, 52.0001))
@@ -252,11 +395,17 @@ def main() -> None:
             parser.error(str(exc))
     raw = args.out / "raw"
     raw.mkdir(parents=True, exist_ok=True)
-    listing = raw / "activations.json"
-    if not listing.exists():
-        atomic_write(listing, get(f"{API}/public-activations-info/?limit=1000"))
-    activations = json.loads(listing.read_text())["results"]
+    if args.period:
+        activations = older_activations(raw, *args.period)
+    else:
+        listing = raw / "activations.json"
+        if not listing.exists():
+            atomic_write(listing, get(f"{API}/public-activations-info/?limit=1000"))
+        activations = json.loads(listing.read_text())["results"]
     used = {incident_group(name) for name in KNOWN}
+    for earlier in args.also_used:  # only for the distance: their activations are still reviewed
+        KNOWN.update({row["id"]: row["centre_lon_lat"] for row in json.loads(earlier.read_text())["areas"]
+                      if "centre_lon_lat" in row and (not row["rejected"] or row.get("dry_shrub_share", 0) >= LIKELY_DIFFICULT)})
     fires, skipped = [], Counter()
     for item in sorted(activations, key=lambda a: a["code"]):
         lon, lat = map(float, item["centroid"].replace("POINT", "").strip(" ()").split())
@@ -271,15 +420,17 @@ def main() -> None:
             fires.append(item)
     cover_ready = bool(args.clc2018) or cover_service_answers()
     print(f"CORINE read from {args.clc2018}" if args.clc2018 else f"CORINE service answers: {cover_ready}", flush=True)
-    rows, taken = [], {}
+    rows, taken, unlisted = [], {}, []
     for item in fires[:args.limit]:
         try:
-            areas = products(item["code"], raw)
+            areas = (older_products if args.period else products)(item["code"], raw)
         except Pending as reason:  # the page of this fire; the others go on
             rows.append({"id": item["code"], "fire": item["code"], "countries": item["countries"], "event": item["eventTime"][:10],
                          "rejected": [str(reason)]})
             print(item["code"], reason, flush=True)
             continue
+        if not areas:
+            unlisted.append(item["code"])
         for area in areas:
             row = {"id": f"{area['code']}_{area['aoi']}", "fire": area["code"], "place": area["place"],
                    "countries": item["countries"], "event": item["eventTime"][:10]}
@@ -309,6 +460,8 @@ def main() -> None:
                "likely_difficult_areas": sum(r["likely_difficult"] for r in good),
                "likely_difficult_fires": len({r["fire"] for r in good if r["likely_difficult"]}),
                "first_reason_of_rejection": dict(Counter(r["rejected"][0].split(" of EMSR")[0] for r in rows if r["rejected"]))}
+    if args.period:
+        summary.update(period_of_activation=args.period, fires_without_a_listed_area=unlisted)
     record = {"retrieved_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "script_sha256": sha256(Path(__file__).read_bytes()).hexdigest(),
               "summary": summary, "areas": rows}
     atomic_write(args.out / "inventory.json", json.dumps(record, indent=1, ensure_ascii=False))

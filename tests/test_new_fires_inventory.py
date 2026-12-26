@@ -5,6 +5,7 @@ from io import BytesIO, StringIO
 from http.client import IncompleteRead
 import json
 from pathlib import Path
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -206,3 +207,121 @@ class InventoryTests(unittest.TestCase):
         products.assert_called_once_with("EMSR999", self.raw)
         record = json.loads((self.root / "inventory.json").read_text())
         self.assertEqual(record["summary"]["skipped"], {"outside Europe": 1})
+
+
+def shapefile(rows, fields=("grading",)):
+    """Bytes of the .shp and .dbf of polygons given as (rings, attributes)."""
+    shp = bytearray(100)
+    for number, (rings, _) in enumerate(rows, 1):
+        points = [point for ring in rings for point in ring]
+        starts = [sum(map(len, rings[:index])) for index in range(len(rings))]
+        record = struct.pack("<I4d2I", 5, 0, 0, 0, 0, len(rings), len(points))
+        record += struct.pack(f"<{len(starts)}I", *starts) + b"".join(struct.pack("<2d", *point) for point in points)
+        shp += struct.pack(">2I", number, len(record) // 2) + record
+    head = 33 + 32 * len(fields)
+    dbf = bytearray(struct.pack("<4xIHH20x", len(rows), head, 1 + 20 * len(fields)))
+    for name in fields:
+        dbf += struct.pack("<11sc4xB15x", name.encode(), b"C", 20)
+    dbf += b"\r" + b"".join(b" " + b"".join(row[name].encode().ljust(20) for name in fields) for _, row in rows)
+    return bytes(shp), bytes(dbf)
+
+
+def square(west, south, side, clockwise=True):
+    ring = [(west, south), (west, south + side), (west + side, south + side), (west + side, south), (west, south)]
+    return ring if clockwise else ring[::-1]
+
+
+class OlderActivationTests(unittest.TestCase):
+    def setUp(self):
+        self.inventory = load_inventory()
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def package(self, layer, rows, prj='GEOGCS["GCS_WGS_1984"]'):
+        archive = self.root / "EMSR207_AOI01.zip"
+        with ZipFile(archive, "w") as package:
+            for name, content in (("X_area_of_interest", shapefile([([square(0, 40, 1)], {"grading": ""})])), (layer, shapefile(rows))):
+                package.writestr(f"{name}.shp", content[0])
+                package.writestr(f"{name}.dbf", content[1])
+                package.writestr(f"{name}.prj", prj)
+        return archive
+
+    def burnt(self, archive):
+        with ZipFile(self.inventory.older_layers(archive)) as small:
+            self.assertEqual(sorted(small.namelist()), ["areaOfInterestA.json", "observedEventA.json"])
+            return [f["geometry"]["coordinates"] for f in json.loads(small.read("observedEventA.json"))["features"]]
+
+    def test_shapefile_polygons_keep_their_holes_and_only_a_grading_drops_the_unaffected(self):
+        rows = [([square(0, 40, 0.5), square(0.1, 40.1, 0.1, clockwise=False), square(0.6, 40, 0.1)], {"grading": "Highly Damaged"}),
+                ([square(0.8, 40, 0.1)], {"grading": "Not Affected"})]
+        for layer, count in (("X_crisis_information_poly", 2), ("X_crisis_information_poly_grading", 1)):
+            with self.subTest(layer=layer):
+                features = self.burnt(self.package(layer, rows))
+                self.assertEqual([len(polygon) for polygon in features[0]], [2, 1])
+                self.assertEqual(len(features), count)
+                (self.root / "EMSR207_AOI01_layers.zip").unlink()
+
+    def test_projected_shapefile_comes_out_in_longitude_and_latitude(self):
+        archive = self.package("X_observed_event_a", [([square(500000, 4500000, 1000)], {"grading": ""})],
+                               prj='PROJCS["WGS_1984_UTM_Zone_30N",GEOGCS["GCS_WGS_1984"]]')
+        lon, lat = self.burnt(archive)[0][0][0][0]
+        self.assertAlmostEqual(lon, -3, places=6)
+        self.assertTrue(40 < lat < 41)
+
+    def test_esri_json_is_passed_over_for_the_shapefile(self):
+        archive = self.package("X_observedEventA_r1_v2", [([square(0, 40, 0.5)], {"grading": ""})])
+        with ZipFile(archive, "a") as package:
+            package.writestr("X_observedEventA_r1_v2.json", '{"features": [{"geometry": {"rings": []}}]}')
+        self.assertEqual(self.burnt(archive)[0][0][0][0], [0, 40])
+
+    def test_package_without_a_burnt_layer_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "without burnt area"):
+            self.inventory.older_layers(self.package("X_general_information_poly", [([square(0, 40, 1)], {"grading": ""})]))
+
+    def test_page_gives_the_delineation_or_the_grading_of_each_area(self):
+        def tab(number, name):
+            return f'aria-controls="aoi-{number}"\n aria-selected="false">\n AOI{number:02d} {name}\n </a>'
+
+        names = ["EMSR207_01A_02GRADING_MAP_v1", "EMSR207_01A_01DELINEATION_MAP_v1", "EMSR207_01A_01DELINEATION_MAP_v2",
+                 "EMSR207_01A_01DELINEATION_MONIT01_v3", "EMSR207_AOI02_GRA_PRODUCT_r1_RTP01_v1", "EMSR207_AOI03_FEP_PRODUCT_r1_RTP01_v1"]
+        page = tab(1, "Torre de l&#039;Espanyol") + tab(2, "B") + tab(3, "C") + "".join(
+            f'<a href="https://fixture/{name}_vector.zip">' for name in names) + "</html>"
+        (self.root / "EMSR207.html").write_text(page)
+        areas = self.inventory.older_products("EMSR207", self.root)
+        self.assertEqual([(a["aoi"], a["place"], a["product"] and a["product"]["type"]) for a in areas],
+                         [("AOI01", "Torre de l'Espanyol", "DEL"), ("AOI02", "B", "GRA"), ("AOI03", "C", None)])
+        self.assertTrue(areas[0]["product"]["downloadPath"].endswith("01DELINEATION_MAP_v2_vector.zip"))
+
+    def test_period_reads_the_older_list_and_earlier_candidates_count_as_used(self):
+        inv = self.inventory
+        raw = self.root / "raw"
+        raw.mkdir()
+
+        def activation(code, date, category="fire"):
+            return {"code": code, "activationTime": f"{date}T10:00:00", "category": {"slug": category},
+                    "centroid": "POINT (15.5 45.5)", "countries": [{"short_name": "Croatia"}]}
+
+        listed = [activation("EMSR207", "2017-06-18"), activation("EMSN041", "2017-10-30"), activation("EMSR208", "2017-06-20", "flood"),
+                  activation("EMSR100", "2016-07-01"), activation("EMSR633", "2022-09-14")]
+        (raw / "activations-older.json").write_text(json.dumps({"next": None, "results": listed}))
+        earlier = self.root / "earlier.json"
+        earlier.write_text(json.dumps({"areas": [
+            {"id": "kept", "rejected": [], "centre_lon_lat": [1, 41]},
+            {"id": "shrub", "rejected": ["x"], "dry_shrub_share": 0.4, "centre_lon_lat": [2, 41]},
+            {"id": "other", "rejected": ["x"], "dry_shrub_share": 0.1, "centre_lon_lat": [3, 41]},
+            {"id": "unread", "rejected": ["x"]}]}))
+        argv = ["inventory.py", "--out", str(self.root), "--period", "2017-01-01", "2022-12-31", "--also-used", str(earlier)]
+        with (patch("sys.argv", argv), redirect_stdout(StringIO()), patch.object(inv, "cover_service_answers", return_value=False),
+              patch.object(inv, "older_products", return_value=[]) as pages):
+            inv.main()
+        self.assertEqual([call.args[0] for call in pages.call_args_list], ["EMSR207", "EMSR633"])
+        self.assertEqual({"kept", "shrub", "other", "unread"} & set(inv.KNOWN), {"kept", "shrub"})
+        summary = json.loads((self.root / "inventory.json").read_text())["summary"]
+        self.assertEqual(summary["fires_without_a_listed_area"], ["EMSR207", "EMSR633"])
+
+    def test_period_reaching_the_newer_catalogue_is_refused(self):
+        argv = ["inventory.py", "--out", str(self.root), "--period", "2022-01-01", "2023-06-01"]
+        with patch("sys.argv", argv), patch("sys.stderr", StringIO()), self.assertRaises(SystemExit) as result:
+            self.inventory.main()
+        self.assertEqual(result.exception.code, 2)
