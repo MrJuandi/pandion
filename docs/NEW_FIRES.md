@@ -177,7 +177,7 @@ The 12 areas are in the catalogue (`pandion.cems_catalog`): ten in the split `fi
 
 - **32 cases per area,** eight draws of wind and moisture by four of foci, as in the development areas of the current family: 320 for the test and 64 for training. That is twice the 16 of the estimate of [how many areas are needed](NEXT_TRAINING.md#what-a-next-training-has-to-show), which only makes each area more certain.
 - **New draws.** The test cases do not repeat the seeds of the 224 that chose the areas, so an area is not judged with the draws that let it in. The training ones have the seeds that `pandion.geographic_family` gives them together with every development area.
-- **Nothing loads the test.** `load_geographic_split`, which every training and evaluation command uses, refuses `final_test`. The program that opens it once is not written yet.
+- **Nothing loads the test.** `load_geographic_split`, which every training and evaluation command uses, refuses `final_test`. Only [`pandion.final_test`](../experiments/final-test/README.md) can open it, once, and it refuses until the recipe and the weights are committed (D-154). It has not been opened or rehearsed.
 
 Growth without aircraft, in one hour:
 
