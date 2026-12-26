@@ -1278,9 +1278,13 @@ def train_geographic_ppo(
             if augment:
                 from .augmentation import NUM_TRANSFORMS, augment_scenario
                 keys = [(sc["scenario_id"], random.randrange(NUM_TRANSFORMS)) for sc in chosen]
+                # Only the last draw is kept: the next update asks again for the fires it looked ahead to.
+                drawn: dict[tuple[str, int], dict[str, Any]] = {}
                 for sc, key in zip(chosen, keys):
-                    if key not in augmented:
-                        augmented[key] = augment_scenario(sc, key[1])
+                    if key not in drawn:
+                        drawn[key] = augmented[key] if key in augmented else augment_scenario(sc, key[1])
+                augmented.clear()
+                augmented.update(drawn)
                 chosen = [augmented[key] for key in keys]
             return chosen
 
