@@ -1,6 +1,6 @@
 # New fires: which ones could Pandion use?
 
-Criteria written on 2026-12-24, before looking at any candidate. **Status on 2026-12-26: 33 new difficult areas are ready: [10 for the final test and 2 for training](#simulation-without-aircraft-and-draw-2026-12-25), and [21 more for training](#more-training-areas-2026-12-26). Their [cases with the corrected physics](#cases-of-the-corrected-family-2026-12-25) are built. No rule or network has flown the ten of the final test; the rules have flown the first two of training. The [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel. A [list of candidates from 2017 to 2022](#older-fires-2017-to-2022-candidates-only-2026-12-26) was added on 2026-12-26. Its 15 likely difficult areas from 2019 on were then [flown without aircraft](#the-15-older-areas-without-aircraft-2026-12-26): 12 are difficult. They are not in the catalogue or in the test.**
+Criteria written on 2026-12-24, before looking at any candidate. **Status on 2026-12-26:** 22 difficult areas are in the [closed final test](#larger-final-test-2026-12-26), and 23 are for training. The test includes the ten from the first draw and the 12 older difficult areas added by D-163. No rule or network has flown any of the 22.
 
 ## Why
 
@@ -18,7 +18,7 @@ Source: wildfires in the public Copernicus Rapid Mapping catalogue (2023 on, EMS
 4. At least half of the window is burnable.
 5. Two separate ignitions fit in it, by the rule of the current family.
 6. A CL-415 can scoop from water mapped by CORINE within 30 km. In the first two passes only fresh water counted; [since the third](#the-sea-counts-as-water-2026-12-25) the sea counts too.
-7. Its window is at least 10 km from every fire already used, the reserved ones included, and from any candidate accepted before it. EMSR667, EMSR682, EMSR887 and EMSR905 were rejected in D-75 and stay out.
+7. Its window centre is at least 10 km from every window centre already used, the reserved ones included, and from any candidate accepted before it. EMSR667, EMSR682, EMSR887 and EMSR905 were rejected in D-75 and stay out.
 
 **Likely difficult:** at least 30 % of the window is dry shrub (fuel model SH5). Difficult means growth above 50 ha without aircraft, and that needs a simulation; the share of dry shrub is known from the map alone. In the 42 development areas already used (EMSR590 not included), 66 % of the cases are difficult above that share (15 areas) and 9 % below it (27 areas). The threshold was chosen on those same areas, so it is a guide, not a validated predictor.
 
@@ -59,7 +59,7 @@ Written before reading the fuel of any of the 83 areas. The owner approved the f
 
 1. **Choosing.** First by the map: a candidate of the criteria above with at least 30 % of dry shrub. Then by simulation **without aircraft only**: 16 cases per area, made with the recipe of the current family. No rule and no network flies to choose an area.
 2. **Difficult** means that the fire grows **more than 10 ha** without aircraft. An area is difficult if at least 8 of its 16 cases do. The 50 ha used above belong to the map guide, which was measured with them, and do not decide anything here.
-3. **Sharing out.** **About 10 difficult areas are for the final test, drawn at random; the rest are for training.** The fires with difficult areas are sorted by code and shuffled with `random.Random(20261225)`; whole fires go to the test, in that order, until it has at least 10 areas. A fire is never in both sets. If there are 10 areas or fewer, all are for the test.
+3. **Sharing out in the first draw.** **About 10 difficult areas are for the final test, drawn at random; the rest are for training.** The fires with difficult areas are sorted by code and shuffled with `random.Random(20261225)`; whole fires go to the test, in that order, until it has at least 10 areas. A fire is never in both sets. If there are 10 areas or fewer, all are for the test.
 4. **Success.** On the cases of the test that grow more than 10 ha, the networks burn **at least 1 ha less than `finish_limited_heuristic`, with the whole 95 % t interval over mapped areas below 0**. The same interval over fires is reported beside it.
 5. **The test is flown once,** after the recipe and the weights are fixed. Until then no rule or network flies over its areas.
 
@@ -173,9 +173,9 @@ Records: `runs/new-fires-20261224/images-20261225` (`px8` and `px4`).
 
 ## Cases of the corrected family (2026-12-25)
 
-The 12 areas are in the catalogue (`pandion.cems_catalog`): ten in the split `final_test` and two, EMSR678 and EMSR812, in `development`. Their cases have the three corrections of D-129: spread distance along the slope, at least 100 cells where the fire can start (the areas have 288 to 510), and drops on cells that water already holds listed among the known ones.
+The 12 areas of the first draw entered the catalogue (`pandion.cems_catalog`): ten in `final_test` and two, EMSR678 and EMSR812, in `development`. Their cases have the three corrections of D-129: spread distance along the slope, at least 100 cells where the fire can start (the areas have 288 to 510), and drops on cells that water already holds listed among the known ones.
 
-- **32 cases per area,** eight draws of wind and moisture by four of foci, as in the development areas of the current family: 320 for the test and 64 for training. That is twice the 16 of the estimate of [how many areas are needed](NEXT_TRAINING.md#what-a-next-training-has-to-show), which only makes each area more certain.
+- **32 cases per area,** eight draws of wind and moisture by four of foci, as in the development areas of the current family: 320 for the original test pack and 64 for training. That is twice the 16 of the estimate of [how many areas are needed](NEXT_TRAINING.md#what-a-next-training-has-to-show), which only makes each area more certain.
 - **New draws.** The test cases do not repeat the seeds of the 224 that chose the areas, so an area is not judged with the draws that let it in. The training ones have the seeds that `pandion.geographic_family` gives them together with every development area.
 - **Nothing loads the test.** `load_geographic_split`, which every training and evaluation command uses, refuses `final_test`. Only [`pandion.final_test`](../experiments/final-test/README.md) can open it, once, and it refuses until the recipe and the weights are committed (D-154). It has not been opened or rehearsed.
 
@@ -196,7 +196,7 @@ Growth without aircraft, in one hour:
 | EMSR812 AOI01 | Training | 24 | 85 | 338 |
 | EMSR678 AOI01 | Training | 23 | 39 | 311 |
 
-- **219 of the 320 test cases grow more than 10 ha,** and by rule 4 they are the ones that decide. Every area has at least 13.
+- **219 of the 320 original test cases grow more than 10 ha,** and by rule 4 they are the ones that decide. Every area has at least 13.
 - EMSR730 is under half with these draws (13 of 32) and had 10 of 16 before. It stays in the test: areas were chosen once, and changing them now would be choosing again.
 
 **Checked:** the maps, heights, aircraft and water point are those of the cases that chose the areas; the only difference is 0.02 ha of rounding in the surface of a reservoir that is not used. Every case fits its satellite image. One case per area was flown again on another computer, with the same growth in the 12. Records: `runs/new-fires-20261224/corrected-20261225`.
@@ -221,7 +221,7 @@ All 21 areas passed the same Sentinel-2 screen as the earlier areas. Their image
 
 ## Older fires, 2017 to 2022: candidates only (2026-12-26)
 
-**A list from maps that the owner has not accepted.** Nothing entered the catalogue and nothing was simulated. The owner then asked for the fire of the 15 from 2019 on ([below](#the-15-older-areas-without-aircraft-2026-12-26)). The criteria and thresholds above were applied as written, with the CORINE 2018 file, and 10 km from every window already used, reserved, candidate or likely difficult.
+The first inventory used maps alone. The owner then asked to simulate the 15 from 2019 on ([below](#the-15-older-areas-without-aircraft-2026-12-26)). The criteria and thresholds above were applied as written, with the CORINE 2018 file, and 10 km between window centres for areas already used, reserved, candidate or likely difficult.
 
 **Source.** The Rapid Mapping catalogue starts at EMSR656. Older activations are in the [former portal](https://mapping.emergency.copernicus.eu/activations/), whose list gives the activation time and not the date of the event, so the period and the counts below go by activation date. The table gives the event date that each map prints. It has 184 wildfires (EMSR) with a country and a position: 29 outside the search, 20 used or reviewed before and 135 searched, with 284 mapped areas.
 
@@ -262,13 +262,13 @@ Leaving out 2017–2018 altogether, so that none of them takes a place by the 10
 Likely difficult before 2019, kept apart: EMSR305 AOI01 (La Drova, Spain, 66 %), EMSR252 AOI01 (Haute Corse, France, 50 %), EMSR210 AOI03 (El Campillo, Spain, 46 %), EMSR254 AOI03 (Perena de la Ribera, Spain, 43 %) and EMSR213 AOI04 (Avola, Italy, 31 %). Their windows have no burnt cell of class 334, but the file cannot say whether another class already shows the fire.
 
 - **Near training.** 13 of the 15 are in Greece, Spain or Portugal, countries with training areas. Six have a training window within 50 km and two within 30 km: Sierra Culebra (16 km) and Pedro Bernardo (14 km).
-- **What it gives.** With the ten of the present test, 15 more would make 25 if all turned out difficult; [about 31 are needed](#rules-for-choosing-and-using-them-2026-12-25) for 1 ha. The share of dry shrub is a guide, and simulation without aircraft would discard some.
+- **What it gives.** With the ten from the first draw, 15 more would have made 25 if all had turned out difficult; [about 31 are needed](#rules-for-choosing-and-using-them-2026-12-25) for 1 ha. The share of dry shrub is a guide, and simulation without aircraft would discard some.
 
 Records: `runs/new-fires-2017-2022-20261226` (inventory, log and report with every candidate).
 
 ## The 15 older areas without aircraft (2026-12-26)
 
-**Not yet in the test.** The owner asked for the fire of the 15 likely difficult areas from 2019 on, with no aircraft; the five from before 2019 stay out. Nothing entered the catalogue, no area was assigned to testing or training, and no rule or network flew.
+The owner asked to simulate the 15 likely difficult areas from 2019 on without aircraft. The five from before 2019 stayed out. This screen assigned no areas to testing or training.
 
 Recipe of [the third pass](#more-training-areas-2026-12-26), unchanged: corrected physics (D-129), 16 cases per area (eight draws of wind and moisture by two of foci), one hour, at least 100 cells where the fire can start, and rule 2. The seeds are new and were written before flying: parent seeds 474000 to 488007.
 
@@ -292,13 +292,37 @@ Recipe of [the third pass](#more-training-areas-2026-12-26), unchanged: correcte
 
 Median and largest are hectares of growth.
 
-- **12 areas are difficult, in 12 fires; 3 of them need the sea.** With the ten of the present test they would be 22 areas; [about 31 are needed](#rules-for-choosing-and-using-them-2026-12-25) for 1 ha.
+- **12 areas are difficult, in 12 fires; 3 of them need the sea.** The owner later [added all 12 to the test](#larger-final-test-2026-12-26).
 - EMSR617 passes with exactly 8 cases and EMSR516 stays out with 7: with 16 cases, areas near the limit could change side with other draws. The rule is applied as written.
 - **Satellite images:** all 12 difficult areas have a Sentinel-2 scene from before the fire, with the source, dates and cloud screening of `pandion.imagery_acquire`. In 11, one scene fills the window, 14 to 20 days before the activation; EMSR539 takes two. Only the search was made: no colour image was prepared or looked at.
 - **Heights:** IGN for the areas wholly in Spain, Copernicus GLO-30 for the rest. No crop has holes, a flat patch of more than 3 cells or a single cell more than 27 m above or below its four neighbours. No window reaches the sea, so no height at sea level could be checked.
 - **The builder** reads the two-layer copy of each older package (`experiments/new-fires/scenarios.py`), after checking that the download is the one of the inventory.
 
 **Checked:** 64 recorded cases of four areas of the third pass give the same scenario, seed and growth with today's code. One case of each of the 15 areas, built again in a new process from the same heights, gives the same. The burnt cells and dry shrub of every window are those of the inventory. Records: `runs/new-fires-2017-2022-20261226/growth` (seeds, growth by case, heights and scripts).
+
+
+## Larger final test (2026-12-26)
+
+D-163 adds all 12 older difficult areas to the ten from the first draw, before the result of the D-162 training is known. EMSR369, EMSR455 and EMSR540 need the sea. EMSR516 and both areas of EMSR579 stay out. The 22 areas have 32 cases each, for 704 cases. Each new area uses eight fresh draws of wind and moisture by four of the starting foci, with the corrected physics of D-129. The original cases were copied byte for byte.
+
+For the additions, the catalogue pins the original CEMS download, its two-layer GeoJSON copy, and the CORINE extract by SHA-256. The normal builder accepts the two-layer copy as its package input. The older entries use the inventory's area rasterized at 100 m as their reference area. Keep the original ZIP beside the inventory so the conversion can be checked.
+
+Criterion 7 measures distance between window centres. All 22 pass in the check against used windows and each other, and no windows overlap. These pairs have less than 10 km between their edges. Distances in the table are in the pairs' shared UTM zone.
+
+| Final area | Other area | Centres (km) | Edges (km) |
+|---|---|---:|---:|
+| EMSR580 AOI01 | EMSR837 AOI06 | 14.917 | 9.548 |
+| EMSR817 AOI01 | EMSR900 AOI03 | 11.513 | 6.198 |
+| EMSR817 AOI01 | EMSR538 | 12.320 | 6.738 |
+| EMSR540 AOI01 | EMSR673 AOI01 (final test) | 12.220 | 8.209 |
+
+The success rule still uses only cases that grow by more than 10 ha without aircraft. Success means a mean network-minus-rule difference over areas of at most −1 ha and a whole 95 % t interval below zero. For a real 1 ha advantage and a spread of 2 ha between areas, the approximate chance that the interval excludes zero rises from 30 % to 61 %. The −1 ha mean requirement also applies when declaring success.
+
+In the 384 new cases, 276 grew by more than 10 ha without aircraft. All 12 areas still count. EMSR377 has the fewest deciding cases, 9 of 32.
+
+All 12 new images use pre-fire Sentinel-2 scenes, the same search and cloud mask as the original ten, and 8 pixels per cell reduced to 4. EMSR539 uses two scenes from the same day. At both resolutions, all 384 new case grids match their images and the composites have no unfilled pixels. The image pack and the contact sheet of the 12 additions are in `runs/final-test-22-images-20261226`.
+
+The test is still closed and opens once. Records for the additions are in `runs/new-fires-2017-2022-20261226/larger-test`. The updated case pack is `runs/final-test-22-20261226`.
 
 ## Command
 
@@ -307,7 +331,7 @@ experiments/new-fires/run.sh     # PYTHON and OUT can be set; needs only numpy
 experiments/new-fires/run.sh --period 2017-01-01 2022-12-31 --also-used runs/new-fires-third/inventory.json --clc2018 /path/to/U2018_CLC2018_V2020_20u1.gpkg
 ```
 
-`--period` reads the former portal, for activations before 2023; `--also-used` keeps the candidates of an earlier inventory, such as that of the third pass, 10 km away.
+`--period` reads the former portal, for activations before 2023; `--also-used` applies the 10 km centre-distance rule to areas from an earlier inventory, such as the third pass.
 
 ### CORINE from a local file
 

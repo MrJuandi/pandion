@@ -1,8 +1,8 @@
 # Pandion final test
 
 The [final test](../../docs/NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25)
-uses 320 corrected cases across ten mapped areas. It has not been opened or rehearsed.
-The frozen recipe is still pending.
+uses 704 corrected cases across 22 mapped areas (32 per area). It has not been opened or rehearsed.
+The frozen recipe is still pending. The case family is in `runs/final-test-22-20261226`, with the 64 rehearsal cases in its `training` folder. The 704 final-test cases share one manifest in `final-test`. The imagery for a recipe that uses images is in `runs/final-test-22-images-20261226/px4`. Its manifest covers the 22 final areas and the two rehearsal areas.
 
 A case counts if its fire grows by more than 10 ha in the no-aircraft flight.
 Subtract the finishing rule's final burned area from the mean final burned area

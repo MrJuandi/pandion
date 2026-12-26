@@ -167,6 +167,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_without_torch_it_cannot_be_imported_even_by_a_started_process(self):
         result = self.run_suite("--without-torch", test_torch="""
+            from importlib import import_module
             from importlib.util import find_spec
             import subprocess
             import sys
@@ -176,7 +177,7 @@ class RunnerTests(unittest.TestCase):
                 def test_blocked(self):
                     self.assertIsNone(find_spec("torch"))
                     with self.assertRaises(ImportError):
-                        import torch
+                        import_module("torch")
                     child = subprocess.run([sys.executable, "-c", "import torch"], capture_output=True)
                     self.assertNotEqual(child.returncode, 0)
         """)

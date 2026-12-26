@@ -431,10 +431,26 @@ class OpeningTests(unittest.TestCase):
 
 
 class PartitionTests(unittest.TestCase):
-    def test_final_shape_is_320_cases(self):
-        self.assertEqual(len(final.FINAL_AREAS), 10)
+    def test_final_shape_is_22_areas_of_32_cases(self):
+        self.assertEqual(len(final.FINAL_AREAS), 22)
         self.assertEqual(final.CASES_PER_AREA, 32)
         self.assertFalse(set(final.FINAL_AREAS) & set(final.TRAINING_AREAS))
+        areas = tuple(f"INVENTED{i:02d}_AOI01" for i in range(22))
+        entries = [row(area, -2, index=index) for area in areas for index in range(32)]
+        final._check_shape(entries, areas)
+        wrong_area = {**entries[-1], "activation_id": "OTHER_AOI01"}
+        extra_case = row(areas[-1], -2, index=32)
+        for wrong in (entries[:-1], [*entries, extra_case], [*entries[:-1], wrong_area]):
+            with self.assertRaisesRegex(ValueError, "unexpected case shape"):
+                final._check_shape(wrong, areas)
+
+        rows = [row(area, diff) for area, diff in zip(areas, [-3] * 11 + [-1] * 11)]
+        stats = final.score(rows)["deciding"]["network_minus_ha"][final.BASELINE]
+        expected_half_width = 2.07961384472766 / (21 ** 0.5)
+        for group in ("areas", "fires"):
+            low, high = stats[group]["ci95_ha"]
+            self.assertAlmostEqual(low, -2 - expected_half_width)
+            self.assertAlmostEqual(high, -2 + expected_half_width)
 
     def test_general_loader_refuses_final_test(self):
         from pandion.geographic_ppo import load_geographic_split

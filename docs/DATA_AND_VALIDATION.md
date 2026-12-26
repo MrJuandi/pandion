@@ -40,7 +40,7 @@ One activation is one Copernicus request, and it can have several mapped areas. 
 | Main configuration: unseen | EMSR837 (nine areas) and EMSR590, 312 scenarios | Flown many times: they cannot confirm anything new |
 | Reserved test | EMSR592 and EMSR600, 24 scenarios | [Opened once](RESERVED_TEST.md) on 2026-12-24, used up |
 | New, for training | EMSR678 and EMSR812 (D-153), and 21 more (D-155) | Used in the [training of 2026-12-26](NEXT_TRAINING.md#step-3-in-detail). Ten of them are now [set apart to compare](NEXT_TRAINING.md#step-5-in-detail) (D-160) |
-| New, final test | Ten areas (D-152) | [Closed](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25): no rule or network may fly them |
+| New, final test | 22 areas, 704 cases (D-152 and D-163) | [Closed](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25): no rule or network may fly them |
 
 All of EMSR837 and EMSR881 stayed out of the [training of 2026-12-26](NEXT_TRAINING.md#step-3-in-detail).
 

@@ -48,7 +48,7 @@ Words the documents use without explaining them. Field names are in [SCENARIO_FO
 - **Selection:** the fires that choose which stored weights to keep. They are not used to train, but the choice favours them, so a result on them is optimistic. Older documents say **validation**.
 - **Unseen** or **held out:** fires a network neither trained on nor was selected with. For the main configuration they are EMSR837 and EMSR590; the project had used both in earlier comparisons.
 - **Reserved:** two fires, EMSR592 and EMSR600, kept until the end and [flown once](RESERVED_TEST.md). They cannot confirm anything again.
-- **Final test:** ten new difficult areas that no rule or network has flown (D-152). They are opened once, with the next recipe already fixed.
+- **Final test:** 22 difficult areas that no rule or network has flown (D-152 and D-163). They are opened once, with the next recipe already fixed.
 - **Fold:** one repetition of training with some fires left out. With several folds, each fire is judged by a network that never saw it.
 
 ## Results
