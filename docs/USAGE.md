@@ -87,12 +87,15 @@ The script sets every option of `pandion.geographic_ppo` and explains its variab
 python -m pandion.geographic_ppo --smoke --synthetic --scenarios-dir runs/synthetic-family
 ```
 
+The [corrected training launcher](../experiments/corrected-family/README.md#inputs-for-training) sets the state file and requires an explicit update count.
+
 ### Options, by what they change
 
 | Options | Effect |
 |---|---|
 | `--select --candidates N --eval-every N` | Fly the selection fires every N updates and keep the best weights (D-66). `--train` only trains |
 | `--selection-activations`, `--holdout-activation`, `--exclude-activations` | Fires that choose the weights (D-84), fire left out and flown at the end (D-68), fires left out and not flown (D-126) |
+| `--selection-reference` | With `--select` and explicit `--selection-activations`, report `finish_limited_heuristic` on those same cases |
 | `--input-mode image --imagery-dir DIR --thermal --measured-intensity` | Image, thermal band and brightness (D-52, D-58, D-97). `--input-mode cells` is the version without the image |
 | `--learned-speed`, `--learned-hold`, `--learned-burn` | The three learned maps (D-92, D-98, D-100) |
 | `--action-mode frontier --action-features --action-skip` | One drop action per candidate cell, with what is known of it (D-82, D-101, D-104). `parametric`, `spatial` and `tactical` are older |

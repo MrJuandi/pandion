@@ -6,6 +6,7 @@
 # environment (defaults in brackets):
 #   PYTHON   [.venv/bin/python]
 #   RUNS     [runs]           holds the family, the imagery and the learned maps listed in SHA256SUMS
+#   SCENARIOS_DIR, IMAGERY_DIR   default to the October family and px4 imagery under RUNS
 #   OUT      [runs/headline-d107-train]
 #   DEVICE   [auto]           the recorded runs used mps
 #   WORKERS  [9]              rollout workers (seeds 43 and 44 used 5)
@@ -39,8 +40,8 @@ tee ${STATE:+-a} "$LOG" < "$FIFO" &
 TEE_PID=$!
 set +e
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTORCH_ENABLE_MPS_FALLBACK=1 "$PYTHON" -u -m pandion.geographic_ppo --select --candidates 1 \
-  --scenarios-dir "$RUNS/geographic-multi-ignition-family-d73-20261006" \
-  --imagery-dir "$RUNS/geographic-imagery-s2-d73-px4-20261006" \
+  --scenarios-dir "${SCENARIOS_DIR:-$RUNS/geographic-multi-ignition-family-d73-20261006}" \
+  --imagery-dir "${IMAGERY_DIR:-$RUNS/geographic-imagery-s2-d73-px4-20261006}" \
   --device "$DEVICE" --ppo-epochs 4 --minibatches 4 --gae-lambda 0.95 --reward-scaling --target-kl 0.02 \
   --entropy-coef 0.01 --entropy-coef-final 0.001 --input-mode image --thermal --measured-intensity \
   --action-mode frontier --fleet-size 2 --skip-forced --drop-bonus 0 --augment --slot-features \

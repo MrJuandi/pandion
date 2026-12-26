@@ -1396,6 +1396,8 @@ def main() -> None:
     parser.add_argument("--eval-every", type=int, default=0,
                         help="with --select: evaluate on the selection scenarios every N updates and keep the "
                              "best weights (D-66)")
+    parser.add_argument("--selection-reference", action="store_true",
+                        help="report finish_limited_heuristic on the same explicit selection cases")
     parser.add_argument("--augment", action="store_true",
                         help="train on random rotations/mirrors of each scenario (D-65)")
     parser.add_argument("--drop-distances", type=int, nargs="+", default=[0],
@@ -1448,6 +1450,8 @@ def main() -> None:
     team_asked = {name: getattr(args, name) for name in team_defaults if hasattr(args, name)}
     vars(args).update({**team_defaults, **team_asked})
     trains = args.train or args.select or args.smoke or not args.eval
+    if args.selection_reference and (not args.select or not args.selection_activations):
+        parser.error("--selection-reference requires --select and explicit --selection-activations")
     if args.rollout_envs < 1 or args.rollout_workers < 0:
         parser.error("--rollout-envs must be positive and --rollout-workers nonnegative")
     try:
@@ -1786,6 +1790,18 @@ def main() -> None:
             "candidates": candidate_reports,
             **continuation_report(state_options),
         }
+        if args.selection_reference:
+            from .geographic_integrated import run_geographic_integrated
+
+            reference = "finish_limited_heuristic"
+            rows = [{**scenario_entry(scenario), "final_burned_ha": run_geographic_integrated(
+                scenario, reference, _record_observations=False)["outcomes"]["final_burned_ha"]}
+                for scenario in val_scenarios]
+            report["selection_reference"] = {
+                "policy": reference, "rows": rows,
+                "mean_burned_ha": sum(row["final_burned_ha"] for row in rows) / len(rows),
+            }
+            print(f"Selection {reference}: {report['selection_reference']['mean_burned_ha']:.2f} ha")
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             write_report(report, args.output, args.checkpoint, bind_best=selected_best is not None)

@@ -6,7 +6,7 @@ What Pandion is for, where it stands and what comes next. No dates or results ar
 
 - **Question:** can a network decide where to drop water better than a good written rule, inside a conventional fire simulator?
 - **Answer so far:** it is not shown. The three networks of the main configuration (D-107) do about as well as a two-line rule on every set of fires ([results](EVALUATION.md#where-the-evidence-stands)).
-- **There is room to do better.** Orders fixed in advance, found over several possible hours, burn 4.2 ha less than the rule [2.6, 6.2] in hours that the search did not see ([ceiling](../experiments/ceiling/README.md#can-fixed-orders-gain-without-the-exact-weather)).
+- **There is room to do better.** Orders fixed in advance, found over several possible hours, burn 4.2 ha less than the rule [2.6, 6.2] in hours that the search did not see ([ceiling](../experiments/ceiling/README.md#can-fixed-orders-gain-without-the-exact-weather)). With the corrected physics [the room remains](../experiments/ceiling/README.md#is-the-room-still-there-with-the-corrected-physics).
 - **Out of scope** (D-108, D-109): validation against real fires, rekindling, crown fire and spotting. Nothing here says how a real fire would behave.
 
 | Stage | Status |
@@ -20,14 +20,14 @@ What Pandion is for, where it stands and what comes next. No dates or results ar
 
 The order, the cost and the criterion of each step are in [NEXT_TRAINING.md](NEXT_TRAINING.md). The owner decides each training.
 
-1. **How long to train.** Seed 42 met its criterion with 500 updates. Seeds 43 and 44 are being trained.
-2. **The next training, on corrected fires.** The physics is corrected (D-129) and there are 23 more areas (D-153, D-155). The rules have [already flown the corrected cases](../experiments/corrected-family/README.md) and keep their order. The three learned maps have to be fitted again.
+1. **How long to train: decided, 500 updates.** They burn 2.1 ha less than 250 on the selection fires, with the same sign in three seeds (D-159).
+2. **The next training, on corrected fires.** The physics is corrected (D-129) and there are 23 more areas (D-153, D-155). The rules have [already flown the corrected cases](../experiments/corrected-family/README.md) and keep their order. The [joined cases and images](../experiments/corrected-family/README.md#inputs-for-training) are ready. The three learned maps are fitted again, and three seeds are being trained.
 3. **The final test,** once, on ten new difficult areas that nobody has flown, with a [criterion written before](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) and a [program that opens it only once](../experiments/final-test/README.md).
 
 ## Open questions of stage 2
 
 - **Does a network beat `finish_limited_heuristic`?** It is the reference since D-146.
-- **One network or one for each aircraft?** The [comparison](../experiments/teams/README.md) is written and waits for the length of training.
+- **One network or one for each aircraft?** The [comparison](../experiments/teams/README.md) is written, with 500 updates; its four trainings wait for the owner.
 - **Do networks memorise their fires?** The experiment ended [without a clear answer](GENERALISATION_PLAN.md#result-2026-12-25-not-clear), and it will not be repeated.
 - **Do networks hold when drops fail, the wind is stronger or an aircraft is lost?** The rules [keep their order](EVALUATION.md#does-the-finishing-rule-survive-other-conditions-d-130-and-d-132-2026-12-25); the networks have not flown those conditions.
 - **What does each aircraft do?** The [tool](EVALUATION.md#per-aircraft-activity) is ready; the flights on all the development scenarios are not done.
