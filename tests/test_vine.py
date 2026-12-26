@@ -1,7 +1,9 @@
 """Unit tests for branched ("vine") advantages and their PPO integration (D-85, D-88 to D-90)."""
 
+import copy
 import json
 import math
+import os
 import random
 import tempfile
 import unittest
@@ -205,6 +207,63 @@ class TestVineEpisode(unittest.TestCase):
         with patch.object(self.model, "forward", wraps=self.model.forward) as asked:
             vine_episode(self.model, self.scenario, self.actions, chosen, trail=trail, **options)
         asked.assert_not_called()
+
+    def _sharp_model(self):
+        """A policy that all but always takes its best action, so that branches meet what was already asked."""
+        real = self.model._masked
+        return patch.object(self.model, "_masked", lambda logits, mask: real(logits * 1e6, mask))
+
+    def _asks(self, run):
+        """``run()`` and how many times it and its forked branches asked the network."""
+        real = self.model.forward
+        with tempfile.TemporaryFile(buffering=0) as log:
+            def forward(*inputs, **kwargs):
+                os.write(log.fileno(), b".")  # the file is shared with the forked copies
+                return real(*inputs, **kwargs)
+            with patch.object(self.model, "forward", forward):
+                result = run()
+            log.seek(0)
+            return result, len(log.read())
+
+    @unittest.skipUnless(hasattr(os, "fork"), "needs os.fork")
+    def test_branches_do_not_ask_again_after_the_same_decisions(self):
+        options = {"branch_actions": 4, "seed": 5, "skip_forced": True, "drop_bonus_per_cell": 0.0,
+                   "input_mode": "cells"}
+        with self._sharp_model():
+            trail = []
+            torch.manual_seed(0)
+            records, _ = rollout_geographic(self.model, self.scenario, deterministic=False, skip_forced=True,
+                                            input_mode="cells", drop_bonus_per_cell=0.0, trail=trail)
+            actions = [int(r["action"]) for r in records]
+            chosen = [0, len(actions) // 2, len(actions) - 1]
+            def branch(**how):
+                return self._asks(lambda: vine_episode(self.model, self.scenario, actions, chosen, **how, **options))
+            unforked, asked_unforked = branch()
+            forked, asked_forked = branch(snapshot=True)
+            kept, asked_kept = branch(snapshot=True, trail=trail)
+        self.assertEqual(forked, unforked)
+        self.assertEqual(kept, unforked)
+        self.assertEqual(asked_kept, 0)  # every branch stays on the collected decisions
+        self.assertLess(asked_forked, asked_unforked)
+
+    @unittest.skipUnless(hasattr(os, "fork"), "needs os.fork")
+    def test_no_answer_passes_to_another_episode_or_other_weights(self):
+        chosen = [0, len(self.actions) // 2]
+
+        def branch(model, **how):
+            return vine_episode(model, self.scenario, self.actions, chosen, branch_actions=4, seed=5,
+                                skip_forced=True, drop_bonus_per_cell=0.0, input_mode="cells", **how)
+
+        with self._sharp_model():
+            first, asked_first = self._asks(lambda: branch(self.model, snapshot=True))
+            second, asked_second = self._asks(lambda: branch(self.model, snapshot=True))
+        self.assertGreater(asked_first, 0)
+        self.assertEqual((second, asked_second), (first, asked_first))  # the same questions are asked again
+        other = copy.deepcopy(self.model)
+        with torch.no_grad():
+            for weights in other.parameters():
+                weights.add_(torch.randn_like(weights) * 0.3)
+        self.assertEqual(branch(other, snapshot=True), branch(other))
 
     @unittest.skipUnless(hasattr(__import__("os"), "fork"), "needs os.fork")
     def test_a_decision_with_one_sampled_action_is_not_flown_and_keeps_its_advantages(self):
