@@ -270,8 +270,12 @@ The run is inference only. It must give 141 ha for the policy, 152 ha for the fa
 ## Tests
 
 ```sh
-OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m unittest discover -s tests
-ruff check .   # version 0.6.9, as in GitHub
+python tests/run.py                   # every check: lint (ruff 0.6.9, as in GitHub), then every test
+python tests/run.py --without-torch   # as the unit job in GitHub, where PyTorch cannot be imported
+python tests/run.py --jobs 2 -v       # fewer processes, one line per test
+
+# The tests are those of `python -m unittest discover -s tests`, run in separate processes with one
+# numerical thread each. A test that reports no result, or a process that dies, fails the run.
 ```
 
 The same unit suite runs in GitHub Actions for pull requests and for pushes to `main`; a new commit on a pull request stops its older run. The `unit` job checks the standard-fuel path; `unit-rl` also installs CPU PyTorch and requires its import before running the suite. Tests that need a downloaded external source skip when the audited file is absent.
