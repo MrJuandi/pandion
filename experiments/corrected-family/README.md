@@ -1,0 +1,102 @@
+# The corrected training fires
+
+Does the order between the rules change with the corrected physics?
+
+Compare the same training cases under both sets of physics, with the frozen rules, two aircraft and free water. Resample whole Copernicus activations for paired 95% intervals. Nothing is tuned.
+
+## The paired cases
+
+The October family is `geographic-multi-ignition-family-d73-20261006`, made from `geographic-environment-family-d73-20261006`. The current generator seeds the draw from the content of the parent. It draws different foci and wind for these same parents, so its documented command cannot reproduce this family. `build.py` checks the October manifest, the original case hashes and their parent hashes, then applies the corrections to the recorded cases. [Generator usage](../../docs/USAGE.md)
+
+The changed fields are `fire.spread_distance` (now `along_slope`), `water_model.record_held_burning_drops` (now true), `provenance.corrected_family`, `provenance.original_scenario_hash`, `provenance.ignition_candidate_count` and `scenario_hash`. When the original case has no water model, the added field is stored in a new `water_model` object. The alteration is paired by scenario ID and preserves the original seeds, foci, wind, grids and splits.
+
+| Split | October mapped areas retained | Cases |
+|---|---:|---:|
+| Development | 40 | 1,280 |
+| Validation | 1 | 24 |
+| Reserved | 2 | 24 |
+
+EMSR837 AOI17 and EMSR881 each lose 32 cases because they have 21 and 73 eligible starting cells per parent, respectively. Their disposition is pending. The minimum over retained October areas is 148. There are 32 cases per development area, 24 in validation and 12 per reserved area.
+
+Commit `acd6186` changed which land cover is eligible for ignition. Of the 4,173 October foci in 1,392 cases across 45 areas, including the two excluded areas, zero failed today's eligibility rule. The list of affected cases is empty, so the eligible-foci-only comparison gives the same numbers.
+
+The separate EMSR678 AOI01 and EMSR812 AOI01 training folder adds 64 cases and has the same family (`nightjar-geographic-multi-ignition-family-0.2`) and scenario (`nightjar-geographic-scenario-0.2`) schemas. Their experimental seed is 0. The two areas have 415 and 300 eligible starting cells per parent, respectively. Both sets have compatible split entries and disjoint IDs and seeds. The October images still match the 43 retained area grids, and the 64 new cases match their own images. The loader accepts one family directory at a time. The current CLI needs a single manifest and development directory with both sets of cases, and a single imagery manifest and directory for image training. The learned maps still need to be fitted again before training.
+
+## Flights
+
+The paired sample has 896 October cases in 28 mapped areas after excluding EMSR837 and the four selection activations (EMSR719, EMSR632, EMSR892 and EMSR457). It also has all 64 cases from the two new training areas. Validation, reserved and final-test fires were not flown. Each flight used two aircraft and free water on burning cells without a stacking cap. Direct attack used burning targets only. Both finishing rules and the fair rule used their recorded target settings.
+
+October old-physics areas came from `water-free-20261126/results.json` (no aircraft), `rules-20261225/{design,confirmation}` (direct, fair and urgent) and `rules-limited-20261225/training.json` (limited). The recorded no-aircraft run used the water-off configuration and made zero drops. For the new areas, the old-physics counterpart was flown with the two corrected simulator options removed.
+
+The 95% intervals resample whole Copernicus activations while keeping paired cases together (10,000 draws, seed 0). The simulator uses the recorded grids and forcing. Cases from the same activation share a bootstrap draw.
+
+## Results
+
+The order by mean burned area stayed the same. Finish limited burned the least, followed by finish urgent, direct attack and the fair rule. The 960 paired cases cover 30 mapped areas and 25 activations.
+
+| Controller | Old (ha) | Corrected (ha) | Change (ha) |
+|---|---:|---:|---:|
+| No aircraft | 63.82 | 61.87 | −1.95 |
+| Finish limited | 46.58 | 45.12 | −1.46 |
+| Finish urgent | 46.84 | 45.39 | −1.45 |
+| Direct attack | 49.06 | 47.42 | −1.63 |
+| Fair rule | 52.76 | 51.20 | −1.57 |
+
+| Paired difference | Old (ha) | Corrected (ha) | Change in difference (ha) |
+|---|---:|---:|---:|
+| Finish limited − finish urgent | −0.26 [−0.46, −0.09] | −0.27 [−0.47, −0.11] | −0.01 [−0.04, +0.02] |
+| Finish limited − direct attack | −2.48 [−3.65, −1.55] | −2.31 [−3.43, −1.42] | +0.17 [+0.06, +0.33] |
+| Finish limited − fair rule | −6.18 [−7.96, −4.60] | −6.08 [−7.82, −4.54] | +0.10 [−0.01, +0.21] |
+| Finish urgent − direct attack | −2.22 [−3.36, −1.33] | −2.03 [−3.13, −1.19] | +0.18 [+0.06, +0.34] |
+| Finish urgent − fair rule | −5.92 [−7.66, −4.41] | −5.81 [−7.50, −4.34] | +0.12 [+0.00, +0.22] |
+| Fair rule − direct attack | +3.71 [+2.80, +4.71] | +3.77 [+2.85, +4.82] | +0.07 [−0.08, +0.30] |
+
+Without aircraft, 537 old-physics cases and 531 corrected cases grew by more than 10 ha. In the 64 new training cases, 47 crossed that threshold under each physics setting, and the rule order also stayed the same.
+
+EMSR458 had the largest change for each controller, a reduction of 10.09 to 12.66 ha in mean area. EMSR704 and EMSR375 had the next largest changes for every controller. Without aircraft, their mean areas fell by 7.00 and 5.44 ha, respectively. The per-controller area changes and the full two-area comparison are in `flights/summary.md`.
+
+## Reproduction
+
+Set `RUNS` to the input runs directory and `PYTHON` to the repository environment's Python. Run from the repository root. Start with a new output directory.
+
+```sh
+export PYTHONPATH=. OMP_NUM_THREADS=1
+OUT="$RUNS/corrected-family-20261226"
+SRC="$RUNS/geographic-multi-ignition-family-d73-20261006"
+PARENTS="$RUNS/geographic-environment-family-d73-20261006"
+IMAGES="$RUNS/geographic-imagery-s2-d73-px4-20261006"
+NEW_IMAGES="$RUNS/new-fires-20261224/images-20261225/px4"
+
+taskpolicy -b nice -n 19 "$PYTHON" experiments/corrected-family/build.py \
+  --source "$SRC" --parents "$PARENTS" --out "$OUT/family-staged" \
+  --exclude-areas EMSR837_AOI17 EMSR881
+taskpolicy -b nice -n 19 "$PYTHON" experiments/corrected-family/check.py \
+  --runs "$RUNS" --family "$OUT/family-staged" --images "$IMAGES" \
+  --new-images "$NEW_IMAGES" --out "$OUT/check.json"
+mv "$OUT/family-staged" "$OUT/family"
+
+taskpolicy -b nice -n 19 "$PYTHON" -u experiments/corrected-family/fly.py \
+  --runs "$RUNS" --family "$OUT/family" --out "$OUT/flights" --probe
+taskpolicy -b nice -n 19 "$PYTHON" -u experiments/corrected-family/fly.py \
+  --runs "$RUNS" --family "$OUT/family" --out "$OUT/flights" --shards 2 --shard 0 &
+taskpolicy -b nice -n 19 "$PYTHON" -u experiments/corrected-family/fly.py \
+  --runs "$RUNS" --family "$OUT/family" --out "$OUT/flights" --shards 2 --shard 1 &
+wait
+taskpolicy -b nice -n 19 "$PYTHON" experiments/corrected-family/summarize.py \
+  --flights "$OUT/flights" --check "$OUT/check.json"
+taskpolicy -b nice -n 19 "$PYTHON" -m unittest discover -s tests
+taskpolicy -b nice -n 19 "$PYTHON" -m unittest discover -s tests -p test_corrected_family.py
+taskpolicy -b nice -n 19 "$PYTHON" -m unittest discover -s tests -p test_documentation.py
+```
+
+The check records manifest digests, counts by split and area, eligible start cells and the October foci audit in `check.json`. The output under `flights` records per-case hectares, original and corrected hashes, the source of each old result, initial hectares, and the paired summary.
+
+The simulator and controllers are from `a2c7ad0`. The run used Python 3.12.8, NumPy 1.26.4 and Pyretechnics 2026.8.10 on arm64 macOS 26.6.2. The family build took 37.91 s and used 154 MiB of disk space. The 60-case timing probe took 153.28 s and projected 36.2 minutes of flight time on one low-priority process.
+
+The staged family check took 34.96 s. Repeating the check with `--family "$OUT/family"` took 41.78 s. The first 480-case shard ran for 34 min 29 s including a 10 min 14 s pause while the full suite used subprocesses. The second shard took 1,431.16 s and the summary took 8.65 s. The full suite ran 962 tests with four skipped in 964.20 s wall time. The focused runs passed five experiment tests in 5.89 s and seven documentation tests in 6.70 s.
+
+## Proposed documentation
+
+**DECISIONS.** Apply the corrected slope distance and held-drop accounting to the recorded October cases so both physics settings see the same starts and wind. Hold out EMSR837 AOI17 and EMSR881 from the corrected family pending a decision on their starting cells. Keep the two new training areas in their own compatible family.
+
+**NEXT_TRAINING, step 3.** Corrected cases and training-only rule flights are ready. Across 960 paired cases the rule order by mean burned area stayed the same. Before training, assemble the development inputs from both families and fit the learned maps again.
