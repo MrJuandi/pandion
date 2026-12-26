@@ -1,6 +1,6 @@
 # The next training: a proposal
 
-**Status on 2026-12-26: step 1 succeeded with its three seeds, and trainings use 500 updates from now on ([result](#step-1-in-detail)). The three seeds of [step 3](#step-3-in-detail) are being trained since 07:43. The owner decides each later training.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
+**Status on 2026-12-26: step 1 succeeded with its three seeds, and trainings use 500 updates from now on ([result](#step-1-in-detail)). The three seeds of [step 3](#step-3-in-detail), with the corrected physics, tie with the finishing rule, so that step did not succeed. No training is running, and the owner decides each later one.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
 (D-126) ended "not clear" and does not change the order.
 
 ## What is known
@@ -53,7 +53,7 @@ One change at a time, with its criterion written before training.
 |---|---|---|---|
 | 1 | **Twice as long** ([detail](#step-1-in-detail)): the same recipe for 500 updates, against the same one for 250, seed 42 | About 4 hours the two, estimated from the measured update | The two conditions of the detail. Then seeds 43 and 44, about 6.5 hours more. **Done: 500 updates burn 2.09 ha less, with the same sign in the three seeds** |
 | 2 | **One network or two:** the four trainings left of [experiments/teams](../experiments/teams/README.md), with the length that step 1 chooses; its networks are the arm `one` | About 9 hours with the 500 updates chosen, estimated from step 1; not started | Its own criterion |
-| 3 | **The corrected family** ([detail](#step-3-in-detail)). The cases, images and learned maps are ready. **Three seeds are being trained** | About 7 hours for three seeds of 500 updates, plus the maps | At least 1 ha less than the finishing rule on corrected selection cases, with the same sign in all three seeds |
+| 3 | **The corrected family** ([detail](#step-3-in-detail)). **Done, criterion not met: the three seeds average 0.07 ha more than the rule** | 6 h 48 min for three seeds of 500 updates, plus the maps | At least 1 ha less than the finishing rule on corrected selection cases, with the same sign in all three seeds |
 | 4 | **New difficult fires** for the final test, with the [criterion already written](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) | The 320 cases of the corrected family and their images are [ready](NEW_FIRES.md#cases-of-the-corrected-family-2026-12-25). The [program that opens them once](../experiments/final-test/README.md) is written (D-154). Missing: the frozen recipe, its weights and the rehearsal | Needed for any claim, whatever the recipe |
 
 ### Step 1 in detail
@@ -123,16 +123,32 @@ UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 OUT=runs/length-500 STATE=runs/length-500
 
 **Chosen before starting (2026-12-26).** The owner approved this training. It uses 500 updates (D-159) and one network for both aircraft, because step 2 has not been trained. All of EMSR837 and EMSR881 stay out, and so do the other areas screened in `runs/more-training-20261226`.
 
-### Two ideas that need a decision first
+**Result of the three seeds (2026-12-26): the step does not succeed. The networks tie with the rule.** Trained from commit 5a9320e without interruptions, about 2 h 15 min each. Mean hectares on the 128 corrected selection cases, where `finish_limited_heuristic` burns 68.32:
+
+| Seed | Updates 450, 475 and 500 | Their mean | Minus the rule |
+|---|---|---:|---:|
+| 42 | 69.57, 67.94, 67.22 | 68.24 | −0.08 |
+| 43 | 69.23, 68.77, 68.47 | 68.82 | +0.50 |
+| 44 | 68.05, 68.09, 68.16 | 68.10 | −0.22 |
+| **Mean** | | **68.39** | **+0.07** |
+
+- **Both conditions fail:** the mean is not 1 ha below the rule, and one seed burns more than it. The t interval over the three seeds is [−0.88, +1.02]. It covers the luck of training, not other fires.
+- **The 1.05 ha of step 1 does not appear here.** Those networks burned less than the rule on the selection cases with the old physics. The physics, the learned maps and the training areas all changed between the two, so this does not say which one matters.
+- **The best checkpoints do not change the reading.** They burn 67.22, 68.26 and 67.31 ha, but they were chosen on these same fires.
+- **What it does not show:** that no network can do better. [Plans made for several hours](../experiments/ceiling/README.md#is-the-room-still-there-with-the-corrected-physics) still save 5.4 ha on training fires.
+
+The final test stays closed. Records: `runs/corrected-training-20261226` (`run-seeds.sh`, `run-seeds.log`, `check_seed.py`, `500/`).
+
+### An idea that needs a decision first
 
 - **Examples taken from good plans.** The plans of the search are not used for teaching (D-139). Others have done it with success in problems where only the outside is uncertain
   ([RELATED_WORK](RELATED_WORK.md#7-teaching-a-network-with-plans-made-by-someone-who-knows-the-future)). Four small tests did not improve on the rule: see [experiments/ceiling](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans).
-- **What to say if it does not work.** If a longer training does not beat the rule either, the honest conclusion for this simulator is that a simple rule is enough, and the README should say it first.
 
 ## Already tried, not worth repeating as it was
 
 - More branches on the fires that grow (D-89) and more weight for the fast and steep ones (D-103): negative.
 - Letting the network wait only when waiting beats every drop together: not confirmed ([EVALUATION](EVALUATION.md)).
 - Maps fitted with turned copies: not yet (D-140).
+- The same recipe with 500 updates, the corrected physics and 23 more areas: it [ties with the rule](#step-3-in-detail).
 
 The curves and the number of areas are in `runs/training-curves-20261225` (`curves.py`, `power.py` and their outputs).

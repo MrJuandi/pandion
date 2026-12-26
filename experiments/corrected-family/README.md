@@ -107,6 +107,10 @@ The networks trained with the old physics flew 537 training cases of 25 activati
 
 The correction does not change the comparison. The networks learned on almost all of these fires, so the table does not say how good they are on others. Records: `runs/networks-corrected-20261226`.
 
+## Do networks trained on these fires beat the rule?
+
+Not shown. Three seeds of 500 updates average 0.07 ha more than `finish_limited_heuristic` on the 128 corrected selection cases, and the criterion asked for at least 1 ha less. The table and its reading are in [NEXT_TRAINING](../../docs/NEXT_TRAINING.md#step-3-in-detail).
+
 ## Inputs for training
 
 Join the October family and both sets of new training areas. The assembler verifies case hashes, registered source identity, corrected fields, unique IDs and unique seeds. It checks each case against its 4-pixel-per-cell image and preserves the development, validation and reserved splits. It refuses final-test cases. Set `RUNS` and `PYTHON` as above and use new output directories.

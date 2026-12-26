@@ -40,7 +40,7 @@ Every field of the files is in [SCENARIO_FORMAT.md](SCENARIO_FORMAT.md) and ever
 - Cells of 100 m. Each one has a Scott and Burgan fuel code and a height.
 - Pyretechnics gives the Rothermel spread rate and the fireline intensity in each of eight directions, for the wind and moisture of the interval. Pandion joins cell to cell: a front takes the time that the harmonic mean of both cells' speeds gives, also across a change of weather. This join is Pandion's choice, not the propagation method of the library.
 - A cell counts as burned, whole, when the fire reaches it. It is `burning` while its flames last or the fire can still pass to a neighbour, and `burned` afterwards (D-69).
-- **Known error:** the default measures distance on the map, so fire runs too fast on slopes. `fire.spread_distance: "along_slope"` corrects it (D-128, D-129). Every published result uses the default; the next training uses the correction.
+- **Known error:** the default measures distance on the map, so fire runs too fast on slopes. `fire.spread_distance: "along_slope"` corrects it (D-128, D-129). The results of D-107 use the default; the training of 2026-12-26 uses the correction.
 - Not modelled: crown fire, spotting, moisture that changes with the fire, wind bent by the terrain (D-109).
 
 **Water.** A drop empties the tank on one cell.
@@ -68,7 +68,7 @@ Every field of the files is in [SCENARIO_FORMAT.md](SCENARIO_FORMAT.md) and ever
 
 An order is `DROP` on a cell, `RETURN_TO_REFILL` or `HOLD`. `policies.candidate_cells` lists where a drop is allowed, from the observation only.
 
-**Rules:** `heuristic`, `containment_heuristic`, `hold_aware_heuristic`, `blind_hold_aware_heuristic` (the fair rule), `finish_urgent_heuristic`, `finish_dimmest_heuristic` and `finish_limited_heuristic` (the reference of the next training). The [glossary](GLOSSARY.md#rules-used-as-references) says what each one does.
+**Rules:** `heuristic`, `containment_heuristic`, `hold_aware_heuristic`, `blind_hold_aware_heuristic` (the fair rule), `finish_urgent_heuristic`, `finish_dimmest_heuristic` and `finish_limited_heuristic` (the reference of every new training). The [glossary](GLOSSARY.md#rules-used-as-references) says what each one does.
 
 **Networks:** they choose among the same cells.
 

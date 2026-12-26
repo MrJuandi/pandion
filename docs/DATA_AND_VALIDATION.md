@@ -42,7 +42,7 @@ One activation is one Copernicus request, and it can have several mapped areas. 
 | New, for training | EMSR678 and EMSR812 (D-153), and 21 more (D-155) | [Ready](NEW_FIRES.md#more-training-areas-2026-12-26), not trained on |
 | New, final test | Ten areas (D-152) | [Closed](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25): no rule or network may fly them |
 
-Which of the older areas enter the next training, EMSR837 among them, is decided with [that training](NEXT_TRAINING.md#proposed-order).
+All of EMSR837 and EMSR881 stayed out of the [training of 2026-12-26](NEXT_TRAINING.md#step-3-in-detail).
 
 ## Sources
 
