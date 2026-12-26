@@ -7,10 +7,9 @@ import numpy as np
 from pandion.action_features import TARGET_STATE_NAMES, target_state_array
 from pandion.augmentation import NUM_TRANSFORMS, transform_cell, turn_observation
 from pandion.environment import MOISTURE_KEYS
-from pandion.geographic_integrated import thermal_byte
 from pandion.model import HAS_TORCH
 from pandion.parametric_actions import FrontierActionMapper, ParametricActionMapper
-from pandion.policies import candidate_cells, choose_order
+from pandion.policies import choose_order
 from pandion.policy_artifact import inference_config
 from pandion.policy_inputs import GeographicInputTensorizer
 
