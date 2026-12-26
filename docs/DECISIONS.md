@@ -1,6 +1,6 @@
 # Design decisions and open questions
 
-Every settled choice with its reason (D-…) and the open questions (O-…). A row is not rewritten when a later one changes it: the later one says so, and the higher number rules. Rows before D-100 describe the project of their day. The current state is in [ARCHITECTURE.md](ARCHITECTURE.md).
+Every settled choice with its reason (D-…) and the open questions (O-…). A row is not rewritten when a later one changes it, though it may get a dated note: the later one says so, and the higher number rules. Rows before D-100 describe the project of their day. The current state is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 One contract has no number: how seeds, hashes, reports and replays are tied together (2026-10-06), in [RESEARCH_WORKFLOWS.md](RESEARCH_WORKFLOWS.md).
 
