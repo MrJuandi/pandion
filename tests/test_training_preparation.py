@@ -1,5 +1,6 @@
 """Family and map boundaries and the corrected training launcher."""
 from importlib import import_module
+from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -116,6 +117,7 @@ class MapBoundaryTests(unittest.TestCase):
         # Drops on burning cells would add rows whose outcome is already known to the water map.
         self.assertEqual(actual[0]["water_model"], {"record_held_burning_drops": True})
 
+    @unittest.skipUnless(find_spec("torch"), "requires torch")
     def test_corrected_fit_checks_each_map_input_before_fitting(self):
         with TemporaryDirectory() as directory:
             data = Path(directory)
