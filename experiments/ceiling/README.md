@@ -190,3 +190,16 @@ That is far from enough to copy them. The label is noisy too: of 36 equal situat
 | Learned from the rule (control) | +0.32 [+0.12, +0.53] | 35 / 312 / 61 |
 
 Not resolved by the criterion, and no better than the rule. Against the network that learned from the plans of one hour it changes −0.11 ha [−0.76, +0.75]: plans that survive a change of weather are not easier to learn either. As the criterion said beforehand, more of the same is not worth trying without a richer description of each cell. Three readings fail with the same description and the same small network, so they do not prove that the good orders cannot be learned.
+
+### Can the network learn from the shape of the fire?
+
+The result is unresolved. The fourth reading used the same 82 plans for several hours and the same 408 growing training cases across 23 incidents. Each model flew only cases from incidents left out of its fit. The network saw the same 36 numbers for each burning cell plus an 11 × 11 patch of the current fire picture, with the observed wind turned to point to the right. It also saw reflected patches during training. The criterion was written before fitting and flying.
+
+| Difference in hectares | Mean and 95 % bootstrap | Incident mean and 95 % t interval | Better / equal / worse |
+|---|---|---|---|
+| Patch, taught from plans, minus the rule | +0.56 [−0.23, +1.44] | +0.43 [−0.29, +1.16] | 100 / 208 / 100 |
+| Patch, taught from the rule, minus the rule | +0.08 [−0.27, +0.50] | +0.13 [−0.21, +0.47] | 64 / 271 / 73 |
+| Numbers only, taught from plans, minus the rule | +0.86 [+0.18, +1.59] | +0.75 [+0.11, +1.39] | 80 / 215 / 113 |
+| Patch minus numbers only, both taught from plans | −0.29 [−0.81, +0.19] | −0.31 [−0.74, +0.11] | 112 / 223 / 73 |
+
+The rule averaged 80.83 ha and reproduced the area of every case in the third reading. The rule-trained control met the half-hectare limit on the mean. Where a plan chose a different burning cell from the rule, the patch network chose the plan's cell in 24 of 278 decisions from incidents left out of its fit, against 13 for the network with numbers only. The flight intervals leave open whether the patch helps over numbers alone. This is a measurement on training fires with this patch and these small networks. The protocol, fits and single set of flights are in `runs/learn-from-shape-20261226`.

@@ -1,6 +1,6 @@
 # The next training: a proposal
 
-**Status. The first paired result of step 1 is recorded below. The corrected training inputs are ready for [step 3](#step-3-in-detail). The owner decides the remaining work.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
+**Status on 2026-12-26: step 1 is under way. Seed 42 met its criterion ([result](#step-1-in-detail)) and seeds 43 and 44 are being trained. The owner decides each later training.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
 (D-126) ended "not clear" and does not change the order.
 
 ## What is known
@@ -17,7 +17,7 @@
 - **More of the same tuning of rules does not help.** 116 written variants were tried in two rounds; the second found nothing worth flying.
 - **The rule is a little better if it knows the three-drop limit:** 0.27 ha less on the training fires [−0.46, −0.09], 0.35 on selection and 0.02 on the unseen ones
   ([detail](../experiments/rules/README.md#with-the-three-drop-limit)). The networks can learn that limit, so it is the fairer reference.
-- **Copying good plans does not work so far.** [Three readings](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans), the last with plans that survive a change of weather, end no better than the rule.
+- **Copying good plans does not work so far.** [Three readings](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans), the last with plans that survive a change of weather, end no better than the rule. A fourth, which also [looks at the shape of the fire](../experiments/ceiling/README.md#can-the-network-learn-from-the-shape-of-the-fire), did not settle it.
 - **A training is now much shorter.** An update takes 16 s instead of the 37 of the D-126 code, [with the same flights and, on the GPU, the same learning up to rounding](TRAINING_PERFORMANCE.md#second-round-the-same-day-d-148).
 
 ## Had the training finished?
@@ -42,7 +42,7 @@ An earlier attempt to go on from finished weights, with older inputs, gained not
 - **Where:** first on the selection fires, then once on fires that no training and no rule has used. EMSR837 and EMSR590 have been flown many times and can no longer confirm anything.
 - **How much:** at least 1 ha less on the cases that grow over 10 ha, with the t interval over mapped areas below 0.
 - **With how many areas:** taking the spread between today's areas and 16 cases in each, the mean of three networks needs about 6 new areas to show a difference of 3 ha
-  four times out of five, 10 for 2 ha and 31 for 1 ha. A single network needs 7 or 8, 12 to 14 and 42 to 50. There are [10 new difficult areas for the final test](NEW_FIRES.md#simulation-without-aircraft-and-draw-2026-12-25), and [23 new areas for training](NEW_FIRES.md#more-training-areas-2026-12-26).
+  four times out of five, 10 for 2 ha and 31 for 1 ha. A single network needs 7 or 8, 12 to 14 and 42 to 50. There are [10 new difficult areas for the final test](NEW_FIRES.md#simulation-without-aircraft-and-draw-2026-12-25). Training has 23 new ones: 2 of that draw (D-153) and [21 more](NEW_FIRES.md#more-training-areas-2026-12-26) (D-155).
 
 ## Proposed order
 
@@ -50,10 +50,10 @@ One change at a time, with its criterion written before training.
 
 | # | What | Cost | Continue if |
 |---|---|---|---|
-| 1 | **Twice as long** ([detail](#step-1-in-detail)): the same recipe for 500 updates, against the same one for 250, seed 42 | About 4 hours the two, estimated from the measured update | The two conditions of the detail. Then seeds 43 and 44, about 6.5 hours more. **Seed 42 meets both.** The three paired results decide the length |
+| 1 | **Twice as long** ([detail](#step-1-in-detail)): the same recipe for 500 updates, against the same one for 250, seed 42 | About 4 hours the two, estimated from the measured update | The two conditions of the detail. Then seeds 43 and 44, about 6.5 hours more. **Seed 42 meets both**; seeds 43 and 44 are being trained |
 | 2 | **One network or two:** the four trainings left of [experiments/teams](../experiments/teams/README.md), with the length that step 1 chooses; its networks are the arm `one` | About 4.5 hours with 250 updates or 8.6 with 500, estimated from step 1; not started | Its own criterion |
 | 3 | **The corrected family** ([detail](#step-3-in-detail)). The joined cases and images are ready. The learned maps need a fresh fit. | About 3 h 21–39 min at 250 updates or 6 h 27 min at 500 for three seeds, plus the maps | At least 1 ha less than the finishing rule on corrected selection cases, with the same sign in all three seeds |
-| 4 | **New difficult fires** for the final test, with the [criterion already written](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) | The 320 cases of the corrected family and their images are [ready](NEW_FIRES.md#cases-of-the-corrected-family-2026-12-25). Missing: the program that opens them once | Needed for any claim, whatever the recipe |
+| 4 | **New difficult fires** for the final test, with the [criterion already written](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) | The 320 cases of the corrected family and their images are [ready](NEW_FIRES.md#cases-of-the-corrected-family-2026-12-25). The [program that opens them once](../experiments/final-test/README.md) is written (D-154). Missing: the frozen recipe, its weights and the rehearsal | Needed for any claim, whatever the recipe |
 
 ### Step 1 in detail
 
@@ -106,7 +106,7 @@ UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 OUT=runs/length-500 STATE=runs/length-500
 ### Two ideas that need a decision first
 
 - **Examples taken from good plans.** The plans of the search are not used for teaching (D-139). Others have done it with success in problems where only the outside is uncertain
-  ([RELATED_WORK](RELATED_WORK.md#7-teaching-a-network-with-plans-made-by-someone-who-knows-the-future)). Three small tests did not improve on the rule: see [experiments/ceiling](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans).
+  ([RELATED_WORK](RELATED_WORK.md#7-teaching-a-network-with-plans-made-by-someone-who-knows-the-future)). Four small tests did not improve on the rule: see [experiments/ceiling](../experiments/ceiling/README.md#can-a-network-learn-from-the-plans).
 - **What to say if it does not work.** If a longer training does not beat the rule either, the honest conclusion for this simulator is that a simple rule is enough, and the README should say it first.
 
 ## Already tried, not worth repeating as it was

@@ -6,7 +6,7 @@ Compare the same training cases under both sets of physics, with the frozen rule
 
 ## The paired cases
 
-The October family is `geographic-multi-ignition-family-d73-20261006`, made from `geographic-environment-family-d73-20261006`. The current generator seeds the draw from the content of the parent. It draws different foci and wind for these same parents, so its documented command cannot reproduce this family. `build.py` checks the October manifest, the original case hashes and their parent hashes, then applies the corrections to the recorded cases. [Generator usage](../../docs/USAGE.md)
+The October family is `geographic-multi-ignition-family-d73-20261006`, made from `geographic-environment-family-d73-20261006`. The current generator seeds the draw from the content of the parent. It draws different foci and wind for these same parents, so its documented command cannot reproduce this family. `build.py` checks the October manifest, the original case hashes and their parent hashes, then applies the corrections to the recorded cases. [Generator usage](../../docs/USAGE.md#build-scenarios)
 
 The changed fields are `fire.spread_distance` (now `along_slope`), `water_model.record_held_burning_drops` (now true), `provenance.corrected_family`, `provenance.original_scenario_hash`, `provenance.ignition_candidate_count` and `scenario_hash`. When the original case has no water model, the added field is stored in a new `water_model` object. The alteration is paired by scenario ID and preserves the original seeds, foci, wind, grids and splits.
 
@@ -16,7 +16,7 @@ The changed fields are `fire.spread_distance` (now `along_slope`), `water_model.
 | Validation | 1 | 24 |
 | Reserved | 2 | 24 |
 
-EMSR837 AOI17 and EMSR881 each lose 32 cases because they have 21 and 73 eligible starting cells per parent, respectively. Their disposition is pending. The minimum over retained October areas is 148. There are 32 cases per development area, 24 in validation and 12 per reserved area.
+EMSR837 AOI17 and EMSR881 each lose 32 cases because they have 21 and 73 eligible starting cells per parent, respectively. Whether they enter is not decided (2026-12-26). The minimum over retained October areas is 148. There are 32 cases per development area, 24 in validation and 12 per reserved area.
 
 Commit `acd6186` changed which land cover is eligible for ignition. Of the 4,173 October foci in 1,392 cases across 45 areas, including the two excluded areas, zero failed today's eligibility rule. The list of affected cases is empty, so the eligible-foci-only comparison gives the same numbers.
 

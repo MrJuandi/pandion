@@ -1,12 +1,12 @@
 # New fires: which ones could Pandion use?
 
-Criteria written on 2026-12-24, before looking at any candidate. **Status: 12 new difficult areas are ready: [10 for the final test and 2 for training](#simulation-without-aircraft-and-draw-2026-12-25). Their [cases with the corrected physics](#cases-of-the-corrected-family-2026-12-25) are built. No rule or network has flown over them. The [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel.**
+Criteria written on 2026-12-24, before looking at any candidate. **Status on 2026-12-26: 33 new difficult areas are ready: [10 for the final test and 2 for training](#simulation-without-aircraft-and-draw-2026-12-25), and [21 more for training](#more-training-areas-2026-12-26). Their [cases with the corrected physics](#cases-of-the-corrected-family-2026-12-25) are built. No rule or network has flown the ten of the final test; the rules have flown the first two of training. The [rules for using them](#rules-for-choosing-and-using-them-2026-12-25) were written before reading any fuel.**
 
 ## Why
 
 The two reserved fires have been opened ([RESERVED_TEST.md](RESERVED_TEST.md)) and cannot serve as a test again. Whatever the [generalisation check](GENERALISATION_PLAN.md) says, more difficult fires are needed: to confirm the advantage of D-107 on new ground, or to train on more variety. The search covers all of Europe, because few unused fires are left in mainland Spain.
 
-This is only an inventory. No aircraft, network or rule flies over a candidate, and none is assigned to testing or training until the owner decides.
+It began as an inventory: no aircraft, network or rule flies over a candidate, and none is assigned to testing or training until the owner decides.
 
 ## Criteria
 
@@ -177,7 +177,7 @@ The 12 areas are in the catalogue (`pandion.cems_catalog`): ten in the split `fi
 
 - **32 cases per area,** eight draws of wind and moisture by four of foci, as in the development areas of the current family: 320 for the test and 64 for training. That is twice the 16 of the estimate of [how many areas are needed](NEXT_TRAINING.md#what-a-next-training-has-to-show), which only makes each area more certain.
 - **New draws.** The test cases do not repeat the seeds of the 224 that chose the areas, so an area is not judged with the draws that let it in. The training ones have the seeds that `pandion.geographic_family` gives them together with every development area.
-- **Nothing loads the test.** `load_geographic_split`, which every training and evaluation command uses, refuses `final_test`. The program that opens it once is not written yet.
+- **Nothing loads the test.** `load_geographic_split`, which every training and evaluation command uses, refuses `final_test`. Only [`pandion.final_test`](../experiments/final-test/README.md) can open it, once, and it refuses until the recipe and the weights are committed (D-154). It has not been opened or rehearsed.
 
 Growth without aircraft, in one hour:
 

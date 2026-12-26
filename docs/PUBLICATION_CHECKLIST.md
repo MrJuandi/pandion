@@ -1,6 +1,6 @@
-# Checklist before publishing the GitHub repository
+# Checklist before publishing files
 
-The owner will decide when to publish the repository after reviewing it. Git history exists locally and an `origin` remote is configured; the repository is public on GitHub (checked 2026-12-24).
+The code and the documents are already public on GitHub (checked on 2026-12-24). The trained weights, the scenarios and the images are not. This is what is left before publishing them; the owner decides when.
 
 ## Ownership and rights
 
@@ -13,7 +13,7 @@ The owner will decide when to publish the repository after reviewing it. Git his
 
 ## Technical quality
 
-- [x] README commands match working code as of 2026-09-27; commands were executed locally. New commands require a fresh check.
+- [x] The commands of the README work (run on 2026-12-26). A new command needs its own check.
 - [x] CI runs the standard-library unit suite on push and pull request. External-data tests skip when their raw source is absent.
 - [x] Configuration, seeds, source versions, and expected outputs are documented for the headline result ([REPRODUCING.md](REPRODUCING.md), D-107 since 2026-12-24). Publishing its checkpoints and data is still open.
 - [ ] No large generated checkpoints, private data, credentials, caches, or local paths are committed.
@@ -26,4 +26,4 @@ The owner will decide when to publish the repository after reviewing it. Git his
 - [ ] Screenshots show actual application behavior and identify the version/scenario.
 - [ ] Authorship and project metadata reflect the actual human contributors.
 - [ ] Local working instructions and tool configuration are absent from the staged files.
-- [ ] Review the final repository diff and metadata before publishing.
+- [ ] Review the files and their metadata before publishing. Three recorded files hold paths of the computer where they were made; the [package](REPRODUCING.md#main-configuration-d-107) carries clean copies.
