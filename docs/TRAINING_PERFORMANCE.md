@@ -321,6 +321,16 @@ Measured on a MacBook Pro with a 4-core Intel i5 and 8 GB, PyTorch 2.2.2 on the 
 
 The samples of the water and arrival maps are made during the flights of `collect`, not by a loop of this kind over cells without a sample, so they are unchanged.
 
+## Shared flights for map collection
+
+The speed, hold and arrival readers now share a flight within one scenario
+when the policy and its random choices are the same. The hold and arrival
+readers still choose their own samples. Each recording is released after its
+readers have extracted their rows. A training case with six speed, three hold
+and four arrival requests needs eight flights. A speed-only case still needs six.
+Collection writes each reader's original row order and keeps the existing
+input and output hashes.
+
 ## Recorded flights copy less (2026-12-27)
 
 A recorded flight used to deep copy the whole observation at every decision. The simulator builds each observation anew, except the two lists of water drops, which keep growing. So the replay now keeps the observation itself and copies only those two lists. `tests/test_performance_equivalence.py` compares every record, after the flight, with the observation as it was at its decision, and fails if anything writes on one later.
