@@ -163,6 +163,41 @@ class AssemblyTests(unittest.TestCase):
 
 
 class MapBoundaryTests(unittest.TestCase):
+    def test_map_collection_matches_separate_flights_in_original_order(self):
+        from pandion.geographic_family import build_synthetic_cems_fixture, generate_geographic_scenario
+        from pandion import geographic_integrated
+        from pandion.geographic_split import with_fleet
+
+        fixture = build_synthetic_cems_fixture("EMSR101", rows=40, cols=40)
+        case = with_fleet([generate_geographic_scenario(fixture, 0, "development", horizon_s=1200)], 2)[0]
+        fire = case["fire"]
+        fire["elevation_m"] = [[float(r + c) for c in range(40)] for r in range(40)]
+        case["environment"] = {"schema_version": "nightjar-environment-0.1",
+                               "weather_mode": "synthetic_intervals", "forcing": [
+            {"start_s": 0, "end_s": fire["horizon_s"], "available_at_s": 0,
+             "midflame_wind_to_m_s": fire["wind_to_m_s"], "moisture": fire["moisture"]}]}
+        run = geographic_integrated.run_geographic_integrated
+        cell = float(case["grid"]["cell_size_m"])
+        speed = [maps._speed_sample(run(case, policy, policy_seed=seed, _record_observations=False), cell)
+                 for policy, seed in maps.SPEED_RUNS]
+        oriented = []
+        hold = [row for policy in maps.HOLD_RULES for row in maps._hold_rows(case, policy, oriented)]
+        arrival = [row for j, policy in enumerate(maps.ARRIVAL_RULES)
+                   for row in maps._arrival_grids(case, policy, 100 + (4 * 3 + j) % 5)]
+        expected = {"id": case["scenario_id"], "fire": case["activation_id"],
+                    "speed": maps._speed_record(case, speed), "hold_oriented": oriented, "hold": hold,
+                    "arrival": arrival}
+        self.assertTrue(arrival)
+        with patch.object(geographic_integrated, "run_geographic_integrated", wraps=run) as flights:
+            actual = maps._fly((case, 3, True))
+            self.assertEqual(pickle.dumps(actual), pickle.dumps(expected))
+            self.assertEqual(flights.call_count, 8)
+            flights.reset_mock()
+            actual = maps._fly((case, 3, False))
+            self.assertEqual(pickle.dumps(actual), pickle.dumps({k: expected[k] for k in ("id", "fire", "speed")}))
+            self.assertEqual(flights.call_count, 6)
+            self.assertTrue(all(not call.kwargs["_record_observations"] for call in flights.call_args_list))
+
     def test_corrected_collection_excludes_every_protected_fire_before_fleet_setup(self):
         cases = [{"activation_id": area, "fire": {"spread_distance": "along_slope"},
                   "water_model": {"record_held_burning_drops": True}} for area in (*PROTECTED, "EMSR365")]
