@@ -162,9 +162,10 @@ class InputRobustnessTests(unittest.TestCase):
             return np.full((bands, grid["height"], grid["width"]), 4, dtype=np.uint8)
 
         responses = [BytesIO(b'{"activationTime":"2023-09-01T00:00:00Z"}'), BytesIO(json.dumps({"features": [scene]}).encode()),
-                     TimeoutError("timed out")]
+                     *[TimeoutError("timed out")] * (imagery_acquire.HTTP_RETRIES + 1)]  # it never answers again
         with patch.object(imagery_acquire, "_read_aligned", side_effect=raster), \
-                patch.object(imagery_acquire, "urlopen", side_effect=responses), redirect_stdout(StringIO()):
+                patch.object(imagery_acquire, "urlopen", side_effect=responses), redirect_stdout(StringIO()), \
+                patch.object(imagery_acquire.time, "sleep"):
             self.cli_error(imagery_acquire.main, [source, output], "timed out")
         self.assertFalse(output.exists())
 

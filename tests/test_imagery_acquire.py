@@ -2,12 +2,19 @@
 
 from contextlib import redirect_stdout
 from hashlib import sha256
-from io import StringIO
+from http.client import IncompleteRead
+from importlib.util import find_spec
+from io import BytesIO, StringIO
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
+import threading
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError, URLError
 
 import numpy as np
 
@@ -126,6 +133,124 @@ class ImageryAcquireTests(unittest.TestCase):
         old, new = item("old", "2022-04-01T10:00:00Z"), item("new", "2022-05-01T10:00:00Z")
         ranked = rank_scenes([old, new], lambda it: np.full((2, 2), 4))
         self.assertEqual(ranked[0][0]["id"], "new")
+
+    def test_rank_scenes_reads_several_at_once_and_keeps_the_order(self):
+        lock, running, most = threading.Lock(), [0], [0]
+        together = threading.Barrier(imagery_acquire.SCREENING_WORKERS)
+        items = [item(f"S{i:02d}", f"2022-05-{1 + i:02d}T10:00:00Z") for i in range(24)]
+
+        def reader(scene):
+            with lock:
+                running[0] += 1
+                most[0] = max(most[0], running[0])
+            together.wait(timeout=10)  # passes only if as many reads as workers run at once
+            time.sleep(0.001 * (int(scene["id"][1:]) % 3))
+            with lock:
+                running[0] -= 1
+            cloud = np.full((4, 4), 4)  # 4 is vegetation, 9 is cloud
+            cloud.flat[:int(scene["id"][1:]) % 4] = 9
+            return cloud
+
+        ranked = rank_scenes(items, reader)
+        expected = sorted(items, key=lambda s: ((int(s["id"][1:]) % 4) / 16, -int(s["id"][1:])))
+        self.assertEqual([scene["id"] for scene, _ in ranked], [scene["id"] for scene in expected])
+        self.assertEqual(most[0], imagery_acquire.SCREENING_WORKERS)
+
+    def test_rank_scenes_raises_the_error_of_the_first_failed_scene_and_stops(self):
+        items = [item(f"S{i:02d}", f"2022-05-{1 + i % 28:02d}T10:00:00Z") for i in range(64)]
+        read = []
+
+        def reader(scene):
+            number = int(scene["id"][1:])
+            read.append(number)
+            time.sleep(0.2 if number == 2 else 0.01)  # scene 5 fails before scene 2 does
+            if number in (2, 5):
+                raise OSError(f"scene {number} is not there")
+            return np.zeros((4, 4))
+
+        with self.assertRaisesRegex(OSError, "scene 2 "):
+            rank_scenes(items, reader)
+        self.assertEqual(threading.active_count(), 1)
+
+    def test_http_json_asks_again_only_after_a_temporary_failure(self):
+        def answer(*failures):
+            replies = [*failures, BytesIO(b'{"a": 1}')]
+
+            def urlopen(*_args, **_kwargs):
+                reply = replies.pop(0)
+                if isinstance(reply, Exception):
+                    raise reply
+                return reply
+            return urlopen, replies
+
+        def refusal(code):
+            return HTTPError("http://x", code, "no", {}, None)
+
+        for failure in (refusal(503), refusal(429), URLError("reset"), IncompleteRead(b"{"), TimeoutError()):
+            urlopen, _ = answer(failure, failure)
+            with patch.object(imagery_acquire, "urlopen", urlopen), patch.object(imagery_acquire.time, "sleep") as sleep:
+                self.assertEqual(imagery_acquire._http_json("http://x"), {"a": 1})
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+        for reply in (refusal(404), refusal(403), BytesIO(b"<html>"), BytesIO(b"[]")):
+            urlopen, left = answer(reply)
+            with patch.object(imagery_acquire, "urlopen", urlopen), patch.object(imagery_acquire.time, "sleep") as sleep:
+                with self.assertRaisesRegex(ValueError, "http://x: "):
+                    imagery_acquire._http_json("http://x")
+            sleep.assert_not_called()
+            self.assertEqual(len(left), 1)
+        urlopen, left = answer(*[refusal(503)] * 9)
+        with patch.object(imagery_acquire, "urlopen", urlopen), patch.object(imagery_acquire.time, "sleep"):
+            with self.assertRaisesRegex(ValueError, "503"):
+                imagery_acquire._http_json("http://x")
+        self.assertEqual(len(left), 10 - 5)
+
+    def test_a_broken_read_is_repeated_and_an_answered_one_is_not(self):
+        def read(*failures):
+            replies = [*failures, "pixels"]
+            vrt = MagicMock()
+            vrt.WarpedVRT.return_value.__enter__.return_value.read.side_effect = replies
+            names = {"rasterio": MagicMock(), "rasterio.enums": MagicMock(), "rasterio.transform": MagicMock(),
+                     "rasterio.vrt": vrt}
+            grid = target_grid(2, 2, 100.0, 0.0, 0.0, 1)
+            used = vrt.WarpedVRT.return_value.__enter__.return_value.read
+            with patch.dict(sys.modules, names), patch.object(imagery_acquire.time, "sleep") as sleep:
+                try:
+                    result = imagery_acquire._read_aligned("x", "EPSG:25831", grid, "nearest")
+                except OSError as exc:
+                    result = str(exc)
+            # NON_CACHED, on every attempt but the first: without it GDAL gives the cached short reply again.
+            drops = ["CPL_VSIL_CURL_NON_CACHED" in call.kwargs for call in names["rasterio"].Env.call_args_list]
+            self.assertEqual(drops, [False] + [True] * (len(drops) - 1))
+            return result, used.call_count, [call.args[0] for call in sleep.call_args_list]
+
+        cut = OSError("Read failed")
+        self.assertEqual(read(cut, cut), ("pixels", 3, [1, 2]))
+        self.assertEqual(read(*[cut] * 9), ("Read failed", 5, [1, 2, 4, 8]))
+        for message in ("HTTP response code: 404", "HTTP response code: 503"):
+            self.assertEqual(read(OSError(message)), (message, 1, []))
+
+    @unittest.skipUnless(find_spec("rasterio"), "needs the terrain extra")
+    def test_gdal_options_hold_in_the_threads_that_read_and_only_there(self):
+        import rasterio
+        from rasterio._env import get_gdal_config
+
+        names = ("GDAL_DISABLE_READDIR_ON_OPEN", "GDAL_HTTP_MAX_RETRY", "GDAL_HTTP_RETRY_DELAY", "GDAL_HTTP_RETRY_CODES",
+                 "CPL_VSIL_CURL_NON_CACHED", "GDAL_HTTP_TIMEOUT")
+        seen = []
+
+        def opened(_href):
+            seen.append((threading.current_thread() is threading.main_thread(), [str(get_gdal_config(n)) for n in names]))
+            raise OSError("HTTP response code: 404")
+
+        grid = target_grid(2, 2, 100.0, 0.0, 0.0, 1)
+        items = [item("S", "2022-05-01T10:00:00Z")]
+        items[0]["assets"] = {"scl": {"href": "nowhere"}}
+        before = dict(os.environ)
+        with patch.object(rasterio, "open", opened), self.assertRaisesRegex(OSError, "404"):
+            rank_scenes(items, lambda it: imagery_acquire._read_scl(it, "EPSG:25831", grid, 0))
+        self.assertEqual(seen, [(False, ["EMPTY_DIR", "4", "1", "429,500,502,503,504", "None", "60"])])
+        self.assertEqual(dict(os.environ), before)
+        self.assertIsNone(get_gdal_config("GDAL_DISABLE_READDIR_ON_OPEN"))
 
     def test_best_available_pixel_fills_in_priority_order(self):
         first = np.full((2, 2, 3), 10, dtype=np.uint8)
