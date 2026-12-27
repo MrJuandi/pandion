@@ -845,5 +845,112 @@ class SpeedSampleTests(unittest.TestCase):
         self.same([nothing_reached, no_fuel, all_burning])                   # no rows at all
 
 
+def plain_collection(maps, rows, folder):
+    """The data files of ``fit_maps.collect`` written from all rows at once, as it did before it wrote them case by case."""
+    hold = [(row["fire"], x) for row in rows for x in row.get("hold", [])]
+    grids = [(row["fire"], x) for row in rows for x in row.get("arrival", [])]
+    np.savez(folder / "hold.npz", X=np.array([x[0] for _, x in hold], np.float32),
+             y=np.array([x[1] for _, x in hold], np.float32), fire=np.array([fire for fire, _ in hold]))
+    if any("hold_oriented" in row for row in rows):
+        np.save(folder / "hold_oriented.npy", np.array([x for row in rows for x in row.get("hold_oriented", [])], np.float32))
+    for name, k in (("X", 0), ("minutes", 1), ("mask", 2)):
+        np.save(folder / f"arrival_{name}.npy", np.stack([x[k] for _, x in grids]))
+    np.save(folder / "arrival_fire.npy", np.array([fire for fire, _ in grids]))
+    (folder / "speed.pkl").write_bytes(pickle.dumps([row["speed"] for row in rows]))
+
+
+class CollectionTests(unittest.TestCase):
+    """The data files of the learned maps (``experiments/generalisation/fit_maps.py collect``)."""
+
+    def setUp(self):
+        self.maps = import_module("experiments.generalisation.fit_maps")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        (self.root / "manifest.json").write_text("{}")
+
+    def cases(self, fires):
+        """Synthetic cases with one and two aircraft, water on burning cells or ahead of them, and fires put out."""
+        flights = list(several_flights())
+        for flight_case in flights:                 # the speed map also reads the heights
+            fuel = flight_case["fire"]["fuel_grid"]
+            flight_case["fire"]["elevation_m"] = [[10.0 * r + c for c in range(len(line))] for r, line in enumerate(fuel)]
+        return [{**flights[i % len(flights)], "scenario_id": f"case-{i}", "activation_id": fire} for i, fire in enumerate(fires)]
+
+    def collect(self, data, cases, fly):
+        record = self.maps._speed_record
+
+        def speed_record(scenario, runs):           # these cases hold one weather for the whole flight
+            return record({**scenario, "environment": {"forcing": [{"start_s": 0.0}]}}, runs)
+
+        with patch.object(self.maps, "collection_cases", return_value=cases), patch.object(self.maps, "_fly", fly), \
+                patch.object(self.maps, "_speed_record", speed_record), patch("builtins.print"):
+            self.maps.collect(self.root, data, 1, scenarios_dir=self.root, corrected=True)
+
+    def same_as_plain(self, data, rows):
+        plain = data.with_name(data.name + "-plain")
+        plain.mkdir()
+        plain_collection(self.maps, rows, plain)
+        names = sorted(path.name for path in plain.iterdir())
+        self.assertEqual(sorted(path.name for path in data.iterdir()), sorted([*names, "collected.json"]))
+        for name in names:
+            with self.subTest(name=name):
+                self.assertEqual((data / name).read_bytes(), (plain / name).read_bytes())
+        info = json.loads((data / "collected.json").read_text())
+        self.assertEqual(info["cases"], [{"scenario_id": row["id"], "activation_id": row["fire"]} for row in rows])
+        self.assertEqual((info["scenarios"], info["training_scenarios"], info["hold_rows"], info["grids"]),
+                         (len(rows), sum("hold" in row for row in rows), sum(len(row.get("hold", [])) for row in rows),
+                          sum(len(row.get("arrival", [])) for row in rows)))
+        self.assertEqual(info["data_sha256"], {name: self.maps.file_hash(data / name) for name in names})
+
+    def recording(self, rows, stop_after=None):
+        fly = self.maps._fly
+
+        def recorded(item):
+            if len(rows) == stop_after:
+                raise KeyboardInterrupt
+            rows.append(fly(item))
+            return rows[-1]
+
+        return recorded
+
+    def test_the_files_of_real_flights_are_the_plain_ones(self):
+        # Activations of different lengths, and a selection fire, which gives rows to the speed map alone.
+        cases = self.cases(["EMSR1", "EMSR10000_AOI01", self.maps.SELECTION[0], "EMSR2", "EMSR1"])
+        rows, data = [], self.root / "data"
+        self.collect(data, cases, self.recording(rows))
+        self.assertTrue(all(row["hold"] and row["arrival"] for row in rows if "hold" in row))
+        self.same_as_plain(data, rows)
+
+    def test_cases_without_rows_or_grids(self):
+        def row(i, **training):
+            return {"id": f"case-{i}", "fire": f"EMSR{i}", "speed": {"scenario_id": f"case-{i}"}, **training}
+
+        grid = tuple(np.full(shape, 2, kind) for shape, kind in
+                     (((3, 4, 4), np.float16), ((4, 4), np.float16), ((4, 4), np.uint8)))
+        nothing = {"hold": [], "hold_oriented": [], "arrival": []}
+        some = {"hold": [([1.5, 2.0], 1.0)], "hold_oriented": [(0.1, 0.2)], "arrival": [grid, grid]}
+        for name, rows in (("mixed", [row(1), row(2, **nothing), row(3, **some)]),
+                           ("no-water-rows", [row(1, **{**nothing, "arrival": [grid]})])):
+            with self.subTest(name=name):
+                data = self.root / name
+                self.collect(data, self.cases([r["fire"] for r in rows]), lambda item, rows=rows: rows[int(item[0]["scenario_id"][5:])])
+                self.same_as_plain(data, rows)
+
+    def test_an_interrupted_collection_is_not_taken_for_a_complete_one(self):
+        cases, data = self.cases(["EMSR1", "EMSR2", "EMSR3"]), self.root / "data"
+        with self.assertRaises(KeyboardInterrupt):
+            self.collect(data, cases, self.recording([], stop_after=2))
+        partial = data.with_name("data.partial")
+        self.assertFalse(data.exists())
+        self.assertFalse((partial / "collected.json").exists())
+        # Grids already written are there, under a header that counts none of them.
+        self.assertEqual(len(np.load(partial / "arrival_X.npy")), 0)
+        rows = []
+        self.collect(data, cases, self.recording(rows))
+        self.assertFalse(partial.exists())
+        self.same_as_plain(data, rows)
+
+
 if __name__ == "__main__":
     unittest.main()

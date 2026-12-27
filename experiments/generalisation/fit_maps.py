@@ -230,6 +230,41 @@ def _partial_folder(target: Path) -> Path:
     return partial
 
 
+class _Stack:
+    """A .npy file written one grid at a time, byte for byte the np.save of np.stack of the grids.
+
+    np.save leaves room in the header for a longer first axis, so ``finish`` can fill in the number of grids."""
+
+    def __init__(self, path: Path) -> None:
+        self.path, self.count, self.shape, self.dtype = path, 0, None, None
+
+    def _header(self, file) -> None:
+        np.lib.format.write_array_header_1_0(file, {
+            "descr": np.lib.format.dtype_to_descr(self.dtype), "fortran_order": False, "shape": (self.count, *self.shape)})
+
+    def add(self, grid: np.ndarray) -> None:
+        grid = np.asarray(grid)
+        if not self.count:
+            self.shape, self.dtype = grid.shape, grid.dtype
+        elif (grid.shape, grid.dtype) != (self.shape, self.dtype):
+            raise ValueError(f"{self.path.name}: grids differ in shape or type")
+        with self.path.open("ab") as file:
+            if not self.count:
+                self._header(file)
+            file.write(grid.tobytes())
+        self.count += 1
+
+    def finish(self) -> None:
+        if not self.count:
+            raise ValueError(f"{self.path.name}: no grids")
+        with self.path.open("r+b") as file:
+            self._header(file)
+
+
+def _joined(blocks: list[np.ndarray]) -> np.ndarray:
+    return np.concatenate(blocks) if blocks else np.array([], np.float32)
+
+
 def collection_cases(family: Path, *, corrected: bool) -> list[dict]:
     from pandion.geographic_ppo import load_geographic_split, with_fleet
 
@@ -257,11 +292,29 @@ def collect(runs: Path, data: Path, workers: int, every: int = 1, *, scenarios_d
         items.append((scenario, index, training))
         index += training
     items = items[::every]
-    rows, start = [], time.time()
+    start = time.time()
+    # A case is kept as compact arrays and its arrival grids go to disk, so memory does not hold the whole collection.
+    cases, speed, features, labels, projections, hold_fires, arrival_fires = [], [], [], [], [], [], []
+    grids = [_Stack(partial / f"arrival_{name}.npy") for name in ("X", "minutes", "mask")]
+    training_scenarios = 0
 
     def record(results) -> None:
+        nonlocal training_scenarios
         for i, row in enumerate(results, 1):
-            rows.append(row)
+            if corrected:
+                cases.append({"scenario_id": row["id"], "activation_id": row["fire"]})
+            speed.append(row["speed"])
+            training_scenarios += "hold" in row
+            if hold := row.get("hold"):
+                features.append(np.array([x for x, _ in hold], np.float32))
+                labels.append(np.array([y for _, y in hold], np.float32))
+                hold_fires.extend([row["fire"]] * len(hold))
+            if row.get("hold_oriented"):
+                projections.append(np.array(row["hold_oriented"], np.float32))
+            for sample in row.get("arrival", []):
+                for stack, grid in zip(grids, sample):
+                    stack.add(grid)
+                arrival_fires.append(row["fire"])
             if i % 100 == 0:
                 print(f"{i}/{len(items)} scenarios, {time.time() - start:.0f} s", flush=True)
 
@@ -270,23 +323,19 @@ def collect(runs: Path, data: Path, workers: int, every: int = 1, *, scenarios_d
     else:
         with get_context("spawn").Pool(workers) as pool:
             record(pool.imap(_fly, items, chunksize=2))
-    hold = [(row["fire"], x) for row in rows for x in row.get("hold", [])]
-    grids = [(row["fire"], x) for row in rows for x in row.get("arrival", [])]
-    np.savez(partial / "hold.npz", X=np.array([x[0] for _, x in hold], np.float32), y=np.array([x[1] for _, x in hold], np.float32),
-             fire=np.array([fire for fire, _ in hold]))
-    if any("hold_oriented" in row for row in rows):
-        np.save(partial / "hold_oriented.npy", np.array([x for row in rows for x in row.get("hold_oriented", [])], np.float32))
-    for name, k in (("X", 0), ("minutes", 1), ("mask", 2)):
-        np.save(partial / f"arrival_{name}.npy", np.stack([x[k] for _, x in grids]))
-    np.save(partial / "arrival_fire.npy", np.array([fire for fire, _ in grids]))
-    (partial / "speed.pkl").write_bytes(pickle.dumps([row["speed"] for row in rows]))
-    info = {"scenarios": len(rows), "training_scenarios": sum("hold" in row for row in rows), "hold_rows": len(hold), "grids": len(grids),
+    for stack in grids:
+        stack.finish()
+    np.savez(partial / "hold.npz", X=_joined(features), y=_joined(labels), fire=np.array(hold_fires))
+    if training_scenarios:                     # only they have projections
+        np.save(partial / "hold_oriented.npy", _joined(projections))
+    np.save(partial / "arrival_fire.npy", np.array(arrival_fires))
+    (partial / "speed.pkl").write_bytes(pickle.dumps(speed))
+    info = {"scenarios": len(speed), "training_scenarios": training_scenarios, "hold_rows": len(hold_fires), "grids": len(arrival_fires),
             "seconds": round(time.time() - start), "family_manifest_sha256": file_hash(family / "manifest.json"),
             "script_sha256": file_hash(__file__)}
     if corrected:
-        info.update(corrected=True, every=every, eligible_scenarios=len(scenarios), cases=[
-            {"scenario_id": row["id"], "activation_id": row["fire"]} for row in rows
-        ], data_sha256={path.name: file_hash(path) for path in sorted(partial.iterdir())})
+        info.update(corrected=True, every=every, eligible_scenarios=len(scenarios), cases=cases,
+                    data_sha256={path.name: file_hash(path) for path in sorted(partial.iterdir())})
     (partial / "collected.json").write_text(json.dumps(info, indent=1))
     partial.rename(data)
     print(json.dumps(info))
