@@ -188,9 +188,10 @@ class LandscapeTests(unittest.TestCase):
         # Everything the page needs to be used comes first.
         for needed in ("const REPLAYS = ", "const LANDSCAPE = {};", "window.PandionViewer = ", "window.PandionSurroundings = "):
             self.assertLess(page.index(needed), last, needed)
+        self.assertLess(page.index("window.PandionSurroundings = "), page.index("window.PandionViewer = "))
         self.assertNotIn(data[next(iter(data))]["near"]["photo"], page[:last])
         plain = build_viewer_html([replay()])
-        self.assertNotIn("PandionSurroundings", plain)
+        self.assertNotIn("window.PandionSurroundings = ", plain)
         self.assertIn("</script>\n</body>", plain)
 
 

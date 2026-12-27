@@ -9,10 +9,10 @@ const {pathToFileURL} = require('node:url');
 const assert = require('node:assert/strict');
 
 const fixture = `
-import sys
+import base64, sys
 from pathlib import Path
 sys.path.insert(0, 'tests')
-from test_landscape import replay, write_landscape
+from test_landscape import JPEG, replay, write_landscape
 from pandion.viewer import build_viewer_html
 folder = Path(sys.argv[1])
 write_landscape(folder / 'x')
@@ -20,12 +20,36 @@ arrival = [[None] * 5 for _ in range(5)]
 arrival[2][2], arrival[2][3], arrival[3][2] = 0.0, 20.0, 40.0
 track = [dict(time_s=0, position_m=[250, 250], aircraft_index=0), dict(time_s=60, position_m=[4500, 250], aircraft_index=0),
          dict(time_s=120, position_m=[250, 250], aircraft_index=0)]
-land = replay(arrival_time_s=arrival, aircraft_track=track, aircraft_initial_state=[dict(index=0, position_m=[250, 250], water_l=6137, capacity_l=6137)],
+land = replay(display_imagery_id='test', arrival_time_s=arrival, aircraft_track=track, aircraft_initial_state=[dict(index=0, position_m=[250, 250], water_l=6137, capacity_l=6137)],
               drops=[dict(time_s=50, aircraft_index=0, water_l=6137, position_m=[450, 450], treated_cells=[[4, 4]])],
               decisions=[dict(time_s=50, aircraft_index=0, aircraft_water_l=0, order=dict(type='DROP', target_m=[450, 450]))])
 plain = replay(scenario_id='plain', origin_m=[0, 0], arrival_time_s=arrival)
-(folder / 'index.html').write_text(build_viewer_html([land, {**land, 'policy': 'ppo'}, plain], landscape_dirs=[folder / 'x']), encoding='utf-8')
+photo = 'data:image/jpeg;base64,' + base64.b64encode(JPEG).decode()
+(folder / 'index.html').write_text(build_viewer_html([land, {**land, 'policy': 'ppo'}, plain],
+    imagery={'test': {'png_data_uri': photo, 'collection': 'test'}}, landscape_dirs=[folder / 'x']), encoding='utf-8')
 `;
+
+// Inspect the scene at the exact render call, including calls made before the first animation frame.
+function traceDraws() {
+  window.landscapeDraws = [];
+  Object.defineProperty(window, 'PandionScene3D', {configurable: true, set(Scene) {
+    Object.defineProperty(window, 'PandionScene3D', {value: Scene, configurable: true, writable: true});
+    const frame = Scene.prototype.frame;
+    Scene.prototype.frame = function (...args) {
+      const gl = this.renderer, render = gl.render;
+      gl.render = (...scene) => {
+        const t = this.terrain;
+        const state = t.isLandscape
+          ? (t.trees && t.textures.slice(0, 2).every(texture =>
+              texture.image && gl.properties.get(texture).__version === texture.version) ? 'landscape' : 'dark')
+          : this.state?.style === 'imagery' && !this.painter.bases.has('imagery') ? 'fuel-fallback' : 'preview';
+        if (window.landscapeDraws.at(-1) !== state) window.landscapeDraws.push(state);
+        return render.apply(gl, scene);
+      };
+      try { return frame.apply(this, args); } finally { gl.render = render; }
+    };
+  }});
+}
 
 (async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pandion-landscape-'));
@@ -34,6 +58,7 @@ plain = replay(scenario_id='plain', origin_m=[0, 0], arrival_time_s=arrival)
     execFileSync(process.env.PANDION_PYTHON || 'python3', ['-c', fixture, directory], {cwd: path.resolve(__dirname, '..')});
     browser = await launch();
     const page = await browser.newPage({viewport: {width: 800, height: 520}});
+    await page.addInitScript(traceDraws);
     await quietLoop(page);
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
@@ -43,6 +68,8 @@ plain = replay(scenario_id='plain', origin_m=[0, 0], arrival_time_s=arrival)
     const slider = page.locator('#time-slider');
     const arrived = (target) => target.waitForFunction(() => PandionViewer.views[0].renderer.terrain.isLandscape && !document.getElementById('surroundings-status'));
     await arrived(page);
+    await settle(page, 1);
+    assert.deepEqual(await page.evaluate(() => landscapeDraws), ['landscape']);
 
     // The real ground continues past the simulated grid, at true scale, with its source on screen.
     assert.equal(await scene('r.terrain.isLandscape'), true);
@@ -119,6 +146,7 @@ plain = replay(scenario_id='plain', origin_m=[0, 0], arrival_time_s=arrival)
     await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
     const open = async () => {
       const early = await browser.newPage({viewport: {width: 800, height: 520}, reducedMotion: 'reduce'});
+      await early.addInitScript(traceDraws);
       await quietLoop(early);
       early.on('pageerror', (e) => errors.push(String(e)));
       await early.goto(`http://127.0.0.1:${server.address().port}/`, {waitUntil: 'commit'});
@@ -137,9 +165,11 @@ plain = replay(scenario_id='plain', origin_m=[0, 0], arrival_time_s=arrival)
     // Untouched: it opens on the view it will keep, and ends as the same page with everything read at once.
     const untouched = await open();
     assert.equal(await untouched.evaluate(() => !!PandionViewer.views[0].renderer.terrain.isLandscape), false);
-    assert.match(await untouched.locator('#surroundings-status').textContent(), /Loading/);
+    assert.equal(await untouched.locator('#surroundings-status').textContent(), 'Loading the landscape…');
+    assert.deepEqual(await untouched.evaluate(() => landscapeDraws), []);
     const opening = await view(untouched);
     release(); await arrived(untouched); await settle(untouched, 3);
+    assert.deepEqual(await untouched.evaluate(() => landscapeDraws), ['landscape']);
     // Only the height may differ: the real ground under the camera lifts it where it would be too low.
     const ends = await view(untouched), level = (v) => v.at.filter((_, i) => i !== 1);
     assert.deepEqual(level(ends), level(opening));
@@ -147,6 +177,21 @@ plain = replay(scenario_id='plain', origin_m=[0, 0], arrival_time_s=arrival)
     assert.equal((await controls(untouched))['terrain-style'], 'imagery');
     await untouched.locator('#camera-reset').click(); await settle(untouched, 3);
     assert.deepEqual(await view(untouched), ends);
+    await untouched.close();
+
+    const slow = await open();
+    await slow.waitForFunction(() => landscapeDraws.includes('preview'));
+    assert.match(await slow.locator('#surroundings-status').textContent(), /^Terrain preview/);
+    release(); await arrived(slow); await settle(slow, 3);
+    assert.deepEqual(await slow.evaluate(() => landscapeDraws), ['preview', 'landscape']);
+    await slow.close();
+
+    const playing = await open();
+    await playing.evaluate(() => document.getElementById('btn-play').click());
+    await settle(playing, 1);
+    assert.deepEqual(await playing.evaluate(() => landscapeDraws), ['preview']);
+    release(); await arrived(playing);
+    await playing.close();
 
     // Chosen by the reader before they arrive: style, relief, contours, effects, camera, time and playback stay.
     const chosen = await open();
@@ -194,6 +239,12 @@ plain = replay(scenario_id='plain', origin_m=[0, 0], arrival_time_s=arrival)
     await partial.waitForFunction(() => /did not load/.test(document.getElementById('surroundings-status')?.textContent));
     await partial.locator('#time-slider').fill('60');
     assert.equal(await partial.evaluate(() => PandionViewer.now), 60);
+    const broken = path.join(directory, 'broken.html');
+    const brokenTail = html.subarray(cut).toString().replace(/data:image\/jpeg;base64,[^"]+/, 'data:image/jpeg;base64,invalid');
+    fs.writeFileSync(broken, Buffer.concat([html.subarray(0, cut), Buffer.from(brokenTail)]));
+    await partial.goto(pathToFileURL(broken).href);
+    await partial.waitForFunction(() => /did not load/.test(document.getElementById('surroundings-status')?.textContent));
+    assert.equal(await partial.evaluate(() => !!PandionViewer.views[0].renderer.terrain.isLandscape), false);
     assert.deepEqual(errors, []);
     console.log('Landscape checks: real ground, exact cells, flames, relief, picking, aircraft view, north-up top view, scenario switching, comparison, reduced motion, late and missing surroundings: OK');
   } finally {
