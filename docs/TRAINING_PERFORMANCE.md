@@ -428,6 +428,15 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python runs/training-learner-probes-20261005
 
 These are local diagnostic commands, not shipped CLI features or portable fixtures. Preserve existing outputs or use a fresh directory before rerunning. No additional regression run is claimed for these prototypes: production source was unchanged during this experimental follow-up; D-71's earlier full-suite result remains recorded above.
 
+## Packed worker episodes
+
+Spawned branch rollouts send one contiguous tensor per input field. The learner
+now reuses those inputs and the stored masks, actions and log probabilities
+after the device transfer. Reward scaling can replace returns and advantages,
+so the learner still stacks those fields and the branch samples from the
+finished records. Plain episodes from the other collectors still use the same
+stacking path.
+
 ## Evidence from existing runs
 
 Existing local artifacts were read; no existing model, report, or dataset was changed. The inspected reports identify MPS, image inputs, thermal enabled, recurrent memory, parametric actions, fleet size 2, 8 episodes/update, 4 PPO epochs, 4 minibatches, GAE 0.95, reward scaling, target KL 0.02, and entropy 0.05 → 0.005.
