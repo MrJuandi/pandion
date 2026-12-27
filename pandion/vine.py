@@ -289,11 +289,16 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
                                             generator=generator).tolist()
                 crn_seed = _mix(seed, decision, 1)
                 settled = env._remaining_branch_reward()  # not None: every branch returns it, so none is flown
-                returns_by_action = dict.fromkeys(sampled, float(settled)) if settled is not None else {sampled[0]: 0.0} if skip_certain and len(set(sampled)) == 1 else {
-                    a: _forked_return(lambda a=a: _continue(model, env, mapper, tensorizer, a, next_state,
-                                                            crn_seed, skip_forced, device, answers,
-                                                            tuple(decision_actions[:decision])), answers)
-                    for a in dict.fromkeys(sampled)}
+                if settled is not None:
+                    returns_by_action = dict.fromkeys(sampled, float(settled))
+                elif skip_certain and len(set(sampled)) == 1:
+                    returns_by_action = {sampled[0]: 0.0}
+                else:
+                    returns_by_action = {
+                        a: _forked_return(lambda a=a: _continue(model, env, mapper, tensorizer, a, next_state,
+                                                                crn_seed, skip_forced, device, answers,
+                                                                tuple(decision_actions[:decision])), answers)
+                        for a in dict.fromkeys(sampled)}
                 results.append({"decision": decision, "actions": sampled,
                                 "log_probs": [float(log_probs[a]) for a in sampled],
                                 "returns": [returns_by_action[a] for a in sampled]})
