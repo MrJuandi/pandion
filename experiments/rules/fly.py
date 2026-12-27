@@ -41,7 +41,8 @@ def fly(job: tuple) -> dict:
     else:
         from .variants import variant
 
-        episode = geographic_episode(scenario, rule, record_observations=False)
+        # The variants only read, and no observation leaves this function: unreached cells share one read-only record.
+        episode = geographic_episode(scenario, rule, record_observations=False, _share_unreached=True)
         observation, _, _ = next(episode)
         try:
             while True:

@@ -11,9 +11,11 @@ from unittest.mock import patch
 from experiments.ceiling.changed import CHANGES, change, compare
 from experiments.ceiling.changed import summarize as share_kept
 from experiments.ceiling.explain import decision, decode_plan, explain, features, match_scenarios, read_rows, simplify
-from experiments.ceiling.search import RULES, fly, load_scenarios, search
+from experiments.ceiling.search import RULES, fly, load_scenarios, order_for, search
 from experiments.ceiling import several
 from experiments.ceiling.tell import ranks, summarize
+from experiments.rules import fly as rule_flights
+from pandion import geographic_integrated
 from pandion.geographic_family import build_synthetic_cems_fixture, generate_geographic_scenario
 from pandion.geographic_integrated import run_geographic_integrated
 from pandion.geographic_ppo import HAS_TORCH, with_fleet, with_water_model
@@ -119,6 +121,87 @@ class FlightTests(unittest.TestCase):
         self.assertEqual(result["incidents"], 2)
 
 
+@unittest.skipUnless(HAS_TORCH and find_spec("pyretechnics"), "requires torch and pyretechnics")
+class ShortcutTests(unittest.TestCase):
+    """The shared record of unreached cells and the trials that need no flight change no result."""
+
+    @classmethod
+    def setUpClass(cls):
+        FlightTests.setUpClass()
+        # Several cases, to fly one after another in the same process as the experiments do.
+        calm = change(FlightTests.scenario, "wind_x0.9")
+        calm["scenario_id"] += "-calm"
+        one, = with_water_model(with_fleet([{**FlightTests.scenario, "aircraft": {**FlightTests.scenario["aircraft"], "fleet_size": 1}}], 1),
+                                {"burning_cells": True, "max_stacked_drops": None})
+        cls.cases = [FlightTests.scenario, calm, {**one, "scenario_id": one["scenario_id"] + "-one"}]
+
+    def plain(self):
+        """geographic_episode as it was: a record of its own for every cell."""
+        episode = geographic_integrated.geographic_episode
+        return patch("pandion.geographic_integrated.geographic_episode",
+                     side_effect=lambda *args, **kwargs: episode(*args, **{**kwargs, "_share_unreached": False}))
+
+    def test_flights_are_the_same_with_the_shared_record(self):
+        def flights():
+            found = []
+            for case in [*self.cases, self.cases[0]]:
+                for plan in ({}, {0: None}, {1: (999, 999)}, decode_plan(FlightTests.found)):
+                    orders: list = []
+                    found.append((fly(case, plan, RULE, flown=orders), orders))
+                rule_flights._SCENARIOS[:] = [{**case, "_growth": 0.0}]
+                for name in ("most+dim+near", "most+score5_1_0", "wait", "most+firerear+score0_1_0"):
+                    found.append(rule_flights.fly((0, name, "burning_only")))
+            return found
+
+        with self.plain() as episode:
+            before = flights()
+        self.assertTrue(episode.called)
+        self.assertEqual(flights(), before)
+
+    def test_the_shared_record_stays_in_its_scenario_and_cannot_be_written(self):
+        blanks = []
+        episodes = [geographic_integrated.geographic_episode(case, RULE, record_observations=False, _share_unreached=True)
+                    for case in self.cases[:2]]
+        for episode in episodes:
+            observation = next(episode)[0]
+            later = episode.send({"type": "HOLD"})[0]
+            blanks += [observation["fire"]["cells"].blank, later["fire"]["cells"].blank]
+            with self.assertRaisesRegex(TypeError, "shared"):
+                blanks[-1]["fire_detected"] = True
+        self.assertEqual(len({id(blank) for blank in blanks}), len(blanks))
+
+    def test_a_trial_that_gives_the_orders_already_flown_burns_the_same(self):
+        for case in self.cases:
+            size = float(case["grid"]["cell_size_m"])
+            plan = decode_plan(FlightTests.found)
+            orders: list = []
+            flown = fly(case, plan, RULE, flown=orders)
+            self.assertEqual(len(orders), len(flown[1]))
+            kinds = set()
+            for index, ((cells, _), (given, usual)) in enumerate(zip(flown[1], orders)):
+                trials = [{**plan, index: cell} for cell in [None, *cells]]
+                trials.append({key: cell for key, cell in plan.items() if key != index})
+                for trial in trials:
+                    if (order_for(trial[index], size) if index in trial else usual) == given:
+                        kinds.add("deleted" if index not in trial else "same" if trial == plan else "added")
+                        self.assertEqual(fly(case, trial, RULE), flown)
+            self.assertLessEqual({"added"}, kinds)
+
+    def test_search_finds_the_same_without_flying_those_trials(self):
+        real = fly
+        skipped = 0
+        for case in self.cases:
+            for seed in (1, 2, 3):
+                # A flight that does not report its orders makes the search fly every trial.
+                with self.plain(), patch("experiments.ceiling.search.fly", side_effect=lambda s, p, r, **_: real(s, p, r)) as every:
+                    before = search((case, 30, seed))
+                with patch("experiments.ceiling.search.fly", side_effect=real) as some:
+                    after = search((case, 30, seed))
+                self.assertEqual({**after, "seconds": 0}, {**before, "seconds": 0})
+                skipped += every.call_count - some.call_count
+        self.assertGreater(skipped, 0)
+
+
 class AnalysisTests(unittest.TestCase):
     def test_a_changed_hour_changes_one_thing_in_every_interval(self):
         moisture = {"dead_1h": 0.1, "live_woody": 0.8}
@@ -158,7 +241,7 @@ class AnalysisTests(unittest.TestCase):
         scenario = {"scenario_id": "fixture", "activation_id": "EMSR578", "water_model": {},
                     "fire": {"burn_mask": [[True]]}, "grid": {"cell_size_m": 100}}
         options = [([(0, 0)], [(0, 0)])]
-        with patch("experiments.ceiling.search.fly", side_effect=lambda _s, plan, _r: (3.0 if plan else 2.0, options)) as replay:
+        with patch("experiments.ceiling.search.fly", side_effect=lambda _s, plan, _r, **_: (3.0 if plan else 2.0, options)) as replay:
             result = search((scenario, 4, 0))
         self.assertEqual(replay.call_count, 7)
         self.assertEqual(result["best"], result["urgent"])

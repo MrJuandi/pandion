@@ -21,18 +21,27 @@ Plan = dict[int, Cell | None]
 DecisionRecorder = Callable[[dict, list[Cell], list[Cell], dict, dict], None]
 
 
-def fly(scenario: dict, plan: Plan, rule: str, *, record: DecisionRecorder | None = None) -> tuple[float, list]:
+def order_for(cell: Cell | None, size: float) -> dict:
+    """The order of a plan's entry: drop on the cell, or wait if None."""
+    return {"type": "HOLD"} if cell is None else {"type": "DROP", "target_m": [cell[1] * size, cell[0] * size]}
+
+
+def fly(scenario: dict, plan: Plan, rule: str, *, record: DecisionRecorder | None = None,
+        flown: list | None = None) -> tuple[float, list]:
     """Fly the rule, except at the decisions of the plan. Returns the area and, for each decision, the available cells and those
     among them that burn.
 
     A decision is a moment with water on board and at least one cell available; None in the plan means to wait a minute.
     `record` receives each decision: the observation, both lists of cells, the order given and the order of the rule.
+    `flown` collects, for each decision, the order given and the order of the rule.
     """
     from pandion.geographic_integrated import geographic_episode
     from pandion.policies import _observed_burning, candidate_cells, choose_order
 
     options: list = []
-    episode = geographic_episode(scenario, rule, record_observations=False)
+    # Without `record` no observation leaves this function, so its unreached cells can share one read-only record: it is
+    # made anew for each observation, and faster to build and to search.
+    episode = geographic_episode(scenario, rule, record_observations=False, _share_unreached=record is None)
     observation = next(episode)[0]
     try:
         while True:
@@ -44,15 +53,15 @@ def fly(scenario: dict, plan: Plan, rule: str, *, record: DecisionRecorder | Non
                 seen = observation["fire"]["cells"]
                 burning = [cell for cell in cells if _observed_burning(seen[cell[0]][cell[1]])]
                 options.append((cells, burning))
-                if planned is None:
-                    order = {"type": "HOLD"}
-                elif planned in cells:
-                    size = float(observation["cell_size_m"])
-                    order = {"type": "DROP", "target_m": [planned[1] * size, planned[0] * size]}
-            if record is not None and cells:
+                if planned is None or planned in cells:
+                    order = order_for(planned, float(observation["cell_size_m"]))
+            if cells and (record is not None or flown is not None):
                 usual = choose_order(rule, observation, candidates=candidates)
                 order = order or usual
-                record(observation, cells, burning, order, usual)
+                if flown is not None:
+                    flown.append((order, usual))
+                if record is not None:
+                    record(observation, cells, burning, order, usual)
             observation = episode.send(order or choose_order(rule, observation, candidates=candidates))[0]
     except StopIteration as finished:
         return finished.value["affected_area_ha"], options
@@ -78,8 +87,10 @@ def search(job: tuple) -> dict:
     start, rng = time.perf_counter(), random.Random(f"{scenario['scenario_id']}:{seed}")
     flown = {name: fly_rule(scenario, name) for name in RULES}
     rule, curve = RULES["urgent"][0], []
-    best, options = fly(scenario, {}, rule)
+    orders: list = []  # of the flight of `plan`
+    best, options = fly(scenario, {}, rule, flown=orders)
     plan: dict = {}
+    size = float(scenario["grid"]["cell_size_m"])
     initial = sum(map(sum, scenario["fire"]["burn_mask"])) * scenario["grid"]["cell_size_m"] ** 2 / 1e4
     for n in range(tries):
         if best <= initial or not options:
@@ -91,11 +102,17 @@ def search(job: tuple) -> dict:
         else:
             cells, burning = options[index]
             trial[index] = None if rng.random() < 0.05 else rng.choice(burning if burning and rng.random() < 0.8 else cells)
-        area, seen = fly(scenario, trial, rule)
+        if index < len(orders):
+            given, usual = orders[index]
+            if (order_for(trial[index], size) if index in trial else usual) == given:
+                plan = trial  # the same orders, so the same flight: it need not be flown again to be accepted
+                continue
+        trial_orders: list = []
+        area, seen = fly(scenario, trial, rule, flown=trial_orders)
         if area <= best:  # equal areas are accepted too, to be able to leave a plateau
             if area < best:
                 curve.append([n + 1, area])
-            best, options, plan = area, seen, trial
+            best, options, plan, orders = area, seen, trial, trial_orders
     return {"scenario_id": scenario["scenario_id"], "activation_id": scenario["activation_id"], "initial": initial, **flown, "best": best,
             "decisions": len(options), "curve": curve, "plan": {str(k): v for k, v in sorted(plan.items())},
             "seconds": round(time.perf_counter() - start, 1)}
