@@ -311,7 +311,14 @@ Scenario contents, order and hashes are the same, and a case sent to a worker pi
 
 The shared parts are read only: `deepcopy` a case before changing it. `tests/test_performance_equivalence.py` flies, augments and, with PyTorch, trains on shared cases and then checks every hash.
 
-Time and memory of the startup: TO MEASURE.
+Measured on the homelab (Intel i5, 8 GB) with the 1,312 training cases: load, two aircraft and water settings, five alternating runs, median and range.
+
+| | main (`55074b3`) | before this change (`e52758e`) | now |
+|---|---|---|---|
+| Seconds | 16.5 (13.5 to 19.9) | 17.1 (13.8 to 18.4) | 7.9 (6.8 to 8.9) |
+| Peak memory footprint, MiB | 564 (564 to 569) | 463 (463 to 465) | 79 (79 to 85) |
+
+Loading alone takes about the same time in all three (medians 3.6, 3.8 and 3.8 s): the gain in time is in the copies. The peak of `main` includes importing PyTorch. With every raster at four times the cells (128 cases, three runs) the change goes from 3.9 to 1.9 s and from 166 to 39 MiB. A whole training was not timed.
 
 ## Additional learner experiments (2026-10-05)
 
