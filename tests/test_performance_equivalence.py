@@ -432,7 +432,8 @@ class SharedCaseTests(unittest.TestCase):
         for plain, shared in ((self.plain, self.loaded), (fleet, self.fleet), (flown, self.flown)):
             self.assertEqual([json.dumps(case) for case in shared], [json.dumps(case) for case in plain])
             for one, other in zip(shared, plain):
-                self.assertLessEqual(len(pickle.dumps(one, 5)), len(pickle.dumps(other, 5)))
+                # A read-only part pickles as a plain one with a few bytes more.
+                self.assertLessEqual(len(pickle.dumps(one, 5)), len(pickle.dumps(other, 5)) + 100)
 
     def test_repeated_parts_are_one_object_only_between_cases(self):
         first, second, other = self.flown[0], self.flown[1], self.flown[3]
@@ -445,10 +446,60 @@ class SharedCaseTests(unittest.TestCase):
         copy["fire"]["burn_mask"][0][0] = not copy["fire"]["burn_mask"][0][0]
         self.assert_unchanged()
 
+    def test_every_way_to_write_below_the_top_of_a_case_is_refused(self):
+        writes = {
+            list: (lambda v: v.__setitem__(0, 1), lambda v: v.__setitem__(slice(None), []), lambda v: v.__delitem__(0),
+                   lambda v: v.__iadd__([1]), lambda v: v.__imul__(2), lambda v: v.append(1), lambda v: v.extend([1]),
+                   lambda v: v.insert(0, 1), list.pop, lambda v: v.remove(v[0]), list.sort, list.reverse, list.clear),
+            dict: (lambda v: v.__setitem__("x", 1), lambda v: v.__delitem__(next(iter(v))), lambda v: v.__ior__({}),
+                   dict.clear, lambda v: v.pop("x", None), dict.popitem, lambda v: v.setdefault("x", 1),
+                   lambda v: v.update(x=1)),
+        }
+        for cases in (self.loaded, self.fleet, self.flown):
+            case = cases[0]
+            for value in (case["fire"], case["fire"]["burn_mask"], case["fire"]["burn_mask"][0],
+                          case["fire"]["elevation_m"][0], case["grid"], case["observation_schedule"]):
+                kind = list if isinstance(value, list) else dict
+                before = json.dumps(value)
+                for write in writes[kind]:
+                    name = next(name for name in ("pop", "popitem", "sort", "reverse", "clear", None)
+                                if name is None or write is getattr(kind, name, None))
+                    with self.subTest(kind=kind.__name__, write=name), self.assertRaises(TypeError):
+                        getattr(value, name)() if name else write(value)
+                self.assertEqual(json.dumps(value), before)
+        with self.assertRaises(TypeError):
+            self.loaded[0]["aircraft"]["tank_capacity_l"] = 0
+        self.assert_unchanged()
+
+    def test_read_only_parts_behave_as_lists_and_dicts_and_their_copies_are_plain(self):
+        def kinds(value):
+            yield type(value)
+            for item in value.values() if isinstance(value, dict) else value if isinstance(value, list) else ():
+                yield from kinds(item)
+
+        case, plain = self.loaded[0], self.plain[0]
+        self.assertEqual(case, plain)
+        self.assertEqual(canonical_hash(case), canonical_hash(plain))
+        grid = case["fire"]["elevation_m"]
+        self.assertIsInstance(grid, list)
+        self.assertIsInstance(case["fire"], dict)
+        self.assertEqual((np.asarray(grid).dtype, np.asarray(grid).tobytes()),
+                         (np.asarray(plain["fire"]["elevation_m"]).dtype, np.asarray(plain["fire"]["elevation_m"]).tobytes()))
+        for name, copy in (("deepcopy", deepcopy(case)), ("pickle", pickle.loads(pickle.dumps(case))),
+                           ("case", {key: deepcopy(value) for key, value in case.items()})):
+            with self.subTest(name):
+                self.assertEqual(json.dumps(copy), json.dumps(plain))
+                self.assertEqual(set(kinds(copy)) - {int, float, str, bool, type(None)}, {list, dict})
+                copy["fire"]["elevation_m"][0][0] += 1.0
+                copy["observation_schedule"].append(None)
+        self.assertIs(type(grid[0].copy()), list)
+        self.assertIs(type(case["fire"].copy()), dict)
+        self.assert_unchanged()
+
     def test_the_guard_of_other_tests_sees_a_change_in_place(self):
         with self.assertRaisesRegex(AssertionError, "changed in place"), unchanged_cases(geographic_split):
             cases = geographic_split.load_geographic_split("development", self.root, synthetic=True)
-            cases[0]["fire"]["elevation_m"][0][0] += 1.0
+            cases[0]["seed"] = -1  # the top level of a case takes writes; only the hash can tell
 
     def test_flights_and_copies_leave_every_case_as_it_was(self):
         for case in self.flown:

@@ -3,7 +3,8 @@
 Kept apart from ``geographic_ppo``, which imports PyTorch: commands that only read scenarios or fly rules start without
 it.
 
-The cases that these functions return share their large equal parts: read them, and ``deepcopy`` one before changing it.
+The cases that these functions return share their large equal parts. Everything below the top level of a loaded case
+refuses writes (``pandion.read_only``): ``deepcopy`` a case before changing it.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from typing import Any
 
 from .cems_catalog import ACTIVATIONS, incidents_for_split
 from .geographic_family import canonical_hash
+from .read_only import read_only
 
 # What the cases of one area usually repeat: (dict that holds it, or None for the scenario itself; key).
 _REPEATED = (("fire", "fuel_grid"), ("fire", "water_mask"), ("fire", "elevation_m"),
@@ -28,7 +30,8 @@ def _interned_keys(found: dict) -> dict:
 
 
 def _share_repeated(scenario: dict, pool: dict) -> None:
-    """Keep one object for every value of ``_REPEATED`` that an earlier case of ``pool`` already holds.
+    """Make the parts of ``scenario`` read only and keep one object for every value of ``_REPEATED`` that an earlier case
+    of ``pool`` already holds.
 
     Equal means equal ``marshal`` bytes, which tell 1 from 1.0 and from true. A value is only shared with the same key,
     so no two parts of one case become one object, which ``deepcopy`` would keep.
@@ -36,7 +39,12 @@ def _share_repeated(scenario: dict, pool: dict) -> None:
     for holder, key in _REPEATED:
         part = scenario if holder is None else scenario.get(holder)
         if isinstance(part, dict) and key in part:
-            part[key] = pool.setdefault((key, marshal.dumps(part[key], 2)), part[key])
+            found = (key, marshal.dumps(part[key], 2))
+            if found not in pool:
+                pool[found] = read_only(part[key])
+            part[key] = pool[found]
+    for key, value in scenario.items():  # the rest is shared by the copies that with_fleet and with_water_model make
+        scenario[key] = read_only(value)
 
 
 def load_geographic_split(
