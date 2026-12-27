@@ -134,8 +134,12 @@ def _candidate_cells(observation: dict) -> list[list[int]]:
     cols = len(cells[0]) if rows else 0
     if len(fuel) != rows or any(len(row) != cols for row in cells) or any(len(row) != cols for row in fuel):
         raise ValueError("fire.cells and fuel_model must have matching rectangular shapes")
-    reached = {(r, c) for r, line in enumerate(cells) for c, record in enumerate(line)
-               if isinstance(record, dict) and record.get("fire_detected") is True}
+    # A view may name the one record its unreached cells share: rows and cells holding it are skipped. What the
+    # cells hold now is read, so a view that someone changed is searched correctly.
+    blank = getattr(cells, "blank", None)
+    reached = {(r, c) for r, line in enumerate(cells) if blank is None or line.count(blank) < cols
+               for c, record in enumerate(line)
+               if record is not blank and isinstance(record, dict) and record.get("fire_detected") is True}
     full = full_cells(observation)
     forbidden = claimed_cells(observation)
     candidates = set()

@@ -280,6 +280,8 @@ python tests/run.py --jobs 2 -v       # fewer processes, one line per test
 
 GitHub Actions runs on pull requests and on pushes to `main`. A new commit on a pull request stops its older run. For changes limited to Markdown, the `unit` job checks documentation, published folds and the model card command. For other changes, deletions, or an unknown comparison, all three jobs run their usual checks. The `unit` job checks the standard-fuel path. The `unit-rl` job also installs CPU PyTorch and requires its import before running the suite. Tests that need a downloaded external source skip when the audited file is absent.
 
+The legacy synthetic PPO selection tests fly two validation cases and check the checkpoint and paired scores. A separate test checks the full validation size. The synthetic challenge and discrimination tests check policy quality using the flights already written by their reports.
+
 The standalone browser checks use temporary deterministic fixtures and the bundled project page. They require Node, Playwright and Chromium. Install Playwright in a scratch directory and add its `node_modules` to `NODE_PATH` when running the commands below from the repository root. The project-page check defaults to Google Chrome for H.264 playback. Set `PANDION_CHROMIUM_EXECUTABLE` to use another compatible browser build.
 
 ```sh
