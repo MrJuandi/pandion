@@ -215,9 +215,9 @@ class AnalysisTests(unittest.TestCase):
 
     def test_reserved_fires_are_never_loaded(self):
         scenarios = [{"scenario_id": name, "activation_id": name, "water_model": {}} for name in ("EMSR578", "EMSR592", "EMSR600")]
-        with patch("pandion.geographic_ppo.load_geographic_split", side_effect=lambda split, _: scenarios if split == "development" else []), \
-                patch("pandion.geographic_ppo.with_fleet", side_effect=lambda chosen, _: chosen), \
-                patch("pandion.geographic_ppo.with_water_model", side_effect=lambda chosen, _: chosen):
+        with patch("pandion.geographic_split.load_geographic_split", side_effect=lambda split, _: scenarios if split == "development" else []), \
+                patch("pandion.geographic_split.with_fleet", side_effect=lambda chosen, _: chosen), \
+                patch("pandion.geographic_split.with_water_model", side_effect=lambda chosen, _: chosen):
             loaded = load_scenarios(Path("family"), 2, lambda scenario: True)
         self.assertEqual([s["scenario_id"] for s in loaded], ["EMSR578"])
 

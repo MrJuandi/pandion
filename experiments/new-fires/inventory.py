@@ -29,7 +29,6 @@ import re
 import struct
 import sys
 import time
-import types
 from urllib.error import HTTPError
 from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
@@ -40,16 +39,9 @@ from pandion import cems_catalog as catalog
 from pandion.geodesy import utm_to_wgs84, utm_zone_from_lon
 from pandion.geographic_family import select_scooping_source, slice_tactical_aoi
 from pandion.identity import incident_group
+from pandion.ignition_family import ignition_candidates
+from pandion.multi_ignition_family import FOCI_RANGE, sample_foci
 from pandion.policy_artifact import atomic_write
-
-try:
-    from pandion.ignition_family import ignition_candidates
-    from pandion.multi_ignition_family import FOCI_RANGE, sample_foci
-except ImportError:  # these rules need only numpy, but their modules import the trainer, which needs more
-    sys.modules["pandion.geographic_ppo"] = types.SimpleNamespace(load_geographic_split=None)
-    from pandion.ignition_family import ignition_candidates
-    from pandion.multi_ignition_family import FOCI_RANGE, sample_foci
-    del sys.modules["pandion.geographic_ppo"]  # nobody else may find the stand-in
 
 API = "https://rapidmapping.emergency.copernicus.eu/backend/dashboard-api"
 OLDER = "https://mapping.emergency.copernicus.eu/activations"  # the portal before Rapid Mapping: it has every activation

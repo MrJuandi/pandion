@@ -297,6 +297,26 @@ Measured on a MacBook Pro with a 4-core Intel i5 and 8 GB, PyTorch 2.2.2 on the 
 
 The samples of the water and arrival maps are made during the flights of `collect`, not by a loop of this kind over cells without a sample, so they are unchanged.
 
+## Commands that start without PyTorch (2026-12-27)
+
+The loader of a scenario family and its fleet and water copies are in `pandion/geographic_split.py`, which does not
+import PyTorch. `geographic_ppo` still exports the same names. The scenario builders, `workspace` without
+`--checkpoint`, the rule experiments, `fleet_metrics` with rules alone and the corrected-family scripts import from the
+new module. `tests/test_torch_free_imports.py` fails if one of them imports PyTorch again.
+
+Measured on the homelab (Intel i5, 4 cores, 8 GB, PyTorch 2.2.2, one thread, warm disk cache, other work running),
+before and after alternating, median and range of 5 runs. Outputs were identical apart from timestamps and folder names.
+
+| Command | Before (s) | After (s) | Peak memory before, after (MB) |
+|---|---:|---:|---:|
+| `--help` of `environment_family`, `terrain_acquire`, `multi_ignition_family`, `workspace`, preflight | 1.51 to 1.60 | 0.25 to 0.29 | 179 to 183, 38 to 40 |
+| `ignition_family --synthetic`, 8 development cases | 1.85 [1.82-2.00] | 0.57 [0.56-0.60] | 181, 42 |
+| corrected-family preflight, 1,632 cases | 5.67 [5.45-7.37] | 4.14 [4.12-5.55] | 448, 317 |
+| `workspace --synthetic`, rules only | 10.75 [10.69-12.63] | 9.49 [9.38-11.20] | 530, 399 |
+
+It saves about 1.3 s per start on an idle machine and more on a busy one (2 to 4 s for `--help` with a load of 3 to 5).
+With PyTorch's files out of the disk cache, the old start took about 0.9 s longer still. Longer work gains less.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.

@@ -19,7 +19,7 @@ from .identity import IDENTITY_VERSION, without_generation_times
 from .cems_catalog import ACTIVATIONS
 from .geographic_family import canonical_hash, validate_manifest_counts, write_family
 from .policy_artifact import check_new_directory, read_json_object
-from .geographic_ppo import load_geographic_split
+from .geographic_split import load_geographic_split
 from .pilot_terrain import _parse_ascii
 
 SCHEMA_VERSION = "nightjar-geographic-environment-family-0.2"

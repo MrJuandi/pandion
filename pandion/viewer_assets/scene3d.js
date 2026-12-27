@@ -204,6 +204,20 @@
       }
       return this.cell;
     }
+    /** Soft halo of the fire line. The whole line is drawn on a spare canvas and blurred once: a blur for
+     * each edge takes seconds on a long front. */
+    addHalo(g, draw) {
+      const {width, height} = this.glow;
+      if (!this.spare) { this.spare = document.createElement('canvas'); this.spare.width = width; this.spare.height = height; }
+      const s = this.spare.getContext('2d');
+      s.clearRect(0, 0, width, height);
+      s.save(); s.globalCompositeOperation = 'lighter'; s.lineCap = 'round'; draw(s); s.restore();
+      // Only the shadow lands on the map: the spare picture itself is drawn just left of it.
+      g.save(); g.shadowColor = 'rgba(255,96,16,.9)'; g.shadowBlur = this.px * 0.9; g.shadowOffsetX = width;
+      g.drawImage(this.spare, -width, 0); g.restore();
+    }
+    /** Give the spare canvas back at once; a painter that paints again makes a new one. */
+    release() { if (this.spare) { this.spare.width = this.spare.height = 0; this.spare = null; } }
     cellRect(row, col) { return [col * this.px, (this.rows - 1 - row) * this.px, this.px, this.px]; }
     paint(state, fire) {
       const {now, mode, style, layers} = state, r = this.r;
@@ -255,9 +269,9 @@
           stroke(ctx, px * 0.08, (h) => `rgba(255,190,105,${0.35 + 0.55 * h})`);
           ctx.restore();
           g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
-          g.shadowColor = 'rgba(255,96,16,.9)'; g.shadowBlur = px * 0.9;
-          stroke(g, px * 0.45, (h) => `rgba(255,104,20,${0.45 * h})`);
-          g.shadowBlur = 0;
+          const wide = (c2d) => stroke(c2d, px * 0.45, (h) => `rgba(255,104,20,${0.45 * h})`);
+          if (edges.length) this.addHalo(g, wide);
+          wide(g);
           stroke(g, px * 0.1, (h) => `rgba(255,200,120,${0.6 * h})`);
           g.restore();
         }
@@ -541,7 +555,7 @@
       const land = this.landscapeOf(r);
       if (land) { this.setLandscapeReplay(r, exaggeration, land); return; }
       const previousKey = this.terrainKey, previousEx = this.lastExaggeration, previousTerrain = this.terrain;
-      if (this.r !== r) this.painter = new TexturePainter(r);
+      if (this.r !== r) { this.painter?.release(); this.painter = new TexturePainter(r); }
       this.r = r; this.exaggeration = exaggeration; this.replayGen++;
       const key = terrainKey(r) + '|' + exaggeration;
       let terrain = this.terrainCache.get(key);
@@ -597,7 +611,7 @@
     setLandscapeReplay(r, exaggeration, land) {
       const key = `landscape:${land.info.id}`, sameGround = this.terrainKey === key, before = land.exaggeration;
       this.r = r; this.exaggeration = exaggeration; this.replayGen++;
-      if (this.painter?.r !== r) this.painter = new TexturePainter(r);
+      if (this.painter?.r !== r) { this.painter?.release(); this.painter = new TexturePainter(r); }
       this.painter.key = '';
       this.colorTexture?.dispose(); this.glowTexture?.dispose();
       this.colorTexture = new T.CanvasTexture(this.painter.color); this.glowTexture = new T.CanvasTexture(this.painter.glow);
@@ -1114,7 +1128,7 @@
       this.motionQuery?.removeEventListener('change', this._onMotionChange);
       disposeObject(this.markerGroup); this.markerGroup.clear();
       this.dropGroup.clear(); this.dropGeometry.dispose(); this.dropMaterial.dispose();
-      this.colorTexture?.dispose(); this.glowTexture?.dispose(); this.sun.shadow?.dispose?.();
+      this.colorTexture?.dispose(); this.glowTexture?.dispose(); this.sun.shadow?.dispose?.(); this.painter?.release();
       for (const v of this.aircraftVisuals.values()) for (const o of [v.aircraft, v.label.sprite, v.leader, v.nadir, v.trail, v.groundTrack]) disposeObject(o);
       for (const p of [this.water, this.smoke]) disposeObject(p);
       for (const t of this.terrainCache.values()) disposeObject(t.group);
@@ -1165,7 +1179,7 @@
       window.addEventListener('pointercancel', this._onPointerUp);
       this.canvas.addEventListener('wheel', this._onWheel, {passive: false});
     }
-    setReplay(r) { if (this.r === r) return; this.r = r; this.painter = new TexturePainter(r); }
+    setReplay(r) { if (this.r === r) return; this.r = r; this.painter?.release(); this.painter = new TexturePainter(r); }
     setState(state, fire) { this.state = state; this.fire = fire; this.painter.paint(state, fire); }
     setCameraMode(mode) { const changed = this.mode !== mode; this.mode = mode; if (changed) this.onModeChange?.(mode); }
     resetCamera() { this.zoom = 1; this.pan = [0, 0]; this.onCameraChange?.(this); }
@@ -1232,6 +1246,7 @@
       window.removeEventListener('pointerup', this._onPointerUp);
       window.removeEventListener('pointercancel', this._onPointerUp);
       this.canvas.removeEventListener('wheel', this._onWheel);
+      this.painter?.release();
       this.canvas.remove();
     }
   }

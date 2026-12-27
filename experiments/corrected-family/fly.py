@@ -11,7 +11,7 @@ from time import monotonic
 from experiments.rules.common import NEVER_FLOWN, REFERENCES, SELECTION, WATER, activation
 from pandion.geographic_family import canonical_hash
 from pandion.geographic_integrated import run_geographic_integrated
-from pandion.geographic_ppo import load_geographic_split, with_fleet, with_water_model
+from pandion.geographic_split import load_geographic_split, with_fleet, with_water_model
 from pandion.policy_artifact import atomic_write, read_json_object
 
 NEW_AREAS = {"EMSR678_AOI01", "EMSR812_AOI01"}

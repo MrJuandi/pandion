@@ -81,9 +81,9 @@ class RuleComparisonTests(unittest.TestCase):
         out = self.rules / "unseen.json"
         out.parent.mkdir()
         scenarios = [{"scenario_id": row["id"], "activation_id": "EMSR837"} for row in rows]
-        with (patch("pandion.geographic_ppo.load_geographic_split", side_effect=[scenarios, [], scenarios, []]),
-              patch("pandion.geographic_ppo.with_fleet", return_value=scenarios),
-              patch("pandion.geographic_ppo.with_water_model", return_value=scenarios),
+        with (patch("pandion.geographic_split.load_geographic_split", side_effect=[scenarios, [], scenarios, []]),
+              patch("pandion.geographic_split.with_fleet", return_value=scenarios),
+              patch("pandion.geographic_split.with_water_model", return_value=scenarios),
               patch.object(against_networks, "get_context") as context):
             pool = context.return_value.Pool.return_value.__enter__.return_value
             pool.map.return_value = rows[:1]
