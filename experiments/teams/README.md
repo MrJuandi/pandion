@@ -21,38 +21,66 @@ The two networks have twice the parameters of one. A better `separate` could com
 
 ## Protocol
 
-Revised on 2026-12-25, before any `separate` or `blind` network was trained. The first version trained the six networks with older code and 250 updates; this one uses the networks of [step 1](../../docs/NEXT_TRAINING.md#step-1-in-detail) as the arm `one`.
+Written on 2026-12-27, before training `separate`. An [earlier plan](#the-earlier-plan-not-run) used older code and was never run.
 
-- Arms `one`, `separate` and `blind`; seeds 42 and 43.
-- **Code:** commit `9cf4adb` for the three arms, the one that trained step 1. `execution.source_sha256` must be the same in the six reports.
-- **Recipe:** [headline-d107/train.sh](../headline-d107/train.sh) with `HOLDOUT="" EXCLUDE=EMSR837`, as in step 1.
-- **Length:** 500 updates, because step 1 [succeeded with its three seeds](../../docs/NEXT_TRAINING.md#step-1-in-detail); it would have been 250 if not. It is the same for the three arms.
-- **The arm `one` is not trained again.** Its networks are those of step 1 with that length. Four trainings are left, in this order: `separate-42`, `blind-42`, `separate-43`, `blind-43`.
-- **Flights:** the selected networks, deterministic, on the 312 unseen scenarios (EMSR837 and EMSR590), the 128 of selection and the training ones without EMSR837, each set apart. The reserved fires EMSR592 and EMSR600 and the [new fires](../../docs/NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) are not flown.
-- **Main measure:** burned hectares of `separate` minus `one` on the unseen scenarios, mean of the two seeds, with the 95 % interval over mapped areas. The t interval is reported beside it.
+- **Arms:** `one` and `separate`, seeds 42 and 43. `blind` was left out.
+- **The arm `one` is not trained again.** Its networks are those of the [corrected baseline](../../docs/NEXT_TRAINING.md#step-5-in-detail).
+- **The arm `separate`** has the same commit (`342a61f`), cases, images, learned maps and 700 updates. It adds only `--team separate`. Each seed used 4 workers instead of 3, which only changes the time.
+- **Weights:** those of update 700. The selection fires do not choose them.
+- **Cases:** the 185 of the [ten comparison areas](../../docs/NEXT_TRAINING.md#step-5-in-detail) that grow more than 10 ha without aircraft.
+- **Measure:** burned hectares of `separate` minus `one` with the same seed. First the mean of each area, then of the ten, then of the two seeds.
 
 | Verdict | When |
 |---|---|
-| Separate agents are better | The whole interval is below 0, the difference is at least 0.5 ha and both seeds have the same sign |
-| One agent is better | The same in the other direction |
-| It does not matter | The whole interval is within ±0.5 ha |
-| Not clear | Anything else. If the seeds disagree in sign, seed 44 is trained before saying anything |
+| One network for each is better | The mean is −0.5 ha or less and both seeds are below 0 |
+| One network for both is better | The same in the other direction |
+| No difference shown | Anything else. The simpler one, a single network, stays |
 
-`blind` minus `separate` is read in the same way: it says what seeing the other aircraft is worth.
-
-**A bias to remember:** the length is chosen by how `one` learns, which can favour it a little. If `separate` loses and its curve is still falling at the end, the verdict is only for this length.
-
-`RUNS` holds the scenarios, the images and the learned maps of D-107, which are not published yet.
-
-```sh
-# from a clean checkout of 9cf4adb
-UPDATES=500 HOLDOUT="" EXCLUDE=EMSR837 RUNS=runs experiments/teams/train.sh separate-42 blind-42 separate-43 blind-43
-```
-
-The networks are left in `$RUNS/teams/<arm>/seed<seed>.pt`, with the report, the log and the training state beside each one. Run the same command again after a stop: it goes on.
+Seed 44 is trained only if the two seeds differ in sign and the mean is beyond 0.5 ha in either direction. The t interval over areas, the rule, all 320 cases, the four selection fires and updates 650 and 675 are reported without deciding.
 
 ## Results
 
-No `separate` or `blind` network has been trained. The owner decides when they start, after step 1. From the times of step 1, the four would take about 4.5 hours with 250 updates or 8.6 with 500; how long an update of two networks takes has not been measured.
+**No difference shown (2026-12-27): the two separate networks burn 0.21 ha more on average, and the seeds disagree in sign (+2.04 and −1.61). One network for both aircraft stays (D-166).** The mean is within 0.5 ha, so seed 44 was not needed.
 
-What can be said without training is in [EVALUATION](../../docs/EVALUATION.md#one-network-for-both-aircraft-or-one-for-each-what-can-be-said-without-training-2026-12-25): the published networks show no loss when each aircraft is flown by a different one (−0.10 ha [−0.37, +0.09]). When they cannot see the other aircraft they lose 0.49 ha [+0.06, +0.98], just under the 0.5 that the criterion asked for, and part of it may be the surprise of missing an input they were trained with.
+Mean burned hectares on the growing cases of each area. The rule is `finish_limited_heuristic`:
+
+| Area | Cases | Rule | `one` 42 | `one` 43 | `separate` 42 | `separate` 43 | Difference 42 | Difference 43 | Mean difference |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| EMSR674 | 21 | 22.24 | 21.95 | 20.48 | 19.29 | 20.71 | −2.67 | +0.24 | −1.21 |
+| EMSR678 | 23 | 64.00 | 62.52 | 64.00 | 64.61 | 63.48 | +2.09 | −0.52 | +0.78 |
+| EMSR690 | 27 | 29.89 | 28.07 | 24.96 | 27.33 | 26.19 | −0.74 | +1.22 | +0.24 |
+| EMSR747 | 25 | 56.12 | 55.52 | 56.52 | 55.24 | 55.24 | −0.28 | −1.28 | −0.78 |
+| EMSR749 | 8 | 3.25 | 3.25 | 3.25 | 3.25 | 3.25 | 0.00 | 0.00 | 0.00 |
+| EMSR831 | 12 | 7.17 | 7.17 | 7.42 | 7.67 | 7.33 | +0.50 | −0.08 | +0.21 |
+| EMSR895 | 21 | 15.86 | 17.00 | 19.05 | 16.24 | 17.14 | −0.76 | −1.90 | −1.33 |
+| EMSR923 | 16 | 33.56 | 30.69 | 34.19 | 36.44 | 27.50 | +5.75 | −6.69 | −0.47 |
+| EMSR925 | 12 | 55.58 | 44.92 | 51.67 | 66.42 | 48.33 | +21.50 | −3.33 | +9.08 |
+| EMSR931 | 20 | 11.40 | 17.95 | 17.80 | 12.95 | 14.05 | −5.00 | −3.75 | −4.38 |
+| **Mean** | **185** | **29.91** | **28.90** | **29.93** | **30.94** | **28.32** | **+2.04** | **−1.61** | **+0.21** |
+
+Reported without deciding, in hectares:
+
+| Difference | Mean | Seeds 42 and 43 | t interval over areas |
+|---|---:|---:|---:|
+| `separate` minus `one`, update 700 (the criterion) | +0.21 | +2.04, −1.61 | [−2.24, +2.67] |
+| — update 675 | +0.96 | +2.16, −0.24 | [−0.01, +1.93] |
+| — update 650 | +1.78 | +3.85, −0.28 | [+0.01, +3.56] |
+| — all 320 cases | −0.10 | +0.65, −0.84 | [−1.19, +1.00] |
+| — 128 cases of the selection fires | +0.32 | +0.91, −0.27 | [−1.18, +1.82] |
+| `separate` minus the rule | −0.27 | +1.04, −1.58 | [−1.48, +0.94] |
+| `one` minus the rule, the same two seeds | −0.49 | −1.00, +0.03 | [−3.01, +2.03] |
+
+- **It is not a proof that they are equal.** With ten areas and two seeds, differences much smaller than 1 ha cannot be seen, and the interval reaches more than 2 ha in both directions.
+- **Two areas move the mean most.** The separate networks burn 9.08 ha more on EMSR925, all of it from seed 42, and 4.38 ha less on EMSR931, with both seeds. The cause has not been studied.
+- **The areas are not new.** `one` had already been compared with the rule on them. Nothing was tuned on them.
+- **What it does not say:** what seeing the other aircraft is worth to networks trained without it, because `blind` was not trained. It also says nothing about aircraft that do different work.
+
+**Time.** The two seeds together took 5 h 23 min, without interruptions, on a MacBook Pro M3 Pro.
+
+Checked: the flights of the rule are the same as in the earlier comparison, and each network, flown again on the selection fires, repeats the mean that its training recorded at updates 650, 675 and 700. Records: `runs/separate-baseline-20261227` (`CRITERION.md`, `recipe.sh`, `run.sh`, `comparison/`).
+
+What the older networks said without training is in [EVALUATION](../../docs/EVALUATION.md#one-network-for-both-aircraft-or-one-for-each-what-can-be-said-without-training-2026-12-25).
+
+## The earlier plan, not run
+
+Written on 2026-12-25, before the corrected physics: the three arms with commit `9cf4adb`, the recipe of [headline-d107](../headline-d107/train.sh), 500 updates and the networks of [step 1](../../docs/NEXT_TRAINING.md#step-1-in-detail) as `one`. The corrected baseline replaced that code and those cases, so the comparison was made there. [train.sh](train.sh) still launches that older recipe and is the way to train `blind`; it does not repeat the result above.
