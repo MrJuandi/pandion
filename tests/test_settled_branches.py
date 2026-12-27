@@ -66,6 +66,8 @@ def queued_arrivals(env):
 
 class SettledFireTests(unittest.TestCase):
     def test_asking_leaves_the_fire_as_it_was(self):
+        """Everything the flight can show is compared with a flight that is never asked, up to the whole replay: what
+        the question fails to put back, in these structures or in one added later, changes it or breaks the flight."""
         answers = set()
         for seed, options in enumerate(STRIPS):
             scenario = strip(**options)

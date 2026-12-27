@@ -282,6 +282,30 @@ The collected episode now also keeps the `softmax` probabilities of each decisio
 
 The saving depends on how often a branch meets a sequence already seen, which a network that still acts almost at random hardly ever does. In a tiny CPU training (two updates, four episodes each, 128 branch returns) the branches asked the network 282 times instead of 343 from a trained network, 18 % fewer, and 806 instead of 808 from new weights, with the same actions, returns and final weights. Those counts are from before branches with four equal actions stopped being flown. On top of that change the calls go from 217 to 202 and from 473 to 434 with two trained networks, 7 and 8 % fewer. Duration of a whole update: not measured yet.
 
+## Branches stop once the fire is settled (2026-12-27)
+
+A branch used to stop early only when the fire had no arrival queued before the horizon. A front held by water keeps its arrivals queued until their time comes, when they are thrown away, so those branches were flown to the end with the burned area already final. A branch now runs the fire to the horizon with the water it has, checks whether any new cell was reached, and puts the state back (about 1 ms). Water only closes edges or delays arrivals, and a first new cell can only be reached from a cell reached already, so a "no" holds whatever the aircraft do later. A decision where that already holds is not flown at all. Ordinary flights do not ask. `tests/test_settled_branches.py` compares the results with branches that are flown to the end.
+
+On 12 development cases of EMSR913, EMSR597 and EMSR656 with two aircraft, 66 % of the branch time of a trained network was spent after that point, and 16 % with new weights.
+
+Whole updates on a MacBook Pro M3 Pro (MPS), the recipe, three seeds at once, 25 updates from trained weights, one run of each. Mean seconds per update:
+
+| | Update | Collect | Branches | Learn |
+|---|---:|---:|---:|---:|
+| Before | 27.2 | 8.5 | 11.4 | 7.3 |
+| After | 21.5 | 8.7 | 5.3 | 7.4 |
+
+The "before" row is the first 25 updates of a 40-update run, so its exploration schedule differs. The final weights of the three seeds are byte-identical to those of an earlier commit (`342a61f`) run with the same 25-update command.
+
+Branch stage alone on a 4-core Intel i5 with PyTorch 2.2.2 on the CPU, 16 cases, one process, median [range] of 5 alternating runs, on a machine shared with other jobs:
+
+| Network | Before (s) | After (s) | Forks |
+|---|---:|---:|---:|
+| Trained | 39.9 [31.6–49.5] | 16.0 [14.5–44.9] | 160 → 51 |
+| New weights | 128 [64–160] | 88 [58–134] | 230 → 144 |
+
+The gain is small with new weights, whose drops seldom stop a fire early. Actions, log-probabilities, branch returns and the weights after a CPU update have the same bits.
+
 ## Samples of the speed map (2026-12-27)
 
 `experiments/generalisation/fit_maps.py fit` first turns the recorded flights into one sample for each unreached cell with a reached neighbour, and keeps them in a file beside the collection. Python looked at every cell of every flight and at its eight neighbours, although most of them give no sample. NumPy now finds the neighbours of all cells at once and Python visits only the cells that give a sample. The samples are the same, tensor for tensor, so the fitted maps do not change: `tests/test_performance_equivalence.py` compares them with the cell-by-cell computation.
