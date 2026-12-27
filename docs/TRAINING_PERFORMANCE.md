@@ -367,6 +367,18 @@ The table was measured before the parts refused writes. The cost of refusing was
 
 Peak memory, the 12 rule flights (0.71 to 0.72 CPU seconds), the flown areas and the hashes are the same in both.
 
+## Base scenarios built in processes (2026-12-27)
+
+`geographic_family` builds the base scenario of each fire in several processes, one per 4 GiB of memory and at most 4 (`--workers`). One process works as before. Order, files and the first error reported are the same, and nothing is written if a fire fails. It is a command run a few times for each version of the data.
+
+Measured on the homelab (Intel i5, 4 cores, 8 GB, so 2 processes), `main` and this change alternating, five runs, median and range, with other work running (load 4 to 23). The command built 13 development fires and three tiny invented ones in place of EMSR590, EMSR592 and EMSR600.
+
+| Whole command | before | 2 processes |
+|---|---:|---:|
+| Seconds | 102 (70 to 139) | 51 (40 to 70) |
+
+The files are identical. `--workers 1` took 76 s in one run. Memory of all processes together peaked at about 1.2 GiB against 0.9 GiB for one (one run, sampled every second). Four processes and a finer grid were not measured. The gain ends at the time of the slowest fire.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.
