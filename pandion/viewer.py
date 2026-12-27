@@ -164,14 +164,14 @@ def build_viewer_html(replays: Sequence[dict], title: str = "Pandion Replay View
     template = (_ASSETS / "viewer.html").read_text(encoding="utf-8")
     css = (_ASSETS / "viewer.css").read_text(encoding="utf-8")
     license_text = (_ASSETS / "vendor" / "THREE-LICENSE.txt").read_text(encoding="utf-8")
+    assets = ["vendor/three-r128.min.js", "vendor/OrbitControls-r128.js", "landscape.js", "scene3d.js", "fleet.js"]
+    if landscapes:
+        assets.append("surroundings.js")
+    assets.append("viewer.js")
     js = "/*\n" + license_text + "\n*/\n" + "\n".join(
-        (_ASSETS / name).read_text(encoding="utf-8") for name in
-        ("vendor/three-r128.min.js", "vendor/OrbitControls-r128.js", "landscape.js", "scene3d.js", "fleet.js", "viewer.js")
+        (_ASSETS / name).read_text(encoding="utf-8") for name in assets
     )
-    late = ""
-    if landscapes:   # the photographs are most of the page: everything else comes before them
-        late = ("<script>" + (_ASSETS / "surroundings.js").read_text(encoding="utf-8") + "</script>"
-                + "<script>PandionSurroundings(" + _safe_json(landscapes) + ");</script>")
+    late = "<script>PandionSurroundings(" + _safe_json(landscapes) + ");</script>" if landscapes else ""
     generated_at = datetime.now(timezone.utc).isoformat()
     values = {"TITLE": html.escape(title, quote=True), "CSS": css,
               "REPLAYS": _safe_json(normalized), "IMAGERY": _safe_json(imagery), "LANDSCAPE": "{}", "JS": js, "LATE": late,

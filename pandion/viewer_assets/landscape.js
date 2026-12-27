@@ -26,9 +26,22 @@
     image.src = part.photo;
     return entry;
   }
-  function landscapeData(info) {
-    if (!decoded.has(info.id)) decoded.set(info.id, {near: decodePart(info.near), far: decodePart(info.far)});
-    return decoded.get(info.id);
+  function landscapeData(id, info) {
+    if (!decoded.has(id)) decoded.set(id, {near: decodePart(info.near), far: decodePart(info.far)});
+    return decoded.get(id);
+  }
+  async function prepare(data) {
+    for (const [id, info] of Object.entries(data)) {
+      try {
+        await Promise.all(Object.values(landscapeData(id, info)).map(async (part) => {
+          await part.image.decode();
+          part.ready = true;
+        }));
+      } catch (error) {
+        decoded.delete(id);
+        throw error;
+      }
+    }
   }
   function samplePart(p, x, y) {
     const u = (x - p.x0) / p.step, v = (y - p.y0) / p.step;
@@ -265,7 +278,8 @@
       } else t.image = part.image;
       t.needsUpdate = true;
     };
-    if (part.ready) use(); else part.image.addEventListener('load', use, {once: true});
+    if (part.ready) { use(); renderer.initTexture(t); }
+    else part.image.addEventListener('load', use, {once: true});
     return t;
   }
 
@@ -373,7 +387,7 @@
   // ---- assembled landscape -------------------------------------------------------------
   class Landscape {
     constructor(r, info, renderer) {
-      const {rows, cols, cell_size_m: size} = r.grid, data = this.data = landscapeData(info), {near, far} = data;
+      const {rows, cols, cell_size_m: size} = r.grid, data = this.data = landscapeData(info.id, info), {near, far} = data;
       const W = cols * size, H = rows * size;
       let minElev = Infinity, maxElev = -Infinity;
       for (const h of near.heights) { if (h < minElev) minElev = h; if (h > maxElev) maxElev = h; }
@@ -475,6 +489,6 @@
     }
   }
 
-  window.PandionLandscape = {info: landscapeInfo, Landscape, FireField, SUN,
+  window.PandionLandscape = {info: landscapeInfo, prepare, Landscape, FireField, SUN,
     HORIZON: new T.Color(0.70, 0.725, 0.735)};
 })();

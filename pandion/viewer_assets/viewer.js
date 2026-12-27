@@ -202,6 +202,7 @@
     if ('ResizeObserver' in window) new ResizeObserver(() => drawTimelineGrowth()).observe($('timeline-growth'));
     setHelp(!window.matchMedia('(max-width:640px)').matches);
     markCamMode(camMode); fillPolicies(); updateCompare(); setView(activeView); toTop();
+    window.PandionSurroundings?.start();
     requestAnimationFrame(loop);
   }
   function fillPolicies() {
@@ -377,6 +378,7 @@
     updateHeading(r); updateFinalMetrics(r); updateDecisionList(r); updateProvenance(r); updateTicks();
     updateComparisonResults();
     updateTime();
+    window.PandionSurroundings?.sync();
   }
   function updateTime() {
     const r = current(); if (!r) return;
@@ -425,7 +427,7 @@
   // ---------------------------------------------------------------------------
   // Playback loop
   // ---------------------------------------------------------------------------
-  function togglePlay() { if (playing) { stop(); return; } if (now >= horizon()) now = 0; playing = true; ui.play.setAttribute('aria-label', 'Pause'); lastFrame = performance.now(); }
+  function togglePlay() { if (playing) { stop(); return; } window.PandionSurroundings?.reveal(); if (now >= horizon()) now = 0; playing = true; ui.play.setAttribute('aria-label', 'Pause'); lastFrame = performance.now(); }
   function stop() { playing = false; ui.play.setAttribute('aria-label', 'Play'); }
   function loop(t) {
     const dt = Math.min(0.1, Math.max(0, (t - lastFrame) / 1000)); lastFrame = t;

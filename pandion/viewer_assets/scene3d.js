@@ -110,6 +110,7 @@
     if (!entry) {
       entry = {img: new Image(), ready: false}; imageryCache.set(info.id, entry);
       entry.img.onload = () => { entry.ready = true; window.dispatchEvent(new CustomEvent('pandion-imagery-ready', {detail: info.id})); };
+      entry.img.onerror = () => { entry.failed = true; };
       entry.img.src = info.png_data_uri;
     }
     return entry.ready ? entry.img : null;
@@ -1022,6 +1023,15 @@
     // ---- per-frame animation and rendering ---------------------------------------
     frame(wall) {
       if (this.lost) throw new Error('WebGL context lost');
+      if (!this.terrain?.isLandscape && window.PandionSurroundings?.waiting(this.r)) {
+        const imagery = this.state?.style === 'imagery' && imageryFor(this.r);
+        const image = imagery && imageryCache.get(imagery.id);
+        if (!window.PandionSurroundings.preview || (image && !image.ready && !image.failed)) {
+          this.canvas.style.opacity = '0';
+          return;
+        }
+      }
+      if (this.canvas.style.opacity) this.canvas.style.opacity = '';
       this.resize();
       const S = this.symbol || 1, reduced = this.reducedMotion;
       this.controls.enableDamping = !reduced;
