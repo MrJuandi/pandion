@@ -282,6 +282,27 @@ The collected episode now also keeps the `softmax` probabilities of each decisio
 
 The saving depends on how often a branch meets a sequence already seen, which a network that still acts almost at random hardly ever does. In a tiny CPU training (two updates, four episodes each, 128 branch returns) the branches asked the network 282 times instead of 343 from a trained network, 18 % fewer, and 806 instead of 808 from new weights, with the same actions, returns and final weights. Those counts are from before branches with four equal actions stopped being flown. On top of that change the calls go from 217 to 202 and from 473 to 434 with two trained networks, 7 and 8 % fewer. Duration of a whole update: not measured yet.
 
+## Recorded flights copy less (2026-12-27)
+
+A recorded flight used to deep copy the whole observation at every decision. The simulator builds each observation anew, except the two lists of water drops, which keep growing. So the replay now keeps the observation itself and copies only those two lists. `tests/test_performance_equivalence.py` compares every record, after the flight, with the observation as it was at its decision, and fails if anything writes on one later.
+
+- `geographic_benchmark` and the network flights of `fleet_metrics` read no observation and no longer record them.
+- `workspace.decorate` sets only top-level keys and no longer copies the replay.
+- `replay_view.normalize_replay` leaves the grids it drops out of its copy.
+
+**Measured** on an Intel i5 (4 cores, 8 GB), Python 3.12, one thread, the machine shared with other work. Development case `emsr597-00-mf00` (40 x 40 cells, 1 h), 2 aircraft with water on burning cells, `main` and the change alternating, 5 repeats. Median [range]:
+
+| One scenario | Before, s | After, s | Before, peak MB | After, peak MB |
+|---|---:|---:|---:|---:|
+| `python -m pandion.geographic_benchmark` | 4.84 [4.39–5.44] | 1.04 [0.97–1.22] | 216 | 45 |
+| Workspace steps: 4 rule flights, `decorate`, JSON, viewer page | 7.95 [7.33–9.03] | 1.38 [1.37–1.87] | 539 | 418 |
+| `fleet_metrics` network flights, 3 cases | 11.11 [10.11–12.34] | 5.82 [5.82–6.50] | 334 | 225 |
+| `python -m pandion.geographic_integrated` | 1.18 [1.13–1.26] | 0.89 [0.87–1.24] | 135 | 134 |
+
+The JSON files, the viewer page without its generation time and the `fleet_metrics` rows had the same bytes before and after. The command line gains little because it still writes every observation. `build_workspace` was timed by its steps, not as one command.
+
+The workspace steps stayed 4.0 to 5.9 times faster with 4 times the cells, 6 or 12 aircraft or 6 hours (3 repeats), and used 1.3 to 1.5 times less memory: 2.5 to 1.7 GB at the largest, with 12 aircraft. The command line stayed at about 1.4 times with the same memory.
+
 ## Commands that start without PyTorch (2026-12-27)
 
 The loader of a scenario family and its fleet and water copies are in `pandion/geographic_split.py`, which does not

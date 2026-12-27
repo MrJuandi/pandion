@@ -23,25 +23,26 @@ def run_geographic_benchmark(
     random_seeds: Sequence[int] = (42, 43, 44, 45, 46),
 ) -> dict[str, Any]:
     """Run all reference policies on a geographic scenario and compare outcomes."""
+    # Only outcomes and aircraft metrics are read, so the flights record no observations.
     # 1. No intervention (spread baseline)
-    no_int = run_geographic_integrated(scenario, policy="no_intervention")
+    no_int = run_geographic_integrated(scenario, policy="no_intervention", _record_observations=False)
     unmitigated_ha = float(no_int["outcomes"]["final_burned_ha"])
 
     # 2. Downwind heuristic
-    heur = run_geographic_integrated(scenario, policy="heuristic")
+    heur = run_geographic_integrated(scenario, policy="heuristic", _record_observations=False)
     heur_ha = float(heur["outcomes"]["final_burned_ha"])
 
     # 3. Containment heuristic
-    cont = run_geographic_integrated(scenario, policy="containment_heuristic")
+    cont = run_geographic_integrated(scenario, policy="containment_heuristic", _record_observations=False)
     cont_ha = float(cont["outcomes"]["final_burned_ha"])
 
     # 4. Hold-aware heuristic (stacked-drop corrections)
-    hold = run_geographic_integrated(scenario, policy="hold_aware_heuristic")
+    hold = run_geographic_integrated(scenario, policy="hold_aware_heuristic", _record_observations=False)
     hold_ha = float(hold["outcomes"]["final_burned_ha"])
 
     # 5. Random valid policy (averaged across seeds)
     random_runs = [
-        run_geographic_integrated(scenario, policy="random_valid", policy_seed=s)
+        run_geographic_integrated(scenario, policy="random_valid", policy_seed=s, _record_observations=False)
         for s in random_seeds
     ]
     random_areas = [float(r["outcomes"]["final_burned_ha"]) for r in random_runs]

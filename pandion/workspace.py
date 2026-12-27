@@ -50,7 +50,8 @@ def terrain_crop(scenario: dict, terrain: dict) -> list | None:
 
 
 def decorate(replay: dict, scenario: dict, terrain: dict | None = None, training: dict | None = None) -> dict:
-    out = deepcopy(replay)
+    """The replay with the scenario's labels. Only top-level keys are set; the rest is shared with ``replay``."""
+    out = dict(replay)
     p = scenario["provenance"]
     out.update({"name": scenario["name"], "source_kind": scenario["source_kind"],
                 "split": scenario["split"], "seed": scenario["seed"],
