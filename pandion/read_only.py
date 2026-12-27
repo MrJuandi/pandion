@@ -14,6 +14,8 @@ def _refuse(self, *args, **kwargs):
 
 def _plain(value: Any) -> Any:
     """A writable copy made of plain lists and dicts; numbers and strings are passed on."""
+    if isinstance(value, _FlatList):
+        return value[:]
     if isinstance(value, list):
         return [_plain(item) if isinstance(item, (list, dict)) else item for item in value]
     return {key: _plain(item) if isinstance(item, (list, dict)) else item for key, item in value.items()}
@@ -49,12 +51,25 @@ class ReadOnlyDict(dict):
         return dict, (), None, None, iter(_plain(self).items())
 
 
+class _FlatList(ReadOnlyList):
+    """One that holds no list or dict, so a slice copies it: most of a case is rows of a grid."""
+    __slots__ = ()
+
+    def __deepcopy__(self, memo) -> list:
+        return self[:]
+
+    def __reduce__(self):
+        return list, (), None, iter(self[:])
+
+
 def read_only(value: Any) -> Any:
     """``value`` with every list and dict in it replaced by one that refuses writes; numbers and strings stay."""
     if isinstance(value, (ReadOnlyList, ReadOnlyDict)):  # read only all the way down, and may be shared
         return value
     if isinstance(value, list):
-        return ReadOnlyList([read_only(item) if isinstance(item, (list, dict)) else item for item in value])
+        if any(isinstance(item, (list, dict)) for item in value):
+            return ReadOnlyList([read_only(item) if isinstance(item, (list, dict)) else item for item in value])
+        return _FlatList(value)
     if isinstance(value, dict):
         return ReadOnlyDict({key: read_only(item) if isinstance(item, (list, dict)) else item
                              for key, item in value.items()})
