@@ -14,7 +14,7 @@ import sys
 from experiments.rules.common import NEVER_FLOWN, SELECTION
 from pandion.cems_catalog import COMPARISON_AREAS, incidents_for_split
 from pandion.geographic_family import canonical_hash
-from pandion.geographic_ppo import load_geographic_split
+from pandion.geographic_split import load_geographic_split
 from pandion.identity import incident_group
 from pandion.imagery_acquire import load_activation_image
 from pandion.policy_artifact import file_hash, read_json_object
