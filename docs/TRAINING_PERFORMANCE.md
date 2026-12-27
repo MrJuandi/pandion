@@ -282,6 +282,30 @@ The collected episode now also keeps the `softmax` probabilities of each decisio
 
 The saving depends on how often a branch meets a sequence already seen, which a network that still acts almost at random hardly ever does. In a tiny CPU training (two updates, four episodes each, 128 branch returns) the branches asked the network 282 times instead of 343 from a trained network, 18 % fewer, and 806 instead of 808 from new weights, with the same actions, returns and final weights. Those counts are from before branches with four equal actions stopped being flown. On top of that change the calls go from 217 to 202 and from 473 to 434 with two trained networks, 7 and 8 % fewer. Duration of a whole update: not measured yet.
 
+## Branches stop once the fire is settled (2026-12-27)
+
+A branch used to stop early only when the fire had no arrival queued before the horizon. A front held by water keeps its arrivals queued until their time comes, when they are thrown away, so those branches were flown to the end with the burned area already final. A branch now runs the fire to the horizon with the water it has, checks whether any new cell was reached, and puts the state back (about 1 ms). Water only closes edges or delays arrivals, and a first new cell can only be reached from a cell reached already, so a "no" holds whatever the aircraft do later. A decision where that already holds is not flown at all. Ordinary flights do not ask. `tests/test_settled_branches.py` compares the results with branches that are flown to the end.
+
+On 12 development cases of EMSR913, EMSR597 and EMSR656 with two aircraft, 66 % of the branch time of a trained network was spent after that point, and 16 % with new weights.
+
+Whole updates on a MacBook Pro M3 Pro (MPS), the recipe, three seeds at once, 25 updates from trained weights, one run of each. Mean seconds per update:
+
+| | Update | Collect | Branches | Learn |
+|---|---:|---:|---:|---:|
+| Before | 27.2 | 8.5 | 11.4 | 7.3 |
+| After | 21.5 | 8.7 | 5.3 | 7.4 |
+
+The "before" row is the first 25 updates of a 40-update run, so its exploration schedule differs. The final weights of the three seeds are byte-identical to those of an earlier commit (`342a61f`) run with the same 25-update command.
+
+Branch stage alone on a 4-core Intel i5 with PyTorch 2.2.2 on the CPU, 16 cases, one process, median [range] of 5 alternating runs, on a machine shared with other jobs:
+
+| Network | Before (s) | After (s) | Forks |
+|---|---:|---:|---:|
+| Trained | 39.9 [31.6–49.5] | 16.0 [14.5–44.9] | 160 → 51 |
+| New weights | 128 [64–160] | 88 [58–134] | 230 → 144 |
+
+The gain is small with new weights, whose drops seldom stop a fire early. Actions, log-probabilities, branch returns and the weights after a CPU update have the same bits.
+
 ## Samples of the speed map (2026-12-27)
 
 `experiments/generalisation/fit_maps.py fit` first turns the recorded flights into one sample for each unreached cell with a reached neighbour, and keeps them in a file beside the collection. Python looked at every cell of every flight and at its eight neighbours, although most of them give no sample. NumPy now finds the neighbours of all cells at once and Python visits only the cells that give a sample. The samples are the same, tensor for tensor, so the fitted maps do not change: `tests/test_performance_equivalence.py` compares them with the cell-by-cell computation.
@@ -296,6 +320,16 @@ Measured on a MacBook Pro with a 4-core Intel i5 and 8 GB, PyTorch 2.2.2 on the 
 **This is a small part of the wait.** In the whole `fit` of the 16 cases the old samples took 7.66 s [6.46, 8.92] of 56.9 s [45.8, 86.8], about 13 % (10 to 14 % run by run), and about 5 % of `collect` and `fit` together. The rest is training: about 15 s for the speed map and 33 s for the arrival map. The three fitted maps have the same tensors. The samples are made once per collection, before the timers of `maps.json`. Not measured: the share on a machine that trains the arrival map on a GPU, or for a complete collection.
 
 The samples of the water and arrival maps are made during the flights of `collect`, not by a loop of this kind over cells without a sample, so they are unchanged.
+
+## Shared flights for map collection
+
+The speed, hold and arrival readers now share a flight within one scenario
+when the policy and its random choices are the same. The hold and arrival
+readers still choose their own samples. Each recording is released after its
+readers have extracted their rows. A training case with six speed, three hold
+and four arrival requests needs eight flights. A speed-only case still needs six.
+Collection writes each reader's original row order and keeps the existing
+input and output hashes.
 
 ## Recorded flights copy less (2026-12-27)
 
@@ -379,6 +413,50 @@ Measured on the homelab (Intel i5, 4 cores, 8 GB, so 2 processes), `main` and th
 
 The files are identical. `--workers 1` took 76 s in one run. Memory of all processes together peaked at about 1.2 GiB against 0.9 GiB for one (one run, sampled every second). Four processes and a finer grid were not measured. The gain ends at the time of the slowest fire.
 
+## Work only for reached cells (2026-12-27)
+
+A flight used to do work on the whole grid at every decision, although fire reaches few cells.
+Four changes, with the same replays, observations and rewards:
+
+- A flight without aircraft orders that is not recorded (`no_intervention`, as in reference and new-fire scripts)
+  builds no observation, because nothing reads it. A stopped flight still builds it, for `pending_observation`.
+- The simulator keeps the list of reached cells. The real-time view fills in only those cells and the burned area is
+  counted from the list.
+- When no observation can leave the simulator or be written on (flights that are not recorded or stopped, and the
+  training environment when it does not record), all unreached cells of a view share one record, and the search for
+  drop candidates skips them. The search reads what the cells hold, so it keeps no list that could go out of date.
+  `geographic_episode`, replays and the environment's copies have a record for every cell, as before. With
+  `share_observations=True`, which already forbids changing the observation, writing on an unreached cell raises
+  `TypeError`; `record.copy()` gives your own.
+- The fire behaviour of a cell is worked out when it is first asked for, not for the whole grid in every weather
+  interval.
+
+Measured on an Intel i5 with 4 cores, Python 3.12, one thread. Development cases EMSR913, EMSR597 and EMSR656,
+two aircraft, water on burning cells, no drop cap. Time of the three flights together, median of 5 runs, old and new
+alternating, without recording.
+
+| Flights | Before | After | Factor |
+| --- | ---: | ---: | ---: |
+| No aircraft orders | 343 ms | 35 ms | 9.8 |
+| `finish_limited_heuristic` | 218 ms | 83 ms | 2.6 |
+| `blind_hold_aware_heuristic` | 157 ms | 76 ms | 2.1 |
+| Environment episodes, shared observations | 248 ms | 107 ms | 2.3 |
+| Environment episodes, copied observations | 414 ms | 382 ms | 1.1 |
+| `python -m pandion.water_sensitivity`, 3 cases, 1 worker | 3.74 s | 1.81 s | 2.1 |
+
+| Factor with | No aircraft orders | `finish_limited` | `blind_hold_aware` |
+| --- | ---: | ---: | ---: |
+| 4 times the cells | 12 | 2.9 | 2.5 |
+| 6 aircraft | 22 | 3.0 | 2.2 |
+| 12 aircraft | 36 | 2.9 | 2.3 |
+| 6 hours | 24 | 2.1 | 1.5 |
+
+The gain of rule flights shrinks over long horizons, where the fire itself is large. Environments that copy every
+observation do not gain: the copy still visits every cell. Training updates were not measured.
+
+Peak memory of one process flying the three cases fell from 52 to 34 MB with 4 times the cells and from 35 to 28 MB
+with 12 aircraft.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.
@@ -439,6 +517,15 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python runs/training-learner-probes-20261005
 ```
 
 These are local diagnostic commands, not shipped CLI features or portable fixtures. Preserve existing outputs or use a fresh directory before rerunning. No additional regression run is claimed for these prototypes: production source was unchanged during this experimental follow-up; D-71's earlier full-suite result remains recorded above.
+
+## Packed worker episodes
+
+Spawned branch rollouts send one contiguous tensor per input field. The learner
+now reuses those inputs and the stored masks, actions and log probabilities
+after the device transfer. Reward scaling can replace returns and advantages,
+so the learner still stacks those fields and the branch samples from the
+finished records. Plain episodes from the other collectors still use the same
+stacking path.
 
 ## Evidence from existing runs
 

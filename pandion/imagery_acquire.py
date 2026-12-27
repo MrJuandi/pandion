@@ -15,6 +15,7 @@ rows increase north. ``load_activation_image`` returns that orientation.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from http.client import HTTPException
@@ -22,7 +23,9 @@ from io import BytesIO
 import json
 from math import isfinite
 from pathlib import Path
+import time
 from typing import Any
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import numpy as np
@@ -38,6 +41,11 @@ DEFAULT_PX_PER_CELL = 8
 DEFAULT_MARGIN_DAYS = 14
 DEFAULT_WINDOW_DAYS = 75
 MAX_SCENES_COMPOSITED = 10
+# Scenes screened at once. Screening is almost all waiting for the server.
+SCREENING_WORKERS = 8
+# A failed request is asked again up to four times; the first wait is one second.
+HTTP_RETRIES = 4
+HTTP_RETRY_DELAY_S = 1
 # SCL classes that hide the surface: no data, saturated/defective, cloud
 # shadow, cloud medium/high probability, thin cirrus, snow/ice. Unclassified
 # (7) is kept: it persists on bright bare ground and quarries in every scene.
@@ -154,14 +162,20 @@ def north_up_to_grid(image: np.ndarray) -> np.ndarray:
 def _http_json(url: str, payload: dict | None = None) -> dict:
     data = json.dumps(payload).encode() if payload is not None else None
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    try:
-        with urlopen(Request(url, data=data, headers=headers), timeout=60) as response:
-            value = json.load(response, parse_float=_finite_float, parse_constant=_finite_float)
-        if not isinstance(value, dict):
-            raise ValueError("expected a JSON object")
-        return value
-    except (OSError, ValueError, HTTPException) as exc:
-        raise ValueError(f"{url}: {exc}") from exc
+    for attempt in range(HTTP_RETRIES + 1):
+        try:
+            with urlopen(Request(url, data=data, headers=headers), timeout=60) as response:
+                value = json.load(response, parse_float=_finite_float, parse_constant=_finite_float)
+            if not isinstance(value, dict):
+                raise ValueError("expected a JSON object")
+            return value
+        except (OSError, ValueError, HTTPException) as exc:
+            # A refused request or a wrong answer stays wrong; a busy server or a broken connection may not.
+            temporary = (exc.code == 429 or exc.code >= 500) if isinstance(exc, HTTPError) else isinstance(exc, (OSError, HTTPException))
+            if not temporary or attempt == HTTP_RETRIES:
+                raise ValueError(f"{url}: {exc}") from exc
+        time.sleep(HTTP_RETRY_DELAY_S * 2 ** attempt)
+    raise AssertionError("unreachable")
 
 
 def _bbox_wgs84(x0: float, y0: float, width_m: float, height_m: float, zone: int) -> list[float]:
@@ -176,12 +190,27 @@ def _read_aligned(href: str, crs: str, grid: dict, resampling_name: str) -> np.n
     from rasterio.transform import Affine
     from rasterio.vrt import WarpedVRT
 
-    with rasterio.Env(GDAL_HTTP_TIMEOUT="60", AWS_NO_SIGN_REQUEST="YES"):
-        with rasterio.open(href) as ds:
-            with WarpedVRT(ds, crs=crs, transform=Affine(*grid["transform"]), width=grid["width"],
-                           height=grid["height"], resampling=getattr(Resampling, resampling_name),
-                           nodata=0) as vrt:
-                return vrt.read()
+    # The options hold in the thread that reads and only inside the block. Without EMPTY_DIR GDAL asks for side
+    # files that these images do not have, about nine requests each time one is opened. GDAL asks again itself
+    # after the codes listed, but not after a reply cut halfway: the loop does.
+    for attempt in range(HTTP_RETRIES + 1):
+        # NON_CACHED makes each file asked for again, so it is set only after a failure.
+        again = {"CPL_VSIL_CURL_NON_CACHED": "/vsicurl/"} if attempt else {}
+        try:
+            with rasterio.Env(GDAL_HTTP_TIMEOUT="60", AWS_NO_SIGN_REQUEST="YES", GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+                              GDAL_HTTP_MAX_RETRY=HTTP_RETRIES, GDAL_HTTP_RETRY_DELAY=HTTP_RETRY_DELAY_S,
+                              GDAL_HTTP_RETRY_CODES="429,500,502,503,504", **again):
+                with rasterio.open(href) as ds:
+                    with WarpedVRT(ds, crs=crs, transform=Affine(*grid["transform"]), width=grid["width"],
+                                   height=grid["height"], resampling=getattr(Resampling, resampling_name),
+                                   nodata=0) as vrt:
+                        return vrt.read()
+        except OSError as exc:
+            # With a status in the message, GDAL has asked again already or it is no use asking.
+            if attempt == HTTP_RETRIES or "HTTP response code:" in str(exc):
+                raise
+        time.sleep(HTTP_RETRY_DELAY_S * 2 ** attempt)
+    raise AssertionError("unreachable")
 
 
 def _read_scl(item: dict, crs: str, grid: dict, buffer_px: int) -> np.ndarray:
@@ -194,11 +223,14 @@ def rank_scenes(items: list[dict], scl_reader, buffer_px: int = 0) -> list[tuple
 
     Tile-wide eo:cloud_cover is a poor proxy for a 4 km crop, so every scene in
     the window is screened with its own SCL layer. ``scl_reader`` returns the
-    crop with buffer_px extra pixels on every side.
+    crop with buffer_px extra pixels on every side and is called from several threads.
     """
     if not items:
         raise ValueError("no Sentinel-2 scenes in the search window")
-    scored = [(item, obscured_fraction(scl_reader(item), buffer_px, buffer_px)) for item in items]
+    # map keeps the order of the scenes, raises the error of the first one that fails and drops the reads not yet started.
+    with ThreadPoolExecutor(SCREENING_WORKERS) as pool:
+        fractions = pool.map(lambda item: obscured_fraction(scl_reader(item), buffer_px, buffer_px), items)
+        scored = list(zip(items, fractions))
     return sorted(scored, key=lambda pair: (pair[1], -_utc(pair[0]["properties"]["datetime"]).timestamp()))
 
 
@@ -456,6 +488,28 @@ def downsample_imagery(source_dir: Path | str, output_dir: Path | str, factor: i
     return manifest
 
 
+def _check_activation_grid(scenario: dict, source: dict) -> None:
+    family_grid([scenario])
+    g, expected = scenario["grid"], source["grid"]
+    if (int(g["rows"]), int(g["cols"])) != (expected["rows"], expected["cols"]) or any(
+        abs(float(g[k]) - float(expected[k])) > 1e-3
+        for k in ("cell_size_m", "origin_utm_easting_m", "origin_utm_northing_m")
+    ) or scenario["crs"]["code"] != source["crs"]:
+        raise ValueError(f"imagery grid disagrees with scenario {scenario.get('scenario_id')}")
+
+
+def validate_activation_images(directory: Path, sources: dict, scenarios: list[dict]) -> None:
+    """Check each case against the manifest and verify each referenced raster once."""
+    verified = set()
+    for scenario in scenarios:
+        activation = scenario["activation_id"]
+        source = sources[activation]
+        _check_activation_grid(scenario, source)
+        if activation not in verified:
+            _read_activation_image(directory, activation, source)
+            verified.add(activation)
+
+
 def load_activation_image(imagery_dir: Path | str, scenario: dict) -> np.ndarray:
     """Return the [rows*px, cols*px, 3] uint8 base image for a scenario, row 0 south.
 
@@ -466,13 +520,7 @@ def load_activation_image(imagery_dir: Path | str, scenario: dict) -> np.ndarray
     source = manifest["activations"].get(scenario["activation_id"])
     if source is None:
         raise KeyError(f"no imagery for {scenario['activation_id']}")
-    family_grid([scenario])
-    g, expected = scenario["grid"], source["grid"]
-    if (int(g["rows"]), int(g["cols"])) != (expected["rows"], expected["cols"]) or any(
-        abs(float(g[k]) - float(expected[k])) > 1e-3
-        for k in ("cell_size_m", "origin_utm_easting_m", "origin_utm_northing_m")
-    ) or scenario["crs"]["code"] != source["crs"]:
-        raise ValueError(f"imagery grid disagrees with scenario {scenario.get('scenario_id')}")
+    _check_activation_grid(scenario, source)
     image, _ = _read_activation_image(imagery_dir, scenario["activation_id"], source)
     return image
 
