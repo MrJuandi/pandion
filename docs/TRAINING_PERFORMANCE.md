@@ -290,7 +290,18 @@ A recorded flight used to deep copy the whole observation at every decision. The
 - `workspace.decorate` sets only top-level keys and no longer copies the replay.
 - `replay_view.normalize_replay` leaves the grids it drops out of its copy.
 
-The results are meant to be the same bytes, apart from the generation time of a viewer page. Time and peak memory of the real commands: TO MEASURE.
+**Measured** on an Intel i5 (4 cores, 8 GB), Python 3.12, one thread, the machine shared with other work. Development case `emsr597-00-mf00` (40 x 40 cells, 1 h), 2 aircraft with water on burning cells, `main` and the change alternating, 5 repeats. Median [range]:
+
+| One scenario | Before, s | After, s | Before, peak MB | After, peak MB |
+|---|---:|---:|---:|---:|
+| `python -m pandion.geographic_benchmark` | 4.84 [4.39–5.44] | 1.04 [0.97–1.22] | 216 | 45 |
+| Workspace steps: 4 rule flights, `decorate`, JSON, viewer page | 7.95 [7.33–9.03] | 1.38 [1.37–1.87] | 539 | 418 |
+| `fleet_metrics` network flights, 3 cases | 11.11 [10.11–12.34] | 5.82 [5.82–6.50] | 334 | 225 |
+| `python -m pandion.geographic_integrated` | 1.18 [1.13–1.26] | 0.89 [0.87–1.24] | 135 | 134 |
+
+The JSON files, the viewer page without its generation time and the `fleet_metrics` rows had the same bytes before and after. The command line gains little because it still writes every observation. `build_workspace` was timed by its steps, not as one command.
+
+The workspace steps stayed 4.0 to 5.9 times faster with 4 times the cells, 6 or 12 aircraft or 6 hours (3 repeats), and used 1.3 to 1.5 times less memory: 2.5 to 1.7 GB at the largest, with 12 aircraft. The command line stayed at about 1.4 times with the same memory.
 
 ## Additional learner experiments (2026-10-05)
 
