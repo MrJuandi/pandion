@@ -22,6 +22,7 @@ import time
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from stat import S_ISLNK
 from typing import Any, Sequence
+from urllib.error import HTTPError
 from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile
 from zlib import error as ZlibError
@@ -845,7 +846,11 @@ def _clc2018_query(bounds: Sequence[float], where: str) -> list[dict[str, Any]]:
                     if not isinstance(page, dict) or not isinstance(page.get("features"), list):
                         raise ValueError(f"{CLC2018_QUERY_URL}: invalid CORINE feature page")
                 break
-            except (OSError, HTTPException):
+            except (OSError, HTTPException) as exc:
+                if isinstance(exc, HTTPError) and 400 <= exc.code < 500 and exc.code not in (408, 429):
+                    # The request is refused, and asking again would not change the answer.
+                    raise HTTPError(exc.url, exc.code, f"{exc.reason} (not retried; a local CORINE 2018 file "
+                                    "can be read with --clc2018 FILE)", exc.headers, exc.fp) from exc
                 if attempt == 5:
                     raise
                 time.sleep(10 * (attempt + 1))

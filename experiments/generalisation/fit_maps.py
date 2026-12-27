@@ -92,14 +92,13 @@ def _turn_speed_batch(samples: dict, index, cells, before, offset: int) -> dict:
 
 # --- flights -------------------------------------------------------------------------------------------------------
 
-def _speed_record(scenario: dict) -> dict:
-    from pandion.geographic_integrated import run_geographic_integrated as run
-    cell, runs = float(scenario["grid"]["cell_size_m"]), []
-    for policy, seed in SPEED_RUNS:
-        flown = run(scenario, policy, policy_seed=seed, _record_observations=False)
-        runs.append({"arrival": np.array([[np.inf if v is None else v for v in line] for line in flown["arrival_time_s"]], np.float32),
-                     "drops": [(float(d["time_s"]), round(d["target_local_m"][1] / cell), round(d["target_local_m"][0] / cell))
-                               for d in flown["drops"]]})
+def _speed_sample(flown: dict, cell: float) -> dict:
+    return {"arrival": np.array([[np.inf if v is None else v for v in line] for line in flown["arrival_time_s"]], np.float32),
+            "drops": [(float(d["time_s"]), round(d["target_local_m"][1] / cell), round(d["target_local_m"][0] / cell))
+                      for d in flown["drops"]]}
+
+
+def _speed_record(scenario: dict, runs: list[dict]) -> dict:
     fire = scenario["fire"]
     return {"scenario_id": scenario["scenario_id"], "activation_id": scenario["activation_id"],
             "fuel": np.array(fire["fuel_grid"], np.int16), "elev": np.array(fire["elevation_m"], np.float32),
@@ -120,11 +119,13 @@ def _oriented_hold_neighbor(elevation, wind, size, r, c, near) -> tuple[float, f
     return slope, wind_to, dr, dc
 
 
-def _hold_rows(scenario: dict, policy: str, oriented: list | None = None) -> list[tuple]:
+def _hold_rows(scenario: dict, policy: str, oriented: list | None = None, *, flown: dict | None = None) -> list[tuple]:
     from pandion.geographic_integrated import NEIGHBORS, run_geographic_integrated as run
     from pandion.policies import candidate_cells, treated_counts
     from pandion.policy_inputs import fuel_family
-    rng, out, flown = random.Random(1), [], run(scenario, policy, policy_seed=1)
+    rng, out = random.Random(1), []
+    if flown is None:
+        flown = run(scenario, policy, policy_seed=1)
     arrival, horizon, size, last = flown["arrival_time_s"], float(scenario["fire"]["horizon_s"]), 100.0, {}
     for drop in flown["drops"]:
         for cell in map(tuple, drop["treated_cells"]):
@@ -163,10 +164,12 @@ def _hold_rows(scenario: dict, policy: str, oriented: list | None = None) -> lis
     return out
 
 
-def _arrival_grids(scenario: dict, policy: str, seed: int) -> list[tuple]:
+def _arrival_grids(scenario: dict, policy: str, seed: int, *, flown: dict | None = None) -> list[tuple]:
     from pandion.geographic_integrated import run_geographic_integrated as run
     from pandion.learned_burn import burn_channels
-    flown, out = run(scenario, policy, policy_seed=seed), []
+    out = []
+    if flown is None:
+        flown = run(scenario, policy, policy_seed=seed)
     decisions, arrival = flown["decisions"], flown["arrival_time_s"]
     if not decisions:
         return out
@@ -179,13 +182,42 @@ def _arrival_grids(scenario: dict, policy: str, seed: int) -> list[tuple]:
 
 
 def _fly(item: tuple) -> dict:
+    from pandion.geographic_integrated import run_geographic_integrated as run
+
     scenario, index, training = item
-    row = {"id": scenario["scenario_id"], "fire": scenario["activation_id"], "speed": _speed_record(scenario)}
+    hold_keys = tuple(_flight_key(rule, 1) for rule in HOLD_RULES) if training else ()
+    arrival_keys = {}
     if training:
-        row["hold_oriented"] = []
-        row["hold"] = [x for rule in HOLD_RULES for x in _hold_rows(scenario, rule, row["hold_oriented"])]
-        row["arrival"] = [x for j, rule in enumerate(ARRIVAL_RULES) for x in _arrival_grids(scenario, rule, 100 + (4 * index + j) % 5)]
+        for j, rule in enumerate(ARRIVAL_RULES):
+            seed = 100 + (4 * index + j) % 5
+            arrival_keys[_flight_key(rule, seed)] = seed
+    cell = float(scenario["grid"]["cell_size_m"])
+    speed, hold, projections, arrival = {}, {}, {}, {}
+    for key in dict.fromkeys((*SPEED_RUNS, *hold_keys, *arrival_keys)):
+        policy, seed = key
+        flown = run(scenario, policy, policy_seed=seed, _record_observations=key in hold_keys or key in arrival_keys)
+        if key in SPEED_RUNS:
+            speed[key] = _speed_sample(flown, cell)
+        if key in hold_keys:
+            projections[key] = []
+            hold[key] = _hold_rows(scenario, policy, projections[key], flown=flown)
+        if key in arrival_keys:
+            arrival[key] = _arrival_grids(scenario, policy, arrival_keys[key], flown=flown)
+        del flown
+
+    row = {"id": scenario["scenario_id"], "fire": scenario["activation_id"],
+           "speed": _speed_record(scenario, [speed[key] for key in SPEED_RUNS])}
+    if training:
+        # Keep the original sample order even when readers share a flight.
+        row["hold_oriented"] = [x for key in hold_keys for x in projections[key]]
+        row["hold"] = [x for key in hold_keys for x in hold[key]]
+        row["arrival"] = [x for key in arrival_keys for x in arrival[key]]
     return row
+
+
+def _flight_key(policy: str, seed: int) -> tuple[str, int | None]:
+    # Only random_valid consumes the policy RNG. Arrival sampling still uses its own seed.
+    return policy, seed if policy == "random_valid" else None
 
 
 def _partial_folder(target: Path) -> Path:

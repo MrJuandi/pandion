@@ -22,7 +22,8 @@
   const canonicalLabel = (s) => (typeof s === 'string' && Object.prototype.hasOwnProperty.call(LEGACY_LABELS, s) ? LEGACY_LABELS[s] : s);
   const finite = (n) => typeof n === 'number' && Number.isFinite(n);
   const clampNum = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const fmt = (n, digits = 1) => finite(n) ? n.toLocaleString('en-US', {maximumFractionDigits: digits}) : '—';
+  const formats = new Map();   // one formatter per digits: building one costs far more than using it
+  const fmt = (n, digits = 1) => finite(n) ? (formats.get(digits) || formats.set(digits, new Intl.NumberFormat('en-US', {maximumFractionDigits: digits})).get(digits)).format(n) : '—';
   const clock = (s) => `${String(Math.floor(Math.max(0, s) / 60)).padStart(2, '0')}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
   const timelineClock = (s, horizon) => horizon > 0 && horizon < 1 ? `${fmt(s, 3)} s` : clock(s);
   const esc = (s) => String(s ?? '—');

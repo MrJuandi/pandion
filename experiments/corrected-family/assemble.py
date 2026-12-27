@@ -12,7 +12,7 @@ from pandion.geographic_family import validate_manifest_counts, write_family
 from pandion.geographic_split import load_geographic_split
 from pandion.identity import incident_group
 from pandion.ignition_family import SPLITS
-from pandion.imagery_acquire import SCHEMA_VERSION as IMAGERY_SCHEMA, load_activation_image, read_imagery_manifest
+from pandion.imagery_acquire import SCHEMA_VERSION as IMAGERY_SCHEMA, read_imagery_manifest, validate_activation_images
 from pandion.multi_ignition_family import SCHEMA_VERSION
 from pandion.policy_artifact import file_hash, read_json_object, staged_directory
 
@@ -76,9 +76,9 @@ def assemble(inputs: list[tuple[Path, Path]], family: Path, images: Path) -> dic
                         or case.get("water_model", {}).get("record_held_burning_drops") is not True
                         or case["provenance"].get("ignition_candidate_count", 0) < 100):
                     raise ValueError(f"{sid}: scenario lacks the corrected physics or minimum starting cells")
-                load_activation_image(imagery, case)
                 ids.add(sid)
                 seeds.add(seed)
+            validate_activation_images(imagery, sources, loaded)
             cases.setdefault(split, []).extend(loaded)
             entries.setdefault(split, []).extend(by_id[case["scenario_id"]] for case in loaded)
             incidents.setdefault(split, []).extend(declared_areas[split])

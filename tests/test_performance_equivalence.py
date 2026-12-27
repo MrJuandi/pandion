@@ -1,6 +1,6 @@
 """The shortcuts that make flights faster give the same bits as the plain computation (docs/TRAINING_PERFORMANCE.md)."""
 
-from copy import deepcopy
+from copy import copy as shallow_copy, deepcopy
 from importlib import import_module
 import json
 import os
@@ -13,12 +13,13 @@ from unittest.mock import patch
 
 import numpy as np
 
-from pandion import geographic_integrated, geographic_split
+from pandion import geographic_integrated, geographic_split, policies
 from pandion.action_features import target_feature_array
 from pandion.augmentation import NUM_TRANSFORMS, augment_scenario
 from pandion.fleet_variants import FLEET_VARIANTS, with_variant
 from pandion.geographic_benchmark import run_geographic_benchmark
 from pandion.geographic_family import build_synthetic_cems_fixture, canonical_hash, generate_geographic_scenario
+from pandion.geographic_integrated import run_geographic_integrated
 from pandion.geographic_split import load_geographic_split, with_fleet, with_water_model
 from pandion.identity import scenario_entry
 from pandion.stress_variants import with_stress
@@ -91,6 +92,107 @@ def random_burn_net(path):
     np.savez(path, mu=np.zeros(NUM_CHANNELS, np.float32), sd=np.ones(NUM_CHANNELS, np.float32),
              minutes=np.array([1, 3, 10, 30, 1e9], np.float32),
              **{"net/" + n: (rng.normal(size=shape) * 0.1).astype(np.float32) for n, shape in names.items()})
+
+
+def hard_flights():
+    """Delayed observations, drops that fail and an aircraft that is lost, each with its observation mode."""
+    for name, mode in (("plain", "realtime"), ("delayed", "scheduled"), ("failures", "realtime"), ("lost", "realtime")):
+        scenario = flight_scenario()
+        if name == "delayed":
+            scenario["observation_schedule"] = [{"observed_at_s": t, "available_at_s": t + 600} for t in (0, 900, 1800)]
+        if name == "failures":
+            scenario["water_model"]["drop_failure"] = {"rate": 0.5, "seed": 1}
+        if name == "lost":
+            scenario["aircraft"]["fleet_available_until_s"] = [None, 600]
+        yield name, scenario, mode
+
+
+def without_observations(replay):
+    for decision in replay["decisions"]:
+        decision.pop("observation", None)
+    return json.dumps(replay)
+
+
+class UnreachedCells(unittest.TestCase):
+    """Views whose unreached cells share one record, against views with a record for every cell."""
+
+    def test_candidates_are_those_of_a_plain_grid_also_after_the_view_is_changed(self):
+        for name, scenario, mode in hard_flights():
+            if mode != "realtime":
+                continue  # delayed views are built from reports and share nothing
+            with self.subTest(name):
+                env = GeographicTrainingEnv(scenario, action_mode="frontier", share_observations=True)
+                seen, done, step = env.reset(), False, 0
+                while not done:
+                    self.assertIsNotNone(seen["fire"]["cells"].blank)
+                    self.assertEqual(policies._candidate_cells(seen), policies._candidate_cells(deepcopy(seen)))
+                    valid = [i for i, ok in enumerate(env.action_mapper().compute_mask(seen)) if ok]
+                    seen, _, done, _ = env.step_discrete(valid[-1 - step % len(valid)])
+                    step += 1
+                self.assertGreater(step, 5)
+        # A caller that changes a shared view all the same: a new burning cell, and reached ones taken away.
+        cells = seen["fire"]["cells"]
+        burning = {**cells.blank, "fire_detected": True, "fire_state": "burning", "visible_state": "burning"}
+        cells[0][0] = burning
+        cells[20] = [cells.blank] * 40
+        self.assertEqual(policies._candidate_cells(seen), policies._candidate_cells(deepcopy(seen)))
+        self.assertIn([0, 1], policies._candidate_cells(seen))
+
+    def test_observations_that_leave_the_simulator_have_a_record_for_every_cell(self):
+        observation, _, _ = next(geographic_integrated.geographic_episode(flight_scenario(), "heuristic"))
+        stopped = run_geographic_integrated(flight_scenario(), "heuristic", _record_observations=False,
+                                            _stop_after_steps=1)
+        recorded = run_geographic_integrated(flight_scenario(), "heuristic")
+        for name, cells in (("episode", observation["fire"]["cells"]),
+                            ("stopped", stopped["pending_observation"]["fire"]["cells"]),
+                            ("recorded", recorded["decisions"][0]["observation"]["fire"]["cells"])):
+            with self.subTest(name):
+                self.assertIs(type(cells), list)
+                records = [record for line in cells for record in line]
+                self.assertEqual(len({id(record) for record in records}), len(records))
+                self.assertEqual({type(record) for record in records}, {dict})
+
+    def test_the_record_shared_by_unreached_cells_cannot_be_written(self):
+        env = GeographicTrainingEnv(flight_scenario(), share_observations=True)
+        cells = env.reset()["fire"]["cells"]
+        record = cells[0][0]
+        self.assertIs(record, cells[0][1])
+        before = dict(record)
+        writes = (lambda: record.__setitem__("fire_state", "burned"), lambda: record.__delitem__("fire_state"),
+                  lambda: record.update(fire_state="burned"), lambda: record.pop("fire_state"), record.popitem,
+                  record.clear, lambda: record.setdefault("other", 1), lambda: record.__ior__({"age_s": 1.0}),
+                  lambda: deepcopy(cells[0])[0].clear(), lambda: pickle.loads(pickle.dumps(cells[0]))[0].clear())
+        for write in writes:
+            with self.assertRaises(TypeError):
+                write()
+        self.assertEqual(record, before)
+        for name, grid in (("deep", deepcopy(cells)), ("pickle", pickle.loads(pickle.dumps(cells))), ("shallow", shallow_copy(cells))):
+            with self.subTest(name):
+                grid[0][0]["fire_state"] = "tampered"
+                self.assertEqual((grid[0][1]["fire_state"], record["fire_state"]), ("unburned", "unburned"))
+
+
+class UnreadFlights(unittest.TestCase):
+    """A flight whose observations nobody reads gives the replay of one that builds them."""
+
+    def test_no_intervention_without_recording_builds_no_observation_and_flies_the_same(self):
+        for name, scenario, mode in hard_flights():
+            with self.subTest(name):
+                # Orders of a rule, so that water is dropped whatever the policy of the replay.
+                orders = [d["order"] for d in run_geographic_integrated(scenario, "heuristic", observation_mode=mode)["decisions"]]
+                self.assertIn("DROP", {order["type"] for order in orders})
+                for actions in (None, orders):
+                    options = {"observation_mode": mode, "_actions": actions}
+                    recorded = run_geographic_integrated(scenario, "no_intervention", **options)
+                    with patch.object(geographic_integrated, "without_end", side_effect=AssertionError("observation built")):
+                        unread = run_geographic_integrated(scenario, "no_intervention", _record_observations=False, **options)
+                    self.assertEqual(json.dumps(unread), without_observations(recorded))
+
+    def test_a_stopped_flight_keeps_its_pending_observation(self):
+        options = {"policy": "no_intervention", "_stop_after_steps": 3}
+        unrecorded = run_geographic_integrated(flight_scenario(), _record_observations=False, **options)
+        self.assertEqual(unrecorded["pending_observation"],
+                         run_geographic_integrated(flight_scenario(), **options)["pending_observation"])
 
 
 class EnvironmentShortcuts(unittest.TestCase):

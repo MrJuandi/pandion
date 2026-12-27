@@ -65,6 +65,7 @@ python -m pandion.imagery_acquire data/raw/imagery-px8 data/raw/imagery-px4 --do
 
 - **Downloads.** Only `fetch`, `fetch-landcover`, `terrain_acquire` and `imagery_acquire` use the network. Every package is checked against its recorded SHA-256. The CORINE service has answered 403 since 2026-12-24: [read it from a local file](NEW_FIRES.md#corine-from-a-local-file).
 - **Which fires.** `--extra-development all` takes every development fire of the catalogue, today with the areas of D-153 and D-155. To repeat an older family, name its fires instead. The four base fires EMSR578, EMSR590, EMSR592 and EMSR600 are always required. `--activations` limits terrain and imagery to some fires.
+- **Processes.** `geographic_family` builds the fires in several processes: one per 4 GiB of memory, at most 4, because a build can take 1.4 GiB. `--workers 1` builds them one at a time. The files are the same.
 - **Corrected physics.** `multi_ignition_family --corrected --min-candidates 100` writes the corrections of D-129 and refuses an area with fewer than 100 cells where a fire can start.
 - **Recorded families.** Today's generator draws other foci and wind than the one of October, so this chain does not give the published files. The corrected copy of those same cases is made by [experiments/corrected-family](../experiments/corrected-family/README.md), and the new areas by [experiments/new-fires](NEW_FIRES.md#cases-of-the-corrected-family-2026-12-25). How each older family was built is in [history](history/FIRST_REAL_FAMILIES.md).
 - **Weather.** Without `--weather-audit` and `--pilot-scenario` every fire has invented weather. With them, EMSR578 uses its [measured station](ENVIRONMENT_INTEGRATION.md#weather).
@@ -267,6 +268,8 @@ The run is inference only. It must give 141 ha for the policy, 152 ha for the fa
 
 `render_media.cjs` records the page's videos and posters (`site/media/`, about 7 MB) from `site/viewer.html`. It needs Playwright, ffmpeg and a computer with a graphics card; `--still SECONDS` writes one picture to check a camera. Each video position stands for one episode time, so the hectares on the page are counted from the recorded cells at the frame shown. If a clip's times change, change them in `site/landing.js` too; `tests/site_browser.cjs` compares both. `render_readme.cjs` then records the README animation from the finished page, and its viewer picture (`docs/assets/viewer-3d.jpg`). The page's replay is copied from the viewer, not recomputed. To see the page, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://127.0.0.1:8000/`.
 
+The page streams the hero clip and then fetches the three comparison clips whole, which makes them seekable on servers without byte ranges. The three do not wait for a hero that fails, receives no new video for 5 s or is off the screen, nor when the reader has reached them. `tests/site_browser.cjs` checks this.
+
 ## Tests
 
 ```sh
@@ -278,7 +281,9 @@ python tests/run.py --jobs 2 -v       # fewer processes, one line per test
 # numerical thread each. A test that reports no result, or a process that dies, fails the run.
 ```
 
-The same unit suite runs in GitHub Actions for pull requests and for pushes to `main`; a new commit on a pull request stops its older run. The `unit` job checks the standard-fuel path; `unit-rl` also installs CPU PyTorch and requires its import before running the suite. Tests that need a downloaded external source skip when the audited file is absent.
+GitHub Actions runs on pull requests and on pushes to `main`. A new commit on a pull request stops its older run. For changes limited to Markdown, the `unit` job checks documentation, published folds and the model card command. For other changes, deletions, or an unknown comparison, all three jobs run their usual checks. The `unit` job checks the standard-fuel path. The `unit-rl` job also installs CPU PyTorch and requires its import before running the suite. Tests that need a downloaded external source skip when the audited file is absent.
+
+The legacy synthetic PPO selection tests fly two validation cases and check the checkpoint and paired scores. A separate test checks the full validation size. The synthetic challenge and discrimination tests check policy quality using the flights already written by their reports.
 
 The standalone browser checks use temporary deterministic fixtures and the bundled project page. They require Node, Playwright and Chromium. Install Playwright in a scratch directory and add its `node_modules` to `NODE_PATH` when running the commands below from the repository root. The project-page check defaults to Google Chrome for H.264 playback. Set `PANDION_CHROMIUM_EXECUTABLE` to use another compatible browser build.
 
@@ -290,6 +295,8 @@ node tests/site_browser.cjs
 ```
 
 The viewer checks cover live fire and fleet state, water release timing, aircraft loss, very short and no-drop replays, comparison across different horizons, the camera and layer controls, and a forced WebGL-disabled fallback. The page check covers video timing, keyboard and touch controls, reduced motion, missing videos and offline playback at widths from 390 to 1920 px. The 3D checks use headless SwiftShader and step the frames themselves (`tests/browser_helpers.cjs`) and wait up to two minutes for each action; on a computer with no free processor they can still run out of time. Rendering times and pixels vary across platforms. These checks establish interface behavior only.
+
+The viewer keeps two things between frames: the fire raster of a real-surroundings scene, where only the pixels beside a cell that changed are computed again, and one number formatter for each number of decimals. `node tests/viewer_drawing.cjs` (Node only, also run by the unit tests when Node is installed) checks that both give the same bytes and text as computing everything anew. On the three EMSR913 development replays of 40 × 40 cells, on a 4-core Intel i5 laptop, updating the raster while playing took a median of 6 ms instead of 21 ms. A page built before this change, including the published one, gets it when rebuilt.
 
 ## Diagnostics and older commands
 

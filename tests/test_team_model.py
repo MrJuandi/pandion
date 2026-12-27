@@ -235,6 +235,53 @@ class TestUpdate(unittest.TestCase):
             options = torch.nonzero(record["mask"]).reshape(-1)[:2]
             record["vine"] = {"action": options, "log_prob": torch.full((2,), -1.0), "advantage": torch.tensor([1.0, -1.0])}
 
+    def test_packed_worker_episodes_keep_loss_gradients_and_saved_weights(self):
+        from copy import deepcopy
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+
+        case = scenarios()[0]
+        for team in ("one", "separate"):
+            for branched in (False, True):
+                with self.subTest(team=team, branched=branched):
+                    initial = build(case, team=team, recurrent=True)
+                    steps, _ = ppo.rollout_geographic(initial, case, deterministic=True, **FLIGHT)
+                    self.assertGreater(len(steps), 2)
+                    episodes = [steps, [], steps[:2]]
+                    views = [ppo._unpack_records(ppo._pack_records(ep), keep_packed=True) for ep in episodes]
+                    for records in filter(None, views):
+                        records[0]["return"] = records[0]["return"] + 0.125
+                        records[0]["advantage"] = records[0]["advantage"] - 0.25
+                        if branched:
+                            self.branch([records[1]])
+                            self.assertEqual(records[1]["vine"]["action"].numel(), 2)
+                        actual = ppo._pack_episode(records)
+                        self.assertEqual(actual["inputs"][0].data_ptr(), records[0]["inputs"][0].data_ptr())
+                        torch.testing.assert_close(actual["return"][0], records[0]["return"], atol=0, rtol=0)
+                    runs = []
+                    with TemporaryDirectory() as directory:
+                        for i, record_input in enumerate(([list(ep) for ep in views], views)):
+                            torch.manual_seed(2)
+                            net = deepcopy(initial).train()
+                            optimizer = torch.optim.Adam(net.parameters(), lr=1e-3)
+                            diagnostics = {}
+                            loss = ppo.ppo_update_geographic(net, optimizer, record_input, epochs=2,
+                                                             normalize_advantages=True, diagnostics=diagnostics)
+                            self.assertEqual(ppo.ppo_update_geographic(net, optimizer, [record_input[1]]), 0.0)
+                            target = Path(directory) / f"{i}.pt"
+                            torch.save(net.state_dict(), target)
+                            weights = torch.load(target, weights_only=True)
+                            gradients = [None if param.grad is None else param.grad.detach().reshape(-1).view(torch.uint8)
+                                         for param in net.parameters()]
+                            runs.append((loss, diagnostics, weights, gradients))
+                    self.assertEqual(runs[0][:2], runs[1][:2])
+                    self.assertEqual(runs[0][2].keys(), runs[1][2].keys())
+                    for key in runs[0][2]:
+                        self.assertTrue(torch.equal(runs[0][2][key].reshape(-1).view(torch.uint8),
+                                                    runs[1][2][key].reshape(-1).view(torch.uint8)), key)
+                    for left, right in zip(runs[0][3], runs[1][3], strict=True):
+                        self.assertTrue(left is right if left is None or right is None else torch.equal(left, right))
+
     def test_an_update_moves_only_the_network_that_decided(self):
         for branched in (False, True):
             for own in (0, 1):

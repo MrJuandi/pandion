@@ -508,11 +508,23 @@ def _stack_inputs(records: list[dict]) -> tuple:
     return tuple(torch.stack(parts) for parts in zip(*(r["inputs"] for r in records)))
 
 
+class _PackedEpisode(list):
+    """Worker records with their immutable input and action tensors still attached."""
+
+    def __init__(self, records: list[dict], tensors: dict) -> None:
+        super().__init__(records)
+        self.tensors = tensors
+
+
 def _pack_episode(records: list[dict]) -> dict:
     """Prepare immutable rollout tensors once, reused across PPO epochs."""
-    packed = {"inputs": _stack_inputs(records),
-              **{key: torch.stack([r[key] for r in records]).detach()
-                 for key in ("mask", "action", "log_prob", "return", "advantage")}}
+    collected = records.tensors if isinstance(records, _PackedEpisode) else {
+        "inputs": _stack_inputs(records),
+        **{key: torch.stack([r[key] for r in records]).detach() for key in ("mask", "action", "log_prob")},
+    }
+    # The reward scaler can replace returns and advantages after collection.
+    packed = {**collected, **{key: torch.stack([r[key] for r in records]).detach()
+                               for key in ("return", "advantage")}}
     branched = [(t, r["vine"]) for t, r in enumerate(records) if "vine" in r]
     if branched:
         device = packed["action"].device
@@ -768,12 +780,22 @@ def _pack_records(records: list[dict]) -> dict[str, Any]:
             for key, value in (records[0].items() if records else ())}
 
 
-def _unpack_records(packed: dict[str, Any], device: Any = None) -> list[dict]:
+def _unpack_records(packed: dict[str, Any], device: Any = None, *, keep_packed: bool = False) -> list[dict]:
     """The records of ``_pack_records``, as views of one tensor per field on ``device``."""
-    fields = {key: (list(zip(*(torch.from_numpy(part).to(device) for part in value))) if key == "inputs"
-                    else torch.from_numpy(value).to(device).unbind() if hasattr(value, "dtype") else value)
-              for key, value in packed.items()}
-    return [dict(zip(fields, values)) for values in zip(*fields.values())]
+    fields, collected = {}, {}
+    for key, value in packed.items():
+        if key == "inputs":
+            tensor = tuple(torch.from_numpy(part).to(device) for part in value)
+            fields[key] = zip(*tensor)
+        elif hasattr(value, "dtype"):
+            tensor = torch.from_numpy(value).to(device)
+            fields[key] = tensor.unbind()
+        else:
+            fields[key] = value
+        if keep_packed and key in ("inputs", "mask", "action", "log_prob"):
+            collected[key] = tensor
+    records = [dict(zip(fields, values)) for values in zip(*fields.values())]
+    return _PackedEpisode(records, collected) if keep_packed else records
 
 
 def _pack_trail(trail: list) -> tuple:
@@ -1232,7 +1254,7 @@ def train_geographic_ppo(
                                 branch_longest()
                         else:
                             all_known.append(known)
-                        batch_records.append(_unpack_records(packed, device))
+                        batch_records.append(_unpack_records(packed, device, keep_packed=True))
                         batch_metrics.append(metrics)
                     if vine_allocation == "growth":
                         growth = [m["final_burned_ha"] - m["initial_burned_ha"] for m in batch_metrics]
