@@ -362,24 +362,24 @@ alternating, without recording.
 
 | Flights | Before | After | Factor |
 | --- | ---: | ---: | ---: |
-| No aircraft orders | 345 ms | 35 ms | 9.7 |
-| `finish_limited_heuristic` | 220 ms | 83 ms | 2.7 |
-| `blind_hold_aware_heuristic` | 157 ms | 77 ms | 2.1 |
-| Environment episodes, shared observations | 251 ms | 107 ms | 2.3 |
-| Environment episodes, copied observations | 412 ms | 378 ms | 1.1 |
-| `python -m pandion.water_sensitivity`, 3 cases, 1 worker | 3.74 s | 1.79 s | 2.1 |
+| No aircraft orders | 343 ms | 35 ms | 9.8 |
+| `finish_limited_heuristic` | 218 ms | 83 ms | 2.6 |
+| `blind_hold_aware_heuristic` | 157 ms | 76 ms | 2.1 |
+| Environment episodes, shared observations | 248 ms | 107 ms | 2.3 |
+| Environment episodes, copied observations | 414 ms | 382 ms | 1.1 |
+| `python -m pandion.water_sensitivity`, 3 cases, 1 worker | 3.74 s | 1.81 s | 2.1 |
 
 | Factor with | No aircraft orders | `finish_limited` | `blind_hold_aware` |
 | --- | ---: | ---: | ---: |
-| 4 times the cells | 12 | 2.9 | 2.4 |
-| 6 aircraft | 22 | 2.9 | 2.1 |
+| 4 times the cells | 12 | 2.9 | 2.5 |
+| 6 aircraft | 22 | 3.0 | 2.2 |
 | 12 aircraft | 36 | 2.9 | 2.3 |
 | 6 hours | 24 | 2.1 | 1.5 |
 
 The gain of rule flights shrinks over long horizons, where the fire itself is large. Environments that copy every
 observation do not gain: the copy still visits every cell. Training updates were not measured.
 
-Peak memory of one process flying the three cases fell from 54 to 35 MB with 4 times the cells and from 35 to 29 MB
+Peak memory of one process flying the three cases fell from 52 to 34 MB with 4 times the cells and from 35 to 28 MB
 with 12 aircraft.
 
 ## Additional learner experiments (2026-10-05)
