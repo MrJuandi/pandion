@@ -58,6 +58,8 @@ All of EMSR837 and EMSR881 stayed out of the [training of 2026-12-26](NEXT_TRAIN
 | Station weather | [Meteocat](https://www.meteo.cat/wpweb/serveis/dades-obertes/) | One station, one fire |
 | Surroundings in the viewer | [IGN PNOA orthophoto](https://www.ign.es/wms-inspire/pnoa-ma), CC BY 4.0 | Only for display (D-112) |
 
+Terrain acquisition reads GLO-30 tiles as self-contained GeoTIFFs and disables GDAL's search for side files.
+
 Considered and not used: [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) hotspots, [AEMET](https://www.aemet.es/en/datos_abiertos/AEMET_OpenData) and [ERA5](https://www.ecmwf.int/en/forecasts/datasets/era5-hourly-data-single-levels-1940-present) weather. Papers and consultation dates are in [REFERENCES.md](REFERENCES.md).
 
 ## What was compared with real fires
