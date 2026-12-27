@@ -40,6 +40,9 @@ const server = createServer((request, response) => {
     const hero = await page.evaluate(() => ({at: document.getElementById('hero-video').currentTime, time: document.getElementById('h-time').textContent}));
     const seconds = Number(hero.time.split(':')[0]) * 60 + Number(hero.time.split(':')[1]);
     assert(Math.abs(seconds - (1500 + hero.at * 50)) < 12, `hero clock ${hero.time} at ${hero.at}`);
+    // It starts again at its end, although this server cannot send part of a file.
+    await page.locator('#hero-video').evaluate(v => { v.currentTime = v.duration - 0.4; });
+    await page.waitForFunction(() => { const v = document.getElementById('hero-video'); return v.currentTime > 0.1 && v.currentTime < 5 && !v.paused; });
     await page.getByRole('button', {name: 'Pause preview'}).press('Enter');
     assert.equal(await page.locator('#hero-video').evaluate(v => v.paused), true);
 
@@ -87,6 +90,36 @@ const server = createServer((request, response) => {
       await offline.setViewportSize({width, height: 844});
       assert.equal(await offline.evaluate(() => document.documentElement.scrollWidth), width);
     }
+
+    // The panels wait for the hero, but not for one that sends nothing, is missing or is scrolled past.
+    const waiting = async (hero) => {
+      const fresh = await browser.newPage({viewport: {width: 1280, height: 800}}), asked = [];
+      fresh.setDefaultTimeout(120000);
+      fresh.on('request', (request) => { if (request.url().endsWith('.mp4')) asked.push(request.url().split('/').pop()); });
+      await fresh.route(/fonts\.g/, (route) => route.abort());
+      await fresh.route(/hero\.mp4/, hero);
+      const start = Date.now();
+      await fresh.goto(url);
+      return {page: fresh, asked, ready: () => fresh.waitForFunction(() => !document.getElementById('play').disabled).then(() => Date.now() - start)};
+    };
+    const silent = await waiting(() => {});
+    await silent.page.waitForTimeout(2000);
+    assert.deepEqual(silent.asked, ['hero.mp4']);
+    assert((await silent.ready()) > 4000);
+    const passed = await waiting(() => {});
+    await passed.page.waitForTimeout(500);
+    await passed.page.evaluate(() => document.querySelector('.panels').scrollIntoView({behavior: 'instant'}));
+    assert((await passed.ready()) < 4500);
+    const missing = await waiting((route) => route.fulfill({status: 404}));
+    assert((await missing.ready()) < 4500);
+    assert.equal(await missing.page.locator('#hero-play').isVisible(), false);
+    assert.equal(await missing.page.locator('#h-time').textContent(), '35:00');
+
+    // Opened as a file with motion, the hero moves and the panels follow.
+    const local = await browser.newPage({offline: true});
+    local.setDefaultTimeout(120000);
+    await local.goto(pathToFileURL(path.join(site, 'index.html')).href);
+    await local.waitForFunction(() => document.getElementById('hero-video').currentTime > 0.3 && !document.getElementById('play').disabled);
 
     // Without the videos the posters stay, and the figures are those of the posters.
     const broken = await browser.newPage();

@@ -267,6 +267,8 @@ The run is inference only. It must give 141 ha for the policy, 152 ha for the fa
 
 `render_media.cjs` records the page's videos and posters (`site/media/`, about 7 MB) from `site/viewer.html`. It needs Playwright, ffmpeg and a computer with a graphics card; `--still SECONDS` writes one picture to check a camera. Each video position stands for one episode time, so the hectares on the page are counted from the recorded cells at the frame shown. If a clip's times change, change them in `site/landing.js` too; `tests/site_browser.cjs` compares both. `render_readme.cjs` then records the README animation from the finished page, and its viewer picture (`docs/assets/viewer-3d.jpg`). The page's replay is copied from the viewer, not recomputed. To see the page, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://127.0.0.1:8000/`.
 
+The page streams the hero clip and then fetches the three comparison clips whole, which makes them seekable on servers without byte ranges. The three do not wait for a hero that fails, receives no new video for 5 s or is off the screen, nor when the reader has reached them. `tests/site_browser.cjs` checks this.
+
 ## Tests
 
 ```sh
