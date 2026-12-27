@@ -391,6 +391,50 @@ The table was measured before the parts refused writes. The cost of refusing was
 
 Peak memory, the 12 rule flights (0.71 to 0.72 CPU seconds), the flown areas and the hashes are the same in both.
 
+## Work only for reached cells (2026-12-27)
+
+A flight used to do work on the whole grid at every decision, although fire reaches few cells.
+Four changes, with the same replays, observations and rewards:
+
+- A flight without aircraft orders that is not recorded (`no_intervention`, as in reference and new-fire scripts)
+  builds no observation, because nothing reads it. A stopped flight still builds it, for `pending_observation`.
+- The simulator keeps the list of reached cells. The real-time view fills in only those cells and the burned area is
+  counted from the list.
+- When no observation can leave the simulator or be written on (flights that are not recorded or stopped, and the
+  training environment when it does not record), all unreached cells of a view share one record, and the search for
+  drop candidates skips them. The search reads what the cells hold, so it keeps no list that could go out of date.
+  `geographic_episode`, replays and the environment's copies have a record for every cell, as before. With
+  `share_observations=True`, which already forbids changing the observation, writing on an unreached cell raises
+  `TypeError`; `record.copy()` gives your own.
+- The fire behaviour of a cell is worked out when it is first asked for, not for the whole grid in every weather
+  interval.
+
+Measured on an Intel i5 with 4 cores, Python 3.12, one thread. Development cases EMSR913, EMSR597 and EMSR656,
+two aircraft, water on burning cells, no drop cap. Time of the three flights together, median of 5 runs, old and new
+alternating, without recording.
+
+| Flights | Before | After | Factor |
+| --- | ---: | ---: | ---: |
+| No aircraft orders | 343 ms | 35 ms | 9.8 |
+| `finish_limited_heuristic` | 218 ms | 83 ms | 2.6 |
+| `blind_hold_aware_heuristic` | 157 ms | 76 ms | 2.1 |
+| Environment episodes, shared observations | 248 ms | 107 ms | 2.3 |
+| Environment episodes, copied observations | 414 ms | 382 ms | 1.1 |
+| `python -m pandion.water_sensitivity`, 3 cases, 1 worker | 3.74 s | 1.81 s | 2.1 |
+
+| Factor with | No aircraft orders | `finish_limited` | `blind_hold_aware` |
+| --- | ---: | ---: | ---: |
+| 4 times the cells | 12 | 2.9 | 2.5 |
+| 6 aircraft | 22 | 3.0 | 2.2 |
+| 12 aircraft | 36 | 2.9 | 2.3 |
+| 6 hours | 24 | 2.1 | 1.5 |
+
+The gain of rule flights shrinks over long horizons, where the fire itself is large. Environments that copy every
+observation do not gain: the copy still visits every cell. Training updates were not measured.
+
+Peak memory of one process flying the three cases fell from 52 to 34 MB with 4 times the cells and from 35 to 28 MB
+with 12 aircraft.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.

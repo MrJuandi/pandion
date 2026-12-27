@@ -78,6 +78,41 @@ POLICIES = ("no_intervention", "random_valid", "heuristic", "containment_heurist
             "finish_limited_heuristic")
 
 
+class _UnreachedCell(dict):
+    """The one record that all unreached cells of a fire view share. Writing on it would change them all, so it
+    refuses; ``record.copy()`` gives a record of your own."""
+
+    def _refuse(self, *args, **kwargs):
+        raise TypeError("this record is shared by all unreached cells; change a copy of it")
+
+    __setitem__ = __delitem__ = __ior__ = clear = pop = popitem = setdefault = update = _refuse
+
+    def __copy__(self):
+        return dict(self)
+
+    def __deepcopy__(self, memo):
+        return self  # copied alone or in a row it stays shared, so it keeps refusing
+
+    def __reduce__(self):
+        return _UnreachedCell, (dict(self),)
+
+
+class _FireView(list):
+    """The rows of a fire view whose unreached cells all hold ``blank``, so that they can be skipped. Deep copies
+    and pickles are plain lists with a record of its own for every cell."""
+
+    __slots__ = ("blank",)
+
+    def _plain(self) -> list:
+        return [[cell.copy() for cell in line] for line in self]  # records are flat
+
+    def __deepcopy__(self, memo):
+        return self._plain()
+
+    def __reduce__(self):
+        return list, (), None, iter(self._plain())
+
+
 def run_geographic_integrated(
     scenario: dict[str, Any],
     policy: str,
@@ -109,7 +144,11 @@ def run_geographic_integrated(
         raise ValueError(f"Unknown policy: {policy}")
     episode = geographic_episode(scenario, policy, policy_seed=policy_seed, observation_mode=observation_mode,
                                  truncated=_stop_after_steps is not None,
-                                 record_observations=_record_observations)
+                                 record_observations=_record_observations,
+                                 _unread_observations=(policy == "no_intervention" and not _record_observations
+                                                       and _stop_after_steps is None),
+                                 # Observations that are neither returned nor recorded stay in this function.
+                                 _share_unreached=not _record_observations and _stop_after_steps is None)
     behavior = None
     if policy == "hold_aware_heuristic":
         from .action_features import ObservedFireBehavior  # lazy: action_features imports this module
@@ -123,6 +162,8 @@ def run_geographic_integrated(
                 order = None
             elif _actions is not None and step < len(_actions):
                 order = _actions[step]
+            elif policy == "no_intervention":
+                order = {"type": "HOLD"}  # it looks at nothing
             else:
                 order = choose_order(policy, observation, candidates=candidate_cells(observation), rng=rng,
                                      behavior=behavior)
@@ -145,6 +186,8 @@ def geographic_episode(
     truncated: bool = False,
     record_observations: bool = True,
     _branch_growth_pending: list[bool] | None = None,
+    _unread_observations: bool = False,
+    _share_unreached: bool = False,
 ):
     """Step a geographic episode as a generator; simulator state persists between decisions.
 
@@ -155,7 +198,11 @@ def geographic_episode(
     and record ``pending_observation``; full episodes advance to the horizon.
     ``policy`` and ``policy_seed`` are recorded in the replay only: the caller
     chooses orders. ``run_geographic_integrated`` is the batch driver and
-    ``GeographicTrainingEnv`` the step driver.
+    ``GeographicTrainingEnv`` the step driver. A caller that reads no observation
+    and keeps none in the replay says so with ``_unread_observations``; each
+    yielded observation then holds its time only. A caller that writes on no
+    observation and lets none out says so with ``_share_unreached``; unreached
+    cells then share one read-only record, which is faster to build and search.
     """
     forcing = check_scenario(scenario, observation_mode)
     observation_mode = observation_mode or scenario.get("observation_mode", "realtime")
@@ -211,11 +258,12 @@ def geographic_episode(
     physical_segments = forcing or [{"start_s": 0.0, "end_s": horizon_s,
                                      "midflame_wind_to_m_s": list(wind), "moisture": moisture}]
     unique_codes = {int(code) for row in fuel_grid for code in row if code != 0}
-    behavior_cache: dict[int, list] = {}
+    segment_cache: dict[int, tuple] = {}
 
-    def behaviors(index: int) -> list:
-        if index in behavior_cache:
-            return behavior_cache[index]
+    def segment_inputs(index: int) -> tuple:
+        """No-wind, no-slope behaviour of each burnable fuel in a forcing interval, with its wind."""
+        if index in segment_cache:
+            return segment_cache[index]
         segment = physical_segments[index]
         swind = tuple(float(v) for v in segment["midflame_wind_to_m_s"])
         upwind = degrees(atan2(-swind[0], -swind[1])) % 360 if swind != (0.0, 0.0) else 0.0
@@ -226,24 +274,30 @@ def geographic_episode(
             model = fuel_models.moisturize(fuel_models.get_fuel_model(code), moisture_values)
             if model.get("burnable", True):
                 base_cache[code] = surface_fire.calc_surface_fire_behavior_no_wind_no_slope(model)
-        cells = []
-        for r in range(rows):
-            row_behav = []
-            for c in range(cols):
-                code = int(fuel_grid[r][c])
-                if code == 0 or code not in base_cache:
-                    row_behav.append(None)
-                else:
-                    gx, gy = gradients[r][c]
-                    slope_tan = hypot(gx, gy)
-                    aspect = degrees(atan2(-gx, -gy)) % 360 if slope_tan > 0 else 0.0
-                    row_behav.append(surface_fire.calc_surface_fire_behavior_max(
-                        base_cache[code], wind_speed, upwind, slope_tan, aspect))
-            cells.append(row_behav)
-        behavior_cache[index] = cells
-        return cells
+        segment_cache[index] = base_cache, wind_speed, upwind
+        return segment_cache[index]
 
-    cell_behavior = behaviors(0)
+    burnable_codes = frozenset(segment_inputs(0)[0])
+    behavior_cache: dict[tuple[int, int, int], Any] = {}
+
+    def cell_behavior(index: int, r: int, c: int) -> Any:
+        """Head-fire behaviour of a cell in a forcing interval, None without fuel. Worked out when first asked:
+        fire reaches few cells."""
+        key = (index, r, c)
+        if key in behavior_cache:
+            return behavior_cache[key]
+        base_cache, wind_speed, upwind = segment_inputs(index)
+        code = int(fuel_grid[r][c])
+        behavior = None
+        if code != 0 and code in base_cache:
+            gx, gy = gradients[r][c]
+            slope_tan = hypot(gx, gy)
+            aspect = degrees(atan2(-gx, -gy)) % 360 if slope_tan > 0 else 0.0
+            behavior = surface_fire.calc_surface_fire_behavior_max(
+                base_cache[code], wind_speed, upwind, slope_tan, aspect)
+        behavior_cache[key] = behavior
+        return behavior
+
     # Directed rates are cached per forcing interval and grid edge. The entire
     # retrospective weather series is simulator state, never policy input.
     rate_cache: dict[tuple, float] = {}
@@ -252,7 +306,7 @@ def geographic_episode(
 
     def directional_behavior(r: int, c: int, dr: int, dc: int, index: int) -> None:
         key = (index, r, c, dr, dc)
-        behavior = behaviors(index)[r][c]
+        behavior = cell_behavior(index, r, c)
         if behavior is None:
             rate_cache[key], intensity_cache[key] = 0.0, 0.0
             return
@@ -313,7 +367,7 @@ def geographic_episode(
         at decision cadence. Uses the forcing interval active at ignition.
         """
         index = segment_index(ignition_s)
-        behavior = behaviors(index)[r][c]
+        behavior = cell_behavior(index, r, c)
         if behavior is None:
             return 0.0
         head_rate_m_s = max(0.001, float(behavior["max_spread_rate"]) / 60.0)
@@ -324,7 +378,10 @@ def geographic_episode(
         return cell_size / head_rate_m_s + anderson_residence_s(int(fuel_grid[r][c]), index)
 
     def is_burnable(r: int, c: int) -> bool:
-        return 0 <= r < rows and 0 <= c < cols and int(fuel_grid[r][c]) > 0 and cell_behavior[r][c] is not None
+        if not (0 <= r < rows and 0 <= c < cols):
+            return False
+        code = int(fuel_grid[r][c])
+        return code > 0 and code in burnable_codes
 
     # Aircraft initialization
     ac_config = scenario.get("aircraft", {})
@@ -362,6 +419,8 @@ def geographic_episode(
     best = [[float("inf")] * cols for _ in range(rows)]
     queue: list[tuple[float, int, int, int, int]] = []  # (time, row, col, source row, source col)
 
+    reached_cells: list[tuple[int, int]] = []  # cells with an arrival time, each once
+
     # Initialize queue with initial burn perimeters
     initial_burned_count = 0
     for r in range(rows):
@@ -371,6 +430,7 @@ def geographic_episode(
                 burnout[r][c] = 0.0
                 best[r][c] = 0.0
                 initial_burned_count += 1
+                reached_cells.append((r, c))
                 if is_burnable(r, c):
                     heappush(queue, (0.0, r, c, -1, -1))
 
@@ -473,6 +533,8 @@ def geographic_episode(
                             and linked(pr, pc, dr, dc) and not edge_held(pr, pc, dr, dc)):
                         relax(pr, pc, dr, dc)
                 continue
+            if arrival[r][c] is None:
+                reached_cells.append((r, c))
             arrival[r][c] = cur_time
             if init_mask[r][c] and cur_time == 0.0:
                 # Mapped initial perimeter: only cells bordering unburned
@@ -707,32 +769,34 @@ def geographic_episode(
         ``burned``. Slow flank and rear fronts therefore stay visible as burning.
         ``visible_state`` ignores pre-wetting (D-95) and can show direct knockdown.
         """
-        cells = []
         unreached = {"fire_detected": False, "fire_state": "unburned", "visible_state": "unburned", "thermal_byte": None,
                      "arrival_time_s": None, "observed_at_s": time_s, "age_s": 0.0, "source_id": "realtime"}
-        for r in range(rows):
-            line = []
-            for c, arrived in enumerate(arrival[r]):
-                if arrived is None or arrived > time_s + 1e-9:
-                    line.append(unreached.copy())
-                    continue
-                state = visible = "burning" if is_burning(r, c, time_s) else "burned"
-                # A camera can see direct knockdown (owner decision pending (O-20)).
-                if (r, c) in knocked_down:
-                    visible = "burned"
-                elif state == "burned" and front_open(r, c):
-                    visible = "burning"  # stays alight whatever the water in front of it
-                line.append({
-                    "fire_detected": True,
-                    "fire_state": state,
-                    "visible_state": visible,
-                    "thermal_byte": thermal_reading(r, c, time_s) if visible == "burning" else None,
-                    "arrival_time_s": round(arrived, 6),
-                    "observed_at_s": time_s,
-                    "age_s": 0.0,
-                    "source_id": "realtime",
-                })
-            cells.append(line)
+        if _share_unreached:
+            blank = _UnreachedCell(unreached)
+            cells = _FireView([blank] * cols for _ in range(rows))
+            cells.blank = blank
+        else:
+            cells = [[unreached.copy() for _ in range(cols)] for _ in range(rows)]
+        for r, c in reached_cells:
+            arrived = arrival[r][c]
+            if arrived > time_s + 1e-9:
+                continue
+            state = visible = "burning" if is_burning(r, c, time_s) else "burned"
+            # A camera can see direct knockdown (owner decision pending (O-20)).
+            if (r, c) in knocked_down:
+                visible = "burned"
+            elif state == "burned" and front_open(r, c):
+                visible = "burning"  # stays alight whatever the water in front of it
+            cells[r][c] = {
+                "fire_detected": True,
+                "fire_state": state,
+                "visible_state": visible,
+                "thermal_byte": thermal_reading(r, c, time_s) if visible == "burning" else None,
+                "arrival_time_s": round(arrived, 6),
+                "observed_at_s": time_s,
+                "age_s": 0.0,
+                "source_id": "realtime",
+            }
         return {"time_s": time_s, "cells": cells}
 
     def can_still_grow() -> bool:
@@ -744,8 +808,10 @@ def geographic_episode(
         queued, knocked = queue[:], set(knocked_down)
         grids = arrival, best, burnout
         kept = [[row[:] for row in grid] for grid in grids]
+        known = len(reached_cells)
         advance_fire(last_arrival_s)
         grew = arrival != kept[0]
+        del reached_cells[known:]
         queue[:] = queued
         knocked_down.clear()
         knocked_down.update(knocked)
@@ -776,55 +842,57 @@ def geographic_episode(
         # Build current observation for the policy. Real-time mode exposes the
         # present state only; scheduled mode exposes delivered reports only.
         # Neither mode exposes future arrivals or future weather.
-        if observation_mode == "realtime":
-            fire_view = realtime_fire_view(cur_sim_time)
-            weather_report = deepcopy(forcing[segment_index(cur_sim_time)]) if forcing else None
-            reported_wind = weather_report["midflame_wind_to_m_s"] if weather_report else list(wind)
-            weather_status = ("modeled_constant" if not weather_report else "realtime_station_interval"
-                              if "station_weather" in weather_report else "realtime_synthetic_interval")
-            fuel_moisture = deepcopy(physical_segments[segment_index(cur_sim_time)]["moisture"])
+        if _unread_observations:
+            current_obs = {"time_s": cur_sim_time}
         else:
-            sync_observations(cur_sim_time)
-            fire_view = observe(delivered_reports, cur_sim_time, rows, cols)
-            weather_report = delivered_weather(forcing, cur_sim_time)
-            reported_wind = weather_report["midflame_wind_to_m_s"] if weather_report else ([0.0, 0.0] if forcing else list(wind))
-            weather_status = "delivered_station_interval" if weather_report else ("not_yet_delivered" if forcing else "modeled_constant")
-            fuel_moisture = deepcopy(weather_report["moisture"]) if weather_report else (None if forcing else deepcopy(moisture))
-        current_obs = {
-            "time_s": cur_sim_time,
-            "fire": fire_view,
-            "aircraft": {
-                "position_m": [round(aircraft_pos[0], 2), round(aircraft_pos[1], 2)],
-                "water_l": aircraft_water,
-                "capacity_l": capacity_l,
-                "phase": "idle",
-                "target_m": None,
-                "refill_remaining_s": 0.0,
-            },
-            "fuel_model": copy_grid(fuel_names),
-            "water_sources": [[refill_x, refill_y]],
-            "water_source_m": [refill_x, refill_y],
-            "midflame_wind_to_m_s": list(reported_wind),
-            "environment_weather": without_end(weather_report, cur_sim_time),
-            "weather_status": weather_status,
-            "fuel_moisture": fuel_moisture,
-            "observation_mode": observation_mode,
-            "cell_size_m": cell_size,
-            "elevation_m": copy_grid(observed_elevation),
-            "known_treated_cells": known_treated_cells,
-            "max_stacked_drops": max_stacked_drops,
-        }
-        if water_on_burning:
-            current_obs["water_on_burning"] = True
-            current_obs["known_burning_drops"] = known_burning_drops
-            if burning_only:
-                current_obs["water_on_burning_candidates"] = "burning_only"
-        if fleet_size > 1:
-            current_obs["aircraft_index"] = ego
-            current_obs["fleet"] = fleet_view(cur_sim_time)
+            if observation_mode == "realtime":
+                fire_view = realtime_fire_view(cur_sim_time)
+                weather_report = deepcopy(forcing[segment_index(cur_sim_time)]) if forcing else None
+                reported_wind = weather_report["midflame_wind_to_m_s"] if weather_report else list(wind)
+                weather_status = ("modeled_constant" if not weather_report else "realtime_station_interval"
+                                  if "station_weather" in weather_report else "realtime_synthetic_interval")
+                fuel_moisture = deepcopy(physical_segments[segment_index(cur_sim_time)]["moisture"])
+            else:
+                sync_observations(cur_sim_time)
+                fire_view = observe(delivered_reports, cur_sim_time, rows, cols)
+                weather_report = delivered_weather(forcing, cur_sim_time)
+                reported_wind = weather_report["midflame_wind_to_m_s"] if weather_report else ([0.0, 0.0] if forcing else list(wind))
+                weather_status = "delivered_station_interval" if weather_report else ("not_yet_delivered" if forcing else "modeled_constant")
+                fuel_moisture = deepcopy(weather_report["moisture"]) if weather_report else (None if forcing else deepcopy(moisture))
+            current_obs = {
+                "time_s": cur_sim_time,
+                "fire": fire_view,
+                "aircraft": {
+                    "position_m": [round(aircraft_pos[0], 2), round(aircraft_pos[1], 2)],
+                    "water_l": aircraft_water,
+                    "capacity_l": capacity_l,
+                    "phase": "idle",
+                    "target_m": None,
+                    "refill_remaining_s": 0.0,
+                },
+                "fuel_model": copy_grid(fuel_names),
+                "water_sources": [[refill_x, refill_y]],
+                "water_source_m": [refill_x, refill_y],
+                "midflame_wind_to_m_s": list(reported_wind),
+                "environment_weather": without_end(weather_report, cur_sim_time),
+                "weather_status": weather_status,
+                "fuel_moisture": fuel_moisture,
+                "observation_mode": observation_mode,
+                "cell_size_m": cell_size,
+                "elevation_m": copy_grid(observed_elevation),
+                "known_treated_cells": known_treated_cells,
+                "max_stacked_drops": max_stacked_drops,
+            }
+            if water_on_burning:
+                current_obs["water_on_burning"] = True
+                current_obs["known_burning_drops"] = known_burning_drops
+                if burning_only:
+                    current_obs["water_on_burning_candidates"] = "burning_only"
+            if fleet_size > 1:
+                current_obs["aircraft_index"] = ego
+                current_obs["fleet"] = fleet_view(cur_sim_time)
 
-        burned_now = sum(1 for r in range(rows) for c in range(cols)
-                         if arrival[r][c] is not None and arrival[r][c] <= cur_sim_time + 1e-9)
+        burned_now = sum(1 for r, c in reached_cells if arrival[r][c] <= cur_sim_time + 1e-9)
         if _branch_growth_pending is not None and _branch_growth_pending[0]:  # a "no" is final
             # Only processing an arrival can queue another one. Water never adds arrivals.
             if not (queue and queue[0][0] <= last_arrival_s):
