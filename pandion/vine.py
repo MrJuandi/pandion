@@ -288,8 +288,9 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
                 sampled = torch.multinomial(log_probs.exp().cpu(), branch_actions, replacement=True,
                                             generator=generator).tolist()
                 crn_seed = _mix(seed, decision, 1)
-                settled = env._remaining_branch_reward()  # not None: every branch returns it, so none is flown
-                if settled is not None:
+                remaining_reward = getattr(env, "_remaining_branch_reward", None)
+                settled = remaining_reward() if remaining_reward is not None else None
+                if settled is not None:  # every branch returns it, so none is flown
                     returns_by_action = dict.fromkeys(sampled, float(settled))
                 elif skip_certain and len(set(sampled)) == 1:
                     returns_by_action = {sampled[0]: 0.0}
