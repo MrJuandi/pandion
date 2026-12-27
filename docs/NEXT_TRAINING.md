@@ -1,6 +1,6 @@
 # The next training: a proposal
 
-**Status on 2026-12-27: step 1 succeeded with its three seeds, and trainings use 500 updates from now on ([result](#step-1-in-detail)). The three seeds of [step 3](#step-3-in-detail), with the corrected physics, tie with the finishing rule, so that step did not succeed. After a full review, [step 5](#step-5-in-detail) met its criterion on ten areas set apart: 0.79 ha less than the rule. The margin is small and changes a lot between areas, so it is a reason to go on, not a proof. No training is running.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
+**Status on 2026-12-27: step 1 succeeded with its three seeds, and trainings use 500 updates from now on ([result](#step-1-in-detail)). The three seeds of [step 3](#step-3-in-detail), with the corrected physics, tie with the finishing rule, so that step did not succeed. After a full review, [step 5](#step-5-in-detail) met its criterion on ten areas set apart: 0.79 ha less than the rule. The margin is small and changes a lot between areas, so it is a reason to go on, not a proof. [Step 2](../experiments/teams/README.md#results) showed no difference between one network for both aircraft and one for each, so one stays. No training is running.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
 (D-126) ended "not clear" and does not change the order.
 
 ## What is known
@@ -52,7 +52,7 @@ One change at a time, with its criterion written before training.
 | # | What | Cost | Continue if |
 |---|---|---|---|
 | 1 | **Twice as long** ([detail](#step-1-in-detail)): the same recipe for 500 updates, against the same one for 250, seed 42 | About 4 hours the two, estimated from the measured update | The two conditions of the detail. Then seeds 43 and 44, about 6.5 hours more. **Done: 500 updates burn 2.09 ha less, with the same sign in the three seeds** |
-| 2 | **One network or two:** the four trainings left of [experiments/teams](../experiments/teams/README.md), with the length that step 1 chooses; its networks are the arm `one` | About 9 hours with the 500 updates chosen, estimated from step 1; not started | Its own criterion |
+| 2 | **One network or two** ([experiments/teams](../experiments/teams/README.md)), trained after step 5 and on its baseline. **Done, no difference shown: separate networks burn 0.21 ha more on average, with opposite signs in the two seeds. One network stays** | 5 h 23 min for two seeds of 700 updates together | Its own criterion |
 | 3 | **The corrected family** ([detail](#step-3-in-detail)). **Done, criterion not met: the three seeds average 0.07 ha more than the rule** | 6 h 48 min for three seeds of 500 updates, plus the maps | At least 1 ha less than the finishing rule on corrected selection cases, with the same sign in all three seeds |
 | 4 | **New difficult fires** for the final test, with the [criterion already written](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) | The 704 corrected cases and their images are [ready](NEW_FIRES.md#larger-final-test-2026-12-26). The [program that opens them once](../experiments/final-test/README.md) is written (D-154). Missing: the frozen recipe, its weights and the rehearsal | Needed for any claim, whatever the recipe |
 | 5 | **The corrected baseline** ([detail](#step-5-in-detail)): everything the review of 2026-12-26 found, corrected, and 700 updates. **Done, criterion met: 0.79 ha less than the rule** | 9 h 31 min for three seeds together | Its own criterion, on ten areas set apart |
@@ -204,5 +204,6 @@ Checked: 41 training areas and 1,312 cases, none of the ten areas among them, th
 - Letting the network wait only when waiting beats every drop together: not confirmed ([EVALUATION](EVALUATION.md)).
 - Maps fitted with turned copies: not yet (D-140).
 - The same recipe with 500 updates, the corrected physics and 23 more areas: it [ties with the rule](#step-3-in-detail).
+- One network for each aircraft on the corrected baseline: [no difference shown](../experiments/teams/README.md#results) (D-166).
 
 The curves and the number of areas are in `runs/training-curves-20261225` (`curves.py`, `power.py` and their outputs).

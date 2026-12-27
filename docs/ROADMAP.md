@@ -27,7 +27,7 @@ The order, the cost and the criterion of each step are in [NEXT_TRAINING.md](NEX
 ## Open questions of stage 2
 
 - **Does a network beat `finish_limited_heuristic`?** It is the reference since D-146. Not established so far on fires outside training. The latest networks burn less on average on ten areas set apart, but the interval includes zero.
-- **One network or one for each aircraft?** The [comparison](../experiments/teams/README.md) is written, with 500 updates; its four trainings wait for the owner.
+- **One network or one for each aircraft?** [No difference shown](../experiments/teams/README.md#results) with two seeds on ten areas: +0.21 ha for separate networks, t [−2.24, +2.67]. One network stays (D-166).
 - **Do networks memorise their fires?** The experiment ended [without a clear answer](GENERALISATION_PLAN.md#result-2026-12-25-not-clear), and it will not be repeated.
 - **Do networks hold when drops fail, the wind is stronger or an aircraft is lost?** The rules [keep their order](EVALUATION.md#does-the-finishing-rule-survive-other-conditions-d-130-and-d-132-2026-12-25); the networks have not flown those conditions.
 - **What does each aircraft do?** The [tool](EVALUATION.md#per-aircraft-activity) is ready; the flights on all the development scenarios are not done.

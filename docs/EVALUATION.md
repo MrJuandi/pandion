@@ -22,10 +22,11 @@ Written on 2026-12-24, last changed on 2026-12-27. Differences are hectares burn
 | Do the rules keep their order when the slope error is corrected? | **Yes.** On 960 training cases every rule burns about 1.5 ha less, in the same order. The D-107 networks [keep their place too](../experiments/corrected-family/README.md#do-the-networks-keep-their-place) | Finishing rule with the limit: 46.58 before, 45.12 after ([detail](../experiments/corrected-family/README.md#results)) |
 | Do networks trained with the corrected physics, more areas and 500 updates beat the finishing rule with the limit? | **Not shown.** They tie on the selection fires, and the criterion written before was not met | −0.08, +0.50 and −0.22 for the three seeds, mean +0.07 ([detail](NEXT_TRAINING.md#step-3-in-detail)) |
 | Do networks trained on the corrected baseline, with 700 updates, beat that rule on ten areas set apart? | **Not established, but promising.** The criterion written before was met; the interval includes zero | −0.79 [−3.19, +1.61] on 185 cases that grow; −1.00, +0.03 and −1.40 for the three seeds ([detail](NEXT_TRAINING.md#result-of-step-5-2026-12-27)) |
+| Is one network for each aircraft better than one for both? | **No difference shown** on the same ten areas, so the single network stays | +0.21 [−2.24, +2.67] for separate networks; +2.04 and −1.61 for the two seeds ([detail](../experiments/teams/README.md#results)) |
 | Do the networks beat the finishing rule on the new difficult areas? | **Untested.** The one-time final test is closed | [22 areas, 704 cases](NEW_FIRES.md#larger-final-test-2026-12-26) (D-163) |
 | Would any of this hold on a real fire? | **Unknown.** The fire and water models were never validated for it | [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md) |
 
-The intervals of the first, third and fourth rows resample mapped areas and training seeds; the second, mapped areas; the fifth, starting configurations. The one of the ten areas set apart is a t interval over areas.
+The intervals of the first, third and fourth rows resample mapped areas and training seeds; the second, mapped areas; the fifth, starting configurations. Those of the ten areas set apart are t intervals over areas.
 
 ## Results of the main configuration
 
@@ -230,7 +231,7 @@ Today one network gives the orders of both aircraft. Before training separate on
   surprise of missing it, because the networks never flew without it. Their memory still received the turns of the other aircraft, so it is not an upper limit either.
 - **Corrected on 2026-12-25.** The first version of this table said +0.63, +1.07 and +0.80 ha and concluded that it did matter. The script hid the other aircraft but still left out of the inputs the cells it was flying to. An
   independent review found it; 141 of the 657 flights change, 80 of them in burned area.
-- **What it does not answer:** whether separate agents would learn better. Three arms with one recipe (`one`, `separate`, `blind`) wait to be trained, with [500 updates](NEXT_TRAINING.md#step-1-in-detail) and their criterion already written ([experiments/teams](../experiments/teams/README.md)).
+- **What it does not answer:** whether separate agents would learn better. That was trained on 2026-12-27, on the corrected baseline: [no difference shown](../experiments/teams/README.md#results).
 
 Check: of the 657 flights with the same network in both aircraft, 656 repeat the recorded area. The other is the one that the fixes of D-116 change by 3 ha.
 
