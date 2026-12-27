@@ -78,15 +78,40 @@ POLICIES = ("no_intervention", "random_valid", "heuristic", "containment_heurist
             "finish_limited_heuristic")
 
 
+class _UnreachedCell(dict):
+    """The one record that all unreached cells of a fire view share. Writing on it would change them all, so it
+    refuses; ``record.copy()`` gives a record of your own."""
+
+    def _refuse(self, *args, **kwargs):
+        raise TypeError("this record is shared by all unreached cells; change a copy of it")
+
+    __setitem__ = __delitem__ = __ior__ = clear = pop = popitem = setdefault = update = _refuse
+
+    def __copy__(self):
+        return dict(self)
+
+    def __deepcopy__(self, memo):
+        return self  # copied alone or in a row it stays shared, so it keeps refusing
+
+    def __reduce__(self):
+        return _UnreachedCell, (dict(self),)
+
+
 class _FireView(list):
     """The rows of one real-time fire view and ``reached``, the set of cells it shows as reached, so that
-    candidates need not be searched for in the whole grid. Valid while nobody changes the view. Copies and
-    pickles are plain lists without it."""
+    candidates need not be searched for in the whole grid. Valid while nobody changes the view. Deep copies and
+    pickles are plain lists without it, with a record of its own for every cell."""
 
     __slots__ = ("reached",)
 
+    def _plain(self) -> list:
+        return [[cell.copy() for cell in line] for line in self]  # records are flat
+
+    def __deepcopy__(self, memo):
+        return self._plain()
+
     def __reduce__(self):
-        return list, (), None, iter(self)
+        return list, (), None, iter(self._plain())
 
 
 def run_geographic_integrated(
@@ -732,9 +757,9 @@ def geographic_episode(
         ``burned``. Slow flank and rear fronts therefore stay visible as burning.
         ``visible_state`` ignores pre-wetting (D-95) and can show direct knockdown.
         """
-        unreached = {"fire_detected": False, "fire_state": "unburned", "visible_state": "unburned", "thermal_byte": None,
-                     "arrival_time_s": None, "observed_at_s": time_s, "age_s": 0.0, "source_id": "realtime"}
-        cells = _FireView([unreached.copy() for _ in range(cols)] for _ in range(rows))
+        blank = [_UnreachedCell(fire_detected=False, fire_state="unburned", visible_state="unburned", thermal_byte=None,
+                                arrival_time_s=None, observed_at_s=time_s, age_s=0.0, source_id="realtime")] * cols
+        cells = _FireView(blank[:] for _ in range(rows))
         cells.reached = set()
         for r, c in reached_cells:
             arrived = arrival[r][c]

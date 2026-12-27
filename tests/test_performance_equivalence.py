@@ -1,6 +1,6 @@
 """The shortcuts that make flights faster give the same bits as the plain computation (docs/TRAINING_PERFORMANCE.md)."""
 
-from copy import deepcopy
+from copy import copy, deepcopy
 import json
 import os
 from pathlib import Path
@@ -125,10 +125,44 @@ class ReachedCells(unittest.TestCase):
                       replay["decisions"][-1]["observation"]["fire"]["cells"]):
             self.assertIs(type(cells), list)
 
-    def test_every_cell_of_a_view_has_its_own_record(self):
+    def test_the_record_shared_by_unreached_cells_cannot_be_written(self):
         observation, _, _ = next(geographic_integrated.geographic_episode(flight_scenario(), "heuristic"))
-        records = [record for line in observation["fire"]["cells"] for record in line]
-        self.assertEqual(len({id(record) for record in records}), len(records))
+        record = observation["fire"]["cells"][0][0]
+        self.assertFalse(record["fire_detected"])
+        self.assertIs(record, observation["fire"]["cells"][0][1])
+        before = dict(record)
+        writes = (lambda: record.__setitem__("fire_state", "burned"), lambda: record.__delitem__("fire_state"),
+                  lambda: record.update(fire_state="burned"), lambda: record.pop("fire_state"), record.popitem,
+                  record.clear, lambda: record.setdefault("other", 1), lambda: record.__ior__({"age_s": 1.0}))
+        for write in writes:
+            with self.assertRaises(TypeError):
+                write()
+        self.assertEqual(record, before)
+
+    def test_every_kind_of_copy_gives_records_that_can_be_written(self):
+        env = GeographicTrainingEnv(flight_scenario())
+        observation, _, _ = next(geographic_integrated.geographic_episode(flight_scenario(), "heuristic"))
+        stopped = run_geographic_integrated(flight_scenario(), "heuristic", _stop_after_steps=1)
+        replay = run_geographic_integrated(flight_scenario(), "heuristic")
+        cells = observation["fire"]["cells"]
+        copies = {"environment": env.reset()["fire"]["cells"],
+                  "deep": deepcopy(observation)["fire"]["cells"],
+                  "pickle": pickle.loads(pickle.dumps(observation))["fire"]["cells"],
+                  "recorded": replay["decisions"][0]["observation"]["fire"]["cells"],
+                  "stopped, deep": deepcopy(stopped["pending_observation"])["fire"]["cells"],
+                  "record": copy(cells[0][0]), "own": cells[0][0].copy()}
+        for name, value in copies.items():
+            with self.subTest(name):
+                record = value if name in ("record", "own") else value[0][0]
+                self.assertIs(type(record), dict)
+                record["fire_state"] = "tampered"
+                if name not in ("record", "own"):
+                    self.assertEqual(value[0][1]["fire_state"], "unburned")
+        self.assertEqual(cells[0][0]["fire_state"], "unburned")
+        # A row or a record copied on its own is still the shared one, or a copy that refuses too.
+        for record in (deepcopy(cells[0])[0], deepcopy(cells[0][0]), pickle.loads(pickle.dumps(cells[0]))[0]):
+            with self.assertRaises(TypeError):
+                record["fire_state"] = "tampered"
 
 
 class UnreadFlights(unittest.TestCase):
