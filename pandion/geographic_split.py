@@ -2,22 +2,57 @@
 
 Kept apart from ``geographic_ppo``, which imports PyTorch: commands that only read scenarios or fly rules start without
 it.
+
+The cases that these functions return share their large equal parts. Everything below the top level of a loaded case
+refuses writes (``pandion.read_only``): ``deepcopy`` a case before changing it.
 """
 from __future__ import annotations
 
 from copy import deepcopy
 import json
+import marshal
 from pathlib import Path
+import sys
 from typing import Any
 
 from .cems_catalog import ACTIVATIONS, incidents_for_split
 from .geographic_family import canonical_hash
+from .read_only import read_only
+
+# What the cases of one area usually repeat: (dict that holds it, or None for the scenario itself; key).
+_REPEATED = (("fire", "fuel_grid"), ("fire", "water_mask"), ("fire", "elevation_m"),
+             ("aircraft", "water_waypoints"), (None, "observation_schedule"))
+
+
+def _interned_keys(found: dict) -> dict:
+    """One string object per key name in every case, so that a part taken from another case pickles no larger."""
+    return dict(zip(map(sys.intern, found), found.values()))
+
+
+def _share_repeated(scenario: dict, pool: dict) -> None:
+    """Make the parts of ``scenario`` read only and keep one object for every value of ``_REPEATED`` that an earlier case
+    of ``pool`` already holds.
+
+    Equal means equal ``marshal`` bytes, which tell 1 from 1.0 and from true. A value is only shared with the same key,
+    so no two parts of one case become one object, which ``deepcopy`` would keep.
+    """
+    for holder, key in _REPEATED:
+        part = scenario if holder is None else scenario.get(holder)
+        if isinstance(part, dict) and key in part:
+            found = (key, marshal.dumps(part[key], 2))
+            if found not in pool:
+                pool[found] = read_only(part[key])
+            part[key] = pool[found]
+    for key, value in scenario.items():  # the rest is shared by the copies that with_fleet and with_water_model make
+        scenario[key] = read_only(value)
 
 
 def load_geographic_split(
     split: str, scenarios_dir: Path | str = "runs/geographic-family-real-v2", *, synthetic: bool = False
 ) -> list[dict]:
-    """Load a manifest-verified split; synthetic fixtures must already exist and be explicitly selected."""
+    """Load a manifest-verified split; synthetic fixtures must already exist and be explicitly selected.
+
+    Cases with equal grids, water points or observation schedule hold the same objects."""
     if split not in ("development", "validation", "reserved"):
         raise ValueError(f"Unknown geographic split: {split}")
     scenarios_dir = Path(scenarios_dir)
@@ -50,9 +85,10 @@ def load_geographic_split(
     designated = set(incidents_for_split(split))
     scenarios = []
     seen_ids = set()
+    pool: dict = {}
     for path in paths:
         try:
-            scenario = json.loads(path.read_text())
+            scenario = json.loads(path.read_text(), object_hook=_interned_keys)
         except (OSError, json.JSONDecodeError) as exc:
             raise ValueError(f"Invalid scenario JSON {path}: {exc}") from exc
         if not isinstance(scenario, dict):
@@ -90,6 +126,7 @@ def load_geographic_split(
                 or source_hash != entry.get("source_zip_sha256") or not valid_source
                 or kind not in (("synthetic_fixture",) if synthetic else ("copernicus_cems",))):
             raise ValueError(f"Unexpected or unregistered source provenance in {path}: {kind!r}")
+        _share_repeated(scenario, pool)
         scenarios.append(scenario)
     if set(expected) != {scenario["scenario_id"] for scenario in scenarios}:
         raise ValueError(f"Scenario membership does not match manifest for {split_dir}")
@@ -98,6 +135,9 @@ def load_geographic_split(
 
 def with_fleet(scenarios: list[dict[str, Any]], fleet_size: int) -> list[dict[str, Any]]:
     """Copies of ``scenarios`` flown by ``fleet_size`` identical aircraft (rehashed).
+
+    A copy has its own ``aircraft`` and ``provenance`` entries; everything inside them and the rest of the case is the
+    input's (read only).
 
     Additional aircraft start at the water source unless the scenario lists
     ``aircraft.fleet_initial_positions_utm``. Size 1 returns the scenarios unchanged.
@@ -108,10 +148,9 @@ def with_fleet(scenarios: list[dict[str, Any]], fleet_size: int) -> list[dict[st
         raise ValueError("fleet_size must be at least 1")
     out = []
     for scenario in scenarios:
-        copy = deepcopy(scenario)
-        copy["aircraft"]["fleet_size"] = fleet_size
-        copy.setdefault("provenance", {})["fleet_override"] = {
-            "fleet_size": fleet_size, "original_scenario_hash": scenario.get("scenario_hash")}
+        copy = {**scenario, "aircraft": {**scenario["aircraft"], "fleet_size": fleet_size},
+                "provenance": {**scenario.get("provenance", {}), "fleet_override": {
+                    "fleet_size": fleet_size, "original_scenario_hash": scenario.get("scenario_hash")}}}
         copy.pop("scenario_hash", None)
         copy["scenario_hash"] = canonical_hash(copy)
         out.append(copy)
@@ -119,15 +158,16 @@ def with_fleet(scenarios: list[dict[str, Any]], fleet_size: int) -> list[dict[st
 
 
 def with_water_model(scenarios: list[dict[str, Any]], overrides: dict) -> list[dict[str, Any]]:
-    """Apply explicit water settings, preserving other settings and the input scenarios."""
+    """Apply explicit water settings, preserving other settings and the input scenarios.
+
+    A copy has its own ``water_model`` and ``provenance`` entries; the rest of the case is the input's (read only)."""
     if not overrides:
         return scenarios
     out = []
     for scenario in scenarios:
-        copy = deepcopy(scenario)
-        copy.setdefault("water_model", {}).update(deepcopy(overrides))
-        copy.setdefault("provenance", {})["water_model_override"] = {
-            "water_model": deepcopy(overrides), "original_scenario_hash": scenario.get("scenario_hash")}
+        copy = {**scenario, "water_model": {**scenario.get("water_model", {}), **deepcopy(overrides)},
+                "provenance": {**scenario.get("provenance", {}), "water_model_override": {
+                    "water_model": deepcopy(overrides), "original_scenario_hash": scenario.get("scenario_hash")}}}
         copy.pop("scenario_hash", None)
         copy["scenario_hash"] = canonical_hash(copy)
         out.append(copy)

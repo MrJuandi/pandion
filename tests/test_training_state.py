@@ -14,6 +14,7 @@ from pandion import geographic_ppo as ppo
 from pandion.geographic_family import build_synthetic_cems_fixture, generate_geographic_scenario
 from pandion.identity import scenario_entry
 from pandion.policy_artifact import file_hash
+from tests.shared_cases import unchanged_cases
 
 if ppo.HAS_TORCH:
     import numpy as np
@@ -55,7 +56,7 @@ class TestTrainingState(unittest.TestCase):
                      "--entropy-coef", "0.03", "--entropy-coef-final", "0.001", "--checkpoint-every", "1"]
 
     def run_cli(self, *args):
-        with patch("sys.argv", self.args + list(args)), redirect_stdout(io.StringIO()):
+        with patch("sys.argv", self.args + list(args)), redirect_stdout(io.StringIO()), unchanged_cases(ppo):
             ppo.main()
 
     def read_state(self):

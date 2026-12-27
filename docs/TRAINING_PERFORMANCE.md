@@ -338,6 +338,35 @@ before and after alternating, median and range of 5 runs. Outputs were identical
 It saves about 1.3 s per start on an idle machine and more on a busy one (2 to 4 s for `--help` with a load of 3 to 5).
 With PyTorch's files out of the disk cache, the old start took about 0.9 s longer still. Longer work gains less.
 
+## Cases of an area share what they repeat (2026-12-27)
+
+The cases of an area have the same fuel, water and height grids, water points and observation schedule. `load_geographic_split` now keeps one object for each of these values, and one string for each key name. `with_fleet` and `with_water_model` no longer deep-copy a case: the new case has its own `aircraft`, `water_model` and `provenance` entries and shares the rest. `geographic_ppo` replaces each loaded case by its configured one, so two versions of a split are not held at once.
+
+Scenario contents, order and hashes are the same. Each case is still hashed once when loaded and once by each of the two functions, because the second hash is recorded inside the next copy.
+
+Everything below the top level of a loaded case refuses writes (`pandion/read_only.py`): its dicts and lists raise `TypeError`. `deepcopy`, `copy` and unpickling give ordinary writable data, so change a `deepcopy` of the case. JSON, hashes, `isinstance` checks and numpy conversion behave as before. A list function written in C that bypasses the list methods, such as `heapq`, or an unbound `list.__setitem__`, is not stopped. `tests/test_performance_equivalence.py` tries each write, flies, augments and, with PyTorch, trains on shared cases and then checks every hash.
+
+Measured on the homelab (Intel i5, 8 GB) with the 1,312 training cases: load, two aircraft and water settings, five alternating runs, median and range.
+
+| | main (`55074b3`) | before this change (`e52758e`) | now |
+|---|---|---|---|
+| Seconds | 16.5 (13.5 to 19.9) | 17.1 (13.8 to 18.4) | 7.9 (6.8 to 8.9) |
+| Peak memory footprint, MiB | 564 (564 to 569) | 463 (463 to 465) | 79 (79 to 85) |
+
+Loading alone takes about the same time in all three (medians 3.6, 3.8 and 3.8 s): the gain in time is in the copies. The peak of `main` includes importing PyTorch. With every raster at four times the cells (128 cases, three runs) the change goes from 3.9 to 1.9 s and from 166 to 39 MiB. A whole training was not timed.
+
+The table was measured before the parts refused writes. The cost of refusing was measured afterwards in a later, less loaded session, so its seconds are not comparable with the table's: 1,312 cases, five alternating runs, medians.
+
+| | shared, writable | shared, refusing writes |
+|---|---|---|
+| Load and configure, seconds | 6.06 | 6.75 |
+| Pickle one case, ms (32 sampled) | 0.18 | 0.38 |
+| Pickled bytes of the 32 | 1,107,206 | 1,109,624 |
+| `deepcopy` one case, ms | 2.08 | 0.24 |
+| 12 flights of the training environment, CPU seconds | 1.99 | 1.92 |
+
+Peak memory, the 12 rule flights (0.71 to 0.72 CPU seconds), the flown areas and the hashes are the same in both.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.
