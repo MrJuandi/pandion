@@ -24,10 +24,11 @@
   };
   const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s) % 60).padStart(2, "0")}`;
 
-  /** Load a clip whole, so that seeking also works on servers without byte ranges (python -m http.server). */
-  async function load(video, name) {
+  /** Load a clip. A clip taken whole can be sought on servers without byte ranges (python -m http.server);
+   * otherwise it streams, and plays as soon as its first seconds are here. */
+  async function load(video, name, whole = true) {
     let url = `media/${name}.mp4`;
-    if (location.protocol !== "file:") {
+    if (whole && location.protocol !== "file:") {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`${url}: ${response.status}`);
       url = URL.createObjectURL(await response.blob());
@@ -44,6 +45,11 @@
   };
 
   // ---------- hero ----------
+  // The panels wait for the hero, so that they do not share a slow link with it. They stop waiting when it can
+  // play through, fails, stops receiving data or leaves the screen, and when the reader is already at them.
+  const HERO_STALL_MS = 5000;
+  let releasePanels;
+  const heroSettled = new Promise((ok) => { releasePanels = ok; });
   const hero = document.getElementById("hero-video"), hTime = document.getElementById("h-time"), hArea = document.getElementById("h-area");
   const heroPlay = document.getElementById("hero-play");
   let heroReady = false, heroSeen = true, heroPlaying = !reduceMotion;
@@ -59,10 +65,28 @@
   });
   const heroFigures = (time) => { hTime.textContent = fmt(time); hArea.textContent = areaAt("learned", time); };
   heroFigures(HERO.poster);
-  if (!reduceMotion) {
-    whenNear(hero, "0px", () => load(hero, "hero").then(() => { heroReady = true; heroPlay.hidden = false; runHero(); }).catch(() => {}));
+  if (reduceMotion) releasePanels();
+  else {
+    let stall, got = -1;
+    const awaitData = () => { // only more video counts: a connection that is cut and retried also reports progress
+      const end = hero.buffered.length ? hero.buffered.end(hero.buffered.length - 1) : 0;
+      if (end > got) { got = end; clearTimeout(stall); stall = setTimeout(releasePanels, HERO_STALL_MS); }
+    };
+    hero.addEventListener("progress", awaitData);
+    hero.addEventListener("canplaythrough", releasePanels);
+    hero.addEventListener("error", () => { // back to the poster and its figures
+      releasePanels();
+      heroReady = false; heroPlay.hidden = true; heroFigures(HERO.poster);
+      hero.removeAttribute("src"); hero.load();
+    });
+    // The hero only plays forward and starts again, so it can stream.
+    whenNear(hero, "0px", () => {
+      awaitData();
+      load(hero, "hero", false).then(() => { heroReady = true; heroPlay.hidden = false; runHero(); }).catch(() => {});
+    });
     new IntersectionObserver(([e]) => {
       heroSeen = e.isIntersecting;
+      if (!heroSeen) releasePanels();
       runHero();
     }).observe(hero);
     hero.addEventListener("ended", () => { // fade through dark instead of jumping back
@@ -127,7 +151,8 @@
   scrub.addEventListener("input", () => { if (playing) setPlaying(false); seek(Number(scrub.value)); });
   playBtn.disabled = scrub.disabled = true; // until the clips are here the posters show minute 30
 
-  whenNear(compare, "600px", () => Promise.all(panels.map((p) => load(p.video, p.key))).then(() => {
+  whenNear(compare, "0px", releasePanels);
+  whenNear(compare, "600px", () => heroSettled.then(() => Promise.all(panels.map((p) => load(p.video, p.key)))).then(() => {
     ready = true; playBtn.disabled = scrub.disabled = false; seek(reduceMotion ? T_END : 1200); run(); // open mid-episode so the fire is already visible
   }).catch(() => {
     setPlaying(false);

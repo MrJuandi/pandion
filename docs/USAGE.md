@@ -267,6 +267,8 @@ The run is inference only. It must give 141 ha for the policy, 152 ha for the fa
 
 `render_media.cjs` records the page's videos and posters (`site/media/`, about 7 MB) from `site/viewer.html`. It needs Playwright, ffmpeg and a computer with a graphics card; `--still SECONDS` writes one picture to check a camera. Each video position stands for one episode time, so the hectares on the page are counted from the recorded cells at the frame shown. If a clip's times change, change them in `site/landing.js` too; `tests/site_browser.cjs` compares both. `render_readme.cjs` then records the README animation from the finished page, and its viewer picture (`docs/assets/viewer-3d.jpg`). The page's replay is copied from the viewer, not recomputed. To see the page, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://127.0.0.1:8000/`.
 
+The page streams the hero clip and then fetches the three comparison clips whole, which makes them seekable on servers without byte ranges. The three do not wait for a hero that fails, receives no new video for 5 s or is off the screen, nor when the reader has reached them. `tests/site_browser.cjs` checks this.
+
 ## Tests
 
 ```sh
@@ -278,7 +280,9 @@ python tests/run.py --jobs 2 -v       # fewer processes, one line per test
 # numerical thread each. A test that reports no result, or a process that dies, fails the run.
 ```
 
-The same unit suite runs in GitHub Actions for pull requests and for pushes to `main`; a new commit on a pull request stops its older run. The `unit` job checks the standard-fuel path; `unit-rl` also installs CPU PyTorch and requires its import before running the suite. Tests that need a downloaded external source skip when the audited file is absent.
+GitHub Actions runs on pull requests and on pushes to `main`. A new commit on a pull request stops its older run. For changes limited to Markdown, the `unit` job checks documentation, published folds and the model card command. For other changes, deletions, or an unknown comparison, all three jobs run their usual checks. The `unit` job checks the standard-fuel path. The `unit-rl` job also installs CPU PyTorch and requires its import before running the suite. Tests that need a downloaded external source skip when the audited file is absent.
+
+The legacy synthetic PPO selection tests fly two validation cases and check the checkpoint and paired scores. A separate test checks the full validation size. The synthetic challenge and discrimination tests check policy quality using the flights already written by their reports.
 
 The standalone browser checks use temporary deterministic fixtures and the bundled project page. They require Node, Playwright and Chromium. Install Playwright in a scratch directory and add its `node_modules` to `NODE_PATH` when running the commands below from the repository root. The project-page check defaults to Google Chrome for H.264 playback. Set `PANDION_CHROMIUM_EXECUTABLE` to use another compatible browser build.
 
