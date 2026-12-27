@@ -286,12 +286,16 @@ The saving depends on how often a branch meets a sequence already seen, which a 
 
 `experiments/generalisation/fit_maps.py fit` first turns the recorded flights into one sample for each unreached cell with a reached neighbour, and keeps them in a file beside the collection. Python looked at every cell of every flight and at its eight neighbours, although most of them give no sample. NumPy now finds the neighbours of all cells at once and Python visits only the cells that give a sample. The samples are the same, tensor for tensor, so the fitted maps do not change: `tests/test_performance_equivalence.py` compares them with the cell-by-cell computation.
 
-| Measure | Before | After |
-|---|---|---|
-| Building the samples of 16 development cases | TO MEASURE | TO MEASURE |
-| Whole `fit` of the same cases | TO MEASURE | TO MEASURE |
+Measured on a MacBook Pro with a 4-core Intel i5 and 8 GB, PyTorch 2.2.2 on the CPU, `OMP_NUM_THREADS=1`, on development cases of EMSR913, EMSR597 and EMSR656 with two aircraft. Seconds, median [range] of 5 alternating runs of each version.
 
-This step runs once per collection, before the timers of `maps.json`. The samples of the water and arrival maps are built during the flights of `collect` and have no loop of this kind over the cells without a sample, so they are unchanged.
+| Stage | Before | After |
+|---|---:|---:|
+| Samples of the speed map, 16 cases (5,498 samples) | 6.60 [6.45, 7.75] | 0.20 [0.20, 0.22] |
+| Samples of the speed map, 48 cases (12,732 samples) | 19.81 [19.62, 24.69] | 0.54 [0.47, 0.59] |
+
+**This is a small part of the wait.** In the whole `fit` of the 16 cases the old samples took 7.66 s [6.46, 8.92] of 56.9 s [45.8, 86.8], about 13 % (10 to 14 % run by run), and about 5 % of `collect` and `fit` together. The rest is training: about 15 s for the speed map and 33 s for the arrival map. The three fitted maps have the same tensors. The samples are made once per collection, before the timers of `maps.json`. Not measured: the share on a machine that trains the arrival map on a GPU, or for a complete collection.
+
+The samples of the water and arrival maps are made during the flights of `collect`, not by a loop of this kind over cells without a sample, so they are unchanged.
 
 ## Additional learner experiments (2026-10-05)
 
