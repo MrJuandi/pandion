@@ -457,6 +457,33 @@ observation do not gain: the copy still visits every cell. Training updates were
 Peak memory of one process flying the three cases fell from 52 to 34 MB with 4 times the cells and from 35 to 28 MB
 with 12 aircraft.
 
+## Faster plan search (2026-12-27)
+
+The [plan search](../experiments/ceiling/README.md) flies one hour thousands of times. Two changes, neither in the simulator:
+
+- Its flights, and those of the [rule variants](../experiments/rules/README.md), let no observation out, so the unreached
+  cells of each observation share one read-only record (see the section on reached cells above). The record is made anew
+  for each observation, so no two scenarios hold the same one, and writing on it fails. A flight of `explain.py` that
+  records its decisions keeps a record for every cell.
+- A try that gives at the changed decision the order already flown there would repeat the whole flight. It is accepted
+  without flying it, as it would have been. The random draws and the output are the same.
+
+Homelab (Intel i5), one worker, `python -m experiments.ceiling.search`, development cases of EMSR913, EMSR597 and
+EMSR656, `main` and the change alternating; median (range) of 5 runs. The measurement read only the chosen cases instead
+of the whole family.
+
+| Command | Before | After | Factor |
+|---|---|---|---|
+| Search, 3 cases, 80 tries | 17.3 s (15.8-17.3) | 11.7 s (11.3-11.8) | 1.48 |
+| Search, 4 cases, 80 tries | 12.8 s (12.2-12.9) | 7.0 s (6.8-7.1) | 1.82 |
+| Search, 3 cases, 450 tries (1 run) | 91 s | 62 s | 1.46 |
+| Search, 4 cases, 650 tries (1 run) | 83 s | 45 s | 1.83 |
+| `rules.fly`, 20 variants, 7 cases 8 times each | 46.5 s (46.2-47.3) | 36.5 s (36.3-36.8) | 1.27 |
+
+Skipping the repeated tries accounts for 1.14 and 1.19 of the 80-try rows (3 runs). With 6 and 12 aircraft the second
+row's command gains 2.45 and 2.64 times (1 run). On synthetic fires the search function alone gains 1.10 times on a 15 by 15 grid,
+about 2 on 60 by 60 and 120 by 120, and 1.62 over six hours on 60 by 60 (1 run each). Outputs were identical in every comparison.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.
