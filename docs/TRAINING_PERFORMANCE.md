@@ -289,19 +289,18 @@ import PyTorch. `geographic_ppo` still exports the same names. The scenario buil
 `--checkpoint`, the rule experiments, `fleet_metrics` with rules alone and the corrected-family scripts import from the
 new module. `tests/test_torch_free_imports.py` fails if one of them imports PyTorch again.
 
-Measured on the homelab (Intel i5, 4 cores, 8 GB, warm disk cache, median of 5 runs of `--help`, with PyTorch made
-unimportable as a stand-in for this change, identical output, other work running):
+Measured on the homelab (Intel i5, 4 cores, 8 GB, PyTorch 2.2.2, one thread, warm disk cache, other work running),
+before and after alternating, median and range of 5 runs. Outputs were identical apart from timestamps and folder names.
 
-| Command | With PyTorch (s) | Without (s) |
-|---|---:|---:|
-| `pandion.environment_family` | 4.44 | 0.41 |
-| `pandion.terrain_acquire` | 3.29 | 0.52 |
-| `experiments.corrected-family.preflight` | 2.98 | 0.41 |
-| `pandion.workspace` | 2.59 | 0.44 |
-| `pandion.multi_ignition_family` | 2.01 | 0.31 |
+| Command | Before (s) | After (s) | Peak memory before, after (MB) |
+|---|---:|---:|---:|
+| `--help` of `environment_family`, `terrain_acquire`, `multi_ignition_family`, `workspace`, preflight | 1.51 to 1.60 | 0.25 to 0.29 | 179 to 183, 38 to 40 |
+| `ignition_family --synthetic`, 8 development cases | 1.85 [1.82-2.00] | 0.57 [0.56-0.60] | 181, 42 |
+| corrected-family preflight, 1,632 cases | 5.67 [5.45-7.37] | 4.14 [4.12-5.55] | 448, 317 |
+| `workspace --synthetic`, rules only | 10.75 [10.69-12.63] | 9.49 [9.38-11.20] | 530, 399 |
 
-A full run saves about the same 2 to 4 s of start, not a share of its work. The times of this change itself are still
-to be measured.
+It saves about 1.3 s per start on an idle machine and more on a busy one (2 to 4 s for `--help` with a load of 3 to 5).
+With PyTorch's files out of the disk cache, the old start took about 0.9 s longer still. Longer work gains less.
 
 ## Additional learner experiments (2026-10-05)
 
