@@ -21,7 +21,7 @@ import numpy as np
 
 from .cems_catalog import ACTIVATIONS
 from .environment_family import WCS_BASE, _assert_family_grids, _read_dem, terrain_filename
-from .geographic_ppo import load_geographic_split
+from .geographic_split import load_geographic_split
 from .geodesy import utm_to_wgs84, wgs84_to_utm
 from .landscape import read_ascii_grid, sample_points
 from .geographic_family import validate_manifest_counts

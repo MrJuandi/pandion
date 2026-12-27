@@ -1,10 +1,12 @@
 """The shortcuts that make flights faster give the same bits as the plain computation (docs/TRAINING_PERFORMANCE.md)."""
 
 from copy import copy, deepcopy
+from importlib import import_module
 import json
 import os
 from pathlib import Path
 import pickle
+from random import Random
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -13,13 +15,19 @@ import numpy as np
 
 from pandion import geographic_integrated, policies
 from pandion.action_features import target_feature_array
+from pandion.geographic_benchmark import run_geographic_benchmark
 from pandion.geographic_integrated import run_geographic_integrated
 from pandion.geographic_training_env import GeographicTrainingEnv, _copy, valid_geographic_actions
 from pandion.imagery_composite import _distance_to_nearest, state_masks
 from pandion.model import HAS_TORCH
 from pandion.parametric_actions import slot_masks
-from pandion.policies import _DROP_FOOTPRINT, _candidate_cells, _is_burnable_fuel, claimed_cells, full_cells
+from pandion.policies import (_DROP_FOOTPRINT, _candidate_cells, _is_burnable_fuel, candidate_cells, choose_order,
+                              claimed_cells, full_cells)
 from pandion.policy_inputs import GeographicInputTensorizer, fuel_family
+from pandion.replay_view import normalize_replay
+from pandion.viewer import build_viewer_html
+from pandion.workspace import decorate, static_map
+from tests.invariant_scenarios import RULES, scenario_for, wild_order
 from tests.test_geographic_integrated import growing_fire_scenario, with_weather
 
 PX = 4
@@ -321,6 +329,109 @@ class ObservationShortcuts(unittest.TestCase):
                 self.assertEqual(reached_before(curves, r, c, within).hex(), plain.hex())
 
 
+class RecordedObservations(unittest.TestCase):
+    """A replay keeps the very objects of each observation, so nothing may write on them afterwards."""
+
+    def recorded_flight(self, scenario, rule, mode=None):
+        """Fly ``rule`` (or wild orders) and compare every record with the observation as it was when answered."""
+        rng = Random(scenario["seed"])
+        episode = geographic_integrated.geographic_episode(scenario, rule or "no_intervention", observation_mode=mode)
+        seen = []
+        try:
+            observation = next(episode)[0]
+            while True:
+                order = (wild_order(observation, rng) if rule is None else
+                         choose_order(rule, observation, candidates=candidate_cells(observation), rng=rng))
+                seen.append(json.dumps(observation))
+                observation = episode.send(order)[0]
+        except StopIteration as finished:
+            replay = finished.value
+        self.assert_recorded(replay, seen)
+        return replay
+
+    def assert_recorded(self, replay, seen):
+        records = [json.dumps(decision["observation"]) for decision in replay["decisions"]]
+        self.assertEqual(len(records), len(seen))
+        # The numbers of the changed decisions: a comparison of the texts themselves takes minutes to print.
+        self.assertEqual([i for i, (kept, then) in enumerate(zip(records, seen)) if kept != then], [])
+
+    def test_no_record_changes_after_its_decision(self):
+        found = set()
+        flights = [(scenario, rule, None) for scenario in several_flights()
+                   for rule in ("heuristic", "finish_limited_heuristic", "no_intervention")]
+        for seed in range(30):
+            scenario = scenario_for(seed)
+            if seed % 3 == 0:
+                for interval in scenario.get("environment", {}).get("forcing", []):
+                    interval["station_weather"] = {"air_temperature_c": 30.0, "wind_from_deg": 90.0}
+            flights += [(scenario, None if seed % 2 else RULES[seed // 2 % len(RULES)], mode)
+                        for mode in ("realtime", "scheduled")]
+        for index, (scenario, rule, mode) in enumerate(flights):
+            with self.subTest(flight=index, rule=rule, mode=mode):
+                replay = self.recorded_flight(scenario, rule, mode)
+                records = [decision["observation"] for decision in replay["decisions"]]
+                if not records:
+                    continue
+                for key in ("known_treated_cells", "known_burning_drops"):
+                    if len(records[0].get(key, [])) < len(records[-1].get(key, [])):
+                        found.add(key)
+                found |= {name for name, there in (
+                    ("delayed", any(c and c["age_s"] > 0 for r in records for row in r["fire"]["cells"] for c in row)),
+                    ("failed drop", any(drop.get("failed") for drop in replay["drops"])),
+                    ("lost aircraft", any(s.get("lost_at_s") is not None for s in replay["aircraft_initial_state"])),
+                    ("station", any("station_weather" in (r["environment_weather"] or {}) for r in records)),
+                    ("fleet", "fleet" in records[0]),
+                    ("put out", any(c and c["fire_detected"] and c.get("visible_state") == "burned"
+                                    for row in records[-1]["fire"]["cells"] for c in row))) if there}
+        self.assertEqual(found, {"known_treated_cells", "known_burning_drops", "delayed", "failed drop", "lost aircraft",
+                                 "station", "fleet", "put out"})
+
+    def test_an_environment_records_what_it_shares(self):
+        env = GeographicTrainingEnv(flight_scenario(), action_mode="frontier", drop_bonus_per_cell=0.0,
+                                    record_observations=True, share_observations=True)
+        observation, done, seen, step = env.reset(), False, [], 0
+        while not done:
+            seen.append(json.dumps(observation))
+            valid = [i for i, ok in enumerate(env.action_mapper().compute_mask(observation)) if ok]
+            observation, _, done, _ = env.step_discrete(valid[-1 - step % len(valid)])
+            step += 1
+        self.assert_recorded(env.replay, seen)
+
+    def test_the_workspace_chain_writes_on_neither_the_replay_nor_the_scenario(self):
+        scenario = flight_scenario()
+        scenario.update({"name": "test", "source_kind": "synthetic", "split": "development"})
+        scenario.setdefault("provenance", {})
+        replay = geographic_integrated.run_geographic_integrated(scenario, "heuristic")
+        for source in (replay, static_map(scenario)):
+            before, scenario_before = json.dumps(source), json.dumps(scenario)
+            decorated = decorate(source, scenario)
+            kept = json.dumps(decorated)
+            normalized = normalize_replay(decorated)
+            build_viewer_html([decorated])
+            self.assertEqual((json.dumps(source), json.dumps(scenario), json.dumps(decorated)),
+                             (before, scenario_before, kept))
+            # The viewer's copy is its own: a change to it reaches nothing else.
+            for decision in normalized["decisions"]:
+                decision["observation"]["fire_reports"].append("changed")
+                decision["observation"]["aircraft"]["position_m"].append("changed")
+            normalized["arrival_time_s"][0][0] = normalized["fuel_grid"][0][0] = "changed"
+            self.assertEqual(json.dumps(decorated), kept)
+
+    def test_the_benchmark_records_nothing_and_keeps_its_numbers(self):
+        scenario = flight_scenario(fleet=1)
+        plain = geographic_integrated.run_geographic_integrated
+        recording = []
+
+        def recorded(*args, **kwargs):
+            recording.append(kwargs.pop("_record_observations"))
+            return plain(*args, **kwargs)
+
+        with patch("pandion.geographic_benchmark.run_geographic_integrated", recorded):
+            expected = run_geographic_benchmark(scenario, random_seeds=(1,))
+        self.assertEqual(recording, [False] * 5)
+        self.assertEqual(run_geographic_benchmark(scenario, random_seeds=(1,)), expected)
+
+
 class InputShortcuts(unittest.TestCase):
     def test_slot_and_target_inputs_match_the_separate_computations(self):
         scenario = flight_scenario()
@@ -475,6 +586,111 @@ class NetworkShortcuts(unittest.TestCase):
         same([(row, None, probs) for row, _, probs in trail],
              _unpack_trail(_pack_trail([(row, None, probs) for row, _, probs in trail])))
         self.assertEqual((_unpack_records(_pack_records([])), _unpack_trail(_pack_trail([]))), ([], []))
+
+
+def plain_speed_samples(maps, data):
+    """``fit_maps._speed_samples`` computed cell by cell and neighbour by neighbour."""
+    import torch
+    n, breaks, never = maps.N, maps.BREAKS, maps.NEVER
+    out = {k: [] for k in ("s", "j", "a", "src", "brk", "seg", "wt", "wo", "wet")}
+    for index, scenario in enumerate(data):
+        fuel, init, changes, seen = scenario["fuel"], scenario["init"], scenario["changes"], set()
+        for flown in scenario["runs"]:
+            arrival, drops = np.where(flown["arrival"] <= maps.HORIZON, flown["arrival"], np.inf), {}
+            for t, r, c in sorted(flown["drops"]):
+                if t < arrival[r, c] and fuel[r, c] > 0 and len(drops.setdefault((r, c), [])) < 3:
+                    drops[r, c].append(t)
+            for r, c in np.argwhere((fuel > 0) & ~init):
+                a, source = arrival[r, c], np.full(8, np.inf, np.float32)
+                for d, (dr, dc) in enumerate(maps.DIRS):
+                    rr, cc = r - dr, c - dc
+                    if 0 <= rr < n and 0 <= cc < n and arrival[rr, cc] < min(a, maps.HORIZON) and fuel[rr, cc] > 0:
+                        source[d] = arrival[rr, cc]
+                if not np.isfinite(source).any():
+                    continue
+                flank = [drops.get((r - maps.DIRS[d][0], c - maps.DIRS[d][1]), []) for d in range(4)]
+                mine = drops.get((r, c), [])
+                key = (r, c, round(float(a), 2), tuple(np.round(source, 2)), tuple(mine), tuple(map(tuple, flank)))
+                if key in seen:
+                    continue
+                seen.add(key)
+                bounds = sorted({0.0, *changes, *mine, *(t for v in flank for t in v)})[:breaks]
+                bounds += [never] * (breaks + 1 - len(bounds))
+                starts = bounds[:breaks]
+                for name, value in (("s", index), ("j", r * n + c), ("a", a), ("src", source), ("brk", bounds),
+                                    ("seg", [sum(b >= w for w in changes) if b < never else 3 for b in starts]),
+                                    ("wt", [sum(t <= b for t in mine) for b in starts]),
+                                    ("wo", [[sum(t <= b for t in v) for b in starts] for v in flank]),
+                                    ("wet", bool(mine) or any(flank))):
+                    out[name].append(value)
+    kinds = {"a": torch.float32, "src": torch.float32, "brk": torch.float32, "wet": torch.bool}
+    return {k: torch.tensor(np.array(v), dtype=kinds.get(k, torch.long)) for k, v in out.items()}
+
+
+def invented_fire(maps, seed, changes):
+    """Flights of one invented fire, as ``fit_maps`` collects them: patches of reached cells up to the edges of the grid,
+    cells without fuel, arrivals that are equal, differ by less than the rounding or lie around the horizon, and water
+    before and after the arrival, more than three times on a cell and at more times than a row keeps."""
+    rng, n = np.random.default_rng(seed), maps.N
+    fuel = rng.choice(np.array([0, -1, 101, 102, 147], np.int16), (n, n), p=(0.1, 0.05, 0.3, 0.3, 0.25))
+    init = rng.random((n, n)) < 0.02
+    times = np.array((0.0, 10.0, 10.001, 10.004, 10.006, 700.0, 1800.0, 3599.999, maps.HORIZON, 3601.0, np.inf), np.float32)
+    patches = ((0, 0), (0, n - 8), (n - 8, 0), (n - 8, n - 8), (n // 2, n // 2))
+    crosses = [(r + dr, c + dc) for r, c in ((0, 0), (0, n - 1), (n - 1, 0), (n - 1, n - 1), (n // 2 + 3, n // 2 + 3))
+               for dr, dc in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)) if 0 <= r + dr < n and 0 <= c + dc < n]
+    runs = []
+    for _ in range(3):
+        arrival = np.full((n, n), np.inf, np.float32)
+        for r, c in patches:
+            arrival[r:r + 8, c:c + 8] = rng.choice(times, (8, 8))
+        for r, c in crosses:                      # reached late or never, so that the water below counts
+            arrival[r, c] = np.inf if rng.random() < 0.7 else 3500.0
+        drops = [(20.0 * k, *crosses[rng.integers(len(crosses))]) for k in range(1, 150)]
+        drops += [(float(t), *crosses[rng.integers(len(crosses))]) for t in rng.choice((5.0, 10.0, 3550.0), 20)]
+        drops += [(float(t), int(r), int(c)) for t, (r, c) in zip(rng.uniform(0, 3600, 60), rng.integers(0, n, (60, 2)))]
+        runs.append({"arrival": arrival, "drops": drops})
+    runs.append({"arrival": runs[0]["arrival"].copy(), "drops": []})       # a flight without water
+    runs.append(dict(runs[1]))                                             # a repeated flight adds no rows
+    return {"fuel": fuel, "init": init, "changes": changes, "runs": runs}
+
+
+@unittest.skipUnless(HAS_TORCH, "requires torch")
+class SpeedSampleTests(unittest.TestCase):
+    """The samples of the speed map (``experiments/generalisation/fit_maps.py``)."""
+
+    def setUp(self):
+        self.maps = import_module("experiments.generalisation.fit_maps")
+
+    def same(self, data):
+        import torch
+
+        actual, expected = self.maps._speed_samples(data), plain_speed_samples(self.maps, data)
+        self.assertEqual(list(actual), list(expected))
+        for name, tensor in expected.items():
+            with self.subTest(name=name):
+                self.assertEqual((actual[name].dtype, actual[name].shape), (tensor.dtype, tensor.shape))
+                self.assertTrue(torch.equal(actual[name], tensor))
+        return actual
+
+    def test_every_tensor_matches_the_plain_computation(self):
+        n = self.maps.N
+        nothing_reached = {**invented_fire(self.maps, 0, []), "runs": [{"arrival": np.full((n, n), np.inf, np.float32),
+                                                                      "drops": [(5.0, 3, 3)]}]}
+        no_fuel = {**invented_fire(self.maps, 1, []), "fuel": np.zeros((n, n), np.int16)}
+        all_burning = {**invented_fire(self.maps, 2, []), "init": np.ones((n, n), bool)}
+        data = [invented_fire(self.maps, 3, []), nothing_reached, invented_fire(self.maps, 4, [600.0, 1800.0, 2700.0]),
+                no_fuel, all_burning, invented_fire(self.maps, 5, [1200.0])]
+        rows = self.same(data)
+        # The invented fires do reach the cases they are meant for.
+        self.assertEqual(set(rows["s"].tolist()), {0, 2, 5})
+        row, col = rows["j"] // n, rows["j"] % n
+        for edge in (row == 0, row == n - 1, col == 0, col == n - 1):
+            self.assertTrue(edge.any())
+        self.assertTrue(rows["wet"].any() and not rows["wet"].all())
+        self.assertEqual(int(rows["wt"].max()), 3)
+        self.assertTrue((rows["wo"] > 0).any())
+        self.assertTrue((rows["brk"][:, -2] < self.maps.NEVER).any())       # rows filled to their last interval
+        self.same([nothing_reached, no_fuel, all_burning])                   # no rows at all
 
 
 if __name__ == "__main__":

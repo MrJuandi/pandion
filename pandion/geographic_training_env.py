@@ -92,7 +92,7 @@ class GeographicTrainingEnv:
     inspection. It is off by default because training never reads it back.
 
     ``share_observations`` returns the environment's own observation instead of a copy, for loops that
-    only read it (training); the caller must not change it.
+    only read it (training); the caller must not change it (recorded observations hold the same grids).
     """
 
     reward_units = "ha"

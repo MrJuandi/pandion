@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from pandion.geographic_family import canonical_hash
-from pandion.geographic_ppo import load_geographic_split
+from pandion.geographic_split import load_geographic_split
 from pandion.ignition_family import SPLITS, ignition_candidates
 from pandion.imagery_acquire import load_activation_image
 from pandion.multi_ignition_family import SCHEMA_VERSION

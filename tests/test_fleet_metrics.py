@@ -218,7 +218,10 @@ class TestFleetEvaluation(unittest.TestCase):
         seen, model = [], MagicMock()
         replay = {**_replay(), "outcomes": {"final_burned_ha": 1.0}, "affected_area_ha": 1.0}
 
-        def rollout(network, scenario, replay_out=None, **options):
+        recording = []
+
+        def rollout(network, scenario, replay_out=None, record_observations=True, **options):
+            recording.append(record_observations and replay_out is not None)
             seen.append(("network", scenario, options))
             if replay_out is not None:
                 replay_out.append(replay)
@@ -242,6 +245,7 @@ class TestFleetEvaluation(unittest.TestCase):
                 self.assertLessEqual({"direct", "fair", "net"}, set(row))
                 flights.append([call for call in seen if call[0] not in headline_eval.BASELINES])
         self.assertEqual(flights[0], flights[1])
+        self.assertEqual(recording, [False, False])  # neither evaluation reads observations
         self.assertEqual([call[1]["water_model"].get("candidates") for call in flights[1]], ["burning_only", None, None])
         self.assertIs(flights[1][2][2]["skip_forced"], True)
         self.assertEqual(*build.call_args_list)
@@ -260,7 +264,7 @@ class TestFleetEvaluation(unittest.TestCase):
             (folder / name).write_text(json.dumps(self.REPORT))
         argv = ["--report", str(folder / "report.json"), "--checkpoint", f"net={folder / 'net.pt'}", "--reference", "rule=heuristic",
                 *(part for name in ("learned", "scenarios", "imagery") for part in (f"--{name}-dir", str(folder))), *options]
-        with patch("pandion.geographic_ppo.load_geographic_split", return_value=scenarios) as load, \
+        with patch("pandion.geographic_split.load_geographic_split", return_value=scenarios) as load, \
                 patch.object(module, "_evaluate_row", row), patch.object(module, "get_context") as context:
             context.return_value.Pool = FakePool
             module.main(argv)

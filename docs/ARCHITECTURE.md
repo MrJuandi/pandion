@@ -18,7 +18,7 @@ Every field of the files is in [SCENARIO_FORMAT.md](SCENARIO_FORMAT.md) and ever
 | Part | What it does | Modules (`pandion/`) |
 |---|---|---|
 | Sources | Copernicus fire maps, land cover, heights, imagery, water points | `cems_catalog`, `clc_gpkg`, `terrain_acquire`, `imagery_acquire`, `geodesy` |
-| Scenario builders | Cut a 4 × 4 km window, translate land cover to fuel, add heights, weather and starting cells | `geographic_family`, `environment_family`, `ignition_family`, `multi_ignition_family` |
+| Scenario builders | Cut a 4 × 4 km window, translate land cover to fuel, add heights, weather and starting cells | `geographic_family`, `environment_family`, `ignition_family`, `multi_ignition_family`, `geographic_split` (loads a family) |
 | Simulator | Fire, water, aircraft and time | `geographic_integrated`, `environment`, `scenario_check` |
 | Written rules | Choose an order from the observation | `policies` |
 | Network inputs and actions | Turn the observation into arrays, and a chosen number into an order | `policy_inputs`, `imagery_composite`, `action_features`, `parametric_actions` |

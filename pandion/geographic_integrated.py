@@ -136,9 +136,9 @@ def run_geographic_integrated(
       observation_schedule). Falls back to scenario['observation_mode'].
     - _actions: optional pre-scripted orders list for testing.
     - _stop_after_steps: optional step cutoff for smoke testing.
-    - _record_observations: copy each decision observation into the replay
-      audit log (default). Training prefixes disable it: the copies grow
-      quadratically with episode length and nothing in training reads them.
+    - _record_observations: keep each decision observation in the replay
+      audit log (default). Training prefixes disable it: the records grow
+      with episode length and nothing in training reads them.
     """
     if policy not in POLICIES:
         raise ValueError(f"Unknown policy: {policy}")
@@ -957,7 +957,10 @@ def geographic_episode(
         if fleet_size > 1:
             decisions_log[-1]["aircraft_index"] = ego
         if record_observations:
-            decisions_log[-1]["observation"] = deepcopy(current_obs)
+            # Built anew at each decision, except the two water lists, which keep growing.
+            decisions_log[-1]["observation"] = {
+                key: [cell[:] for cell in value] if key in ("known_treated_cells", "known_burning_drops") else value
+                for key, value in current_obs.items()}
         track_time = craft["free_at"]
         if track_time > horizon_s:
             track_time = horizon_s

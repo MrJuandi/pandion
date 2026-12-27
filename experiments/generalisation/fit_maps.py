@@ -263,38 +263,49 @@ def collect(runs: Path, data: Path, workers: int, every: int = 1, *, scenarios_d
 # --- speed ---------------------------------------------------------------------------------------------------------
 
 def _speed_samples(data: list[dict]) -> dict:
-    """One row for each unreached cell with a reached neighbour: what an observer sees of one ignition, or its absence."""
+    """One row for each unreached cell with a reached neighbour: what an observer sees of one ignition, or its absence.
+
+    NumPy finds the neighbours of all cells at once; Python then visits only the cells that give a row. Most cells of
+    most flights have no reached neighbour."""
     import torch
     out: dict[str, list] = {k: [] for k in ("s", "j", "a", "src", "brk", "seg", "wt", "wo", "wet")}
     for index, scenario in enumerate(data):
         fuel, init, changes, seen = scenario["fuel"], scenario["init"], scenario["changes"], set()
+        cells = np.argwhere((fuel > 0) & ~init)
+        row, col = cells[:, 0], cells[:, 1]
+        # Indices of the eight neighbours of each cell in an array with a border of one cell, which nothing reaches.
+        beside = row[:, None] + 1 - DIRS[:, 0], col[:, None] + 1 - DIRS[:, 1]
+
+        def intervals(mine: list, flank: list) -> tuple[list, list, list, list]:
+            """The starts of the intervals between changes of weather or water, and the weather and drops in each."""
+            bounds = sorted({0.0, *changes, *mine, *(t for v in flank for t in v)})[:BREAKS]
+            bounds += [NEVER] * (BREAKS + 1 - len(bounds))
+            starts = bounds[:BREAKS]
+            return (bounds, [sum(b >= w for w in changes) if b < NEVER else 3 for b in starts],
+                    [sum(t <= b for t in mine) for b in starts], [[sum(t <= b for t in v) for b in starts] for v in flank])
+
+        dry = intervals([], [[]] * 4)             # the same for every cell that no water touches
         for flown in scenario["runs"]:
             arrival, drops = np.where(flown["arrival"] <= HORIZON, flown["arrival"], np.inf), {}
             for t, r, c in sorted(flown["drops"]):
                 if t < arrival[r, c] and fuel[r, c] > 0 and len(drops.setdefault((r, c), [])) < 3:
                     drops[r, c].append(t)
-            for r, c in np.argwhere((fuel > 0) & ~init):
-                a, source = arrival[r, c], np.full(8, np.inf, np.float32)
-                for d, (dr, dc) in enumerate(DIRS):
-                    rr, cc = r - dr, c - dc
-                    if 0 <= rr < N and 0 <= cc < N and arrival[rr, cc] < min(a, HORIZON) and fuel[rr, cc] > 0:
-                        source[d] = arrival[rr, cc]
-                if not np.isfinite(source).any():
-                    continue
+            reached = arrival[row, col]
+            near = np.pad(np.where(fuel > 0, arrival, np.inf), 1, constant_values=np.inf)[beside]
+            sources = np.where(near < np.minimum(reached, HORIZON)[:, None], near, np.inf).astype(np.float32)
+            found = np.isfinite(sources).any(1)
+            rounded = np.round(sources[found], 2).tolist()
+            for (r, c), a, source, close in zip(cells[found].tolist(), reached[found], sources[found], rounded):
                 flank = [drops.get((r - DIRS[d][0], c - DIRS[d][1]), []) for d in range(4)]
                 mine = drops.get((r, c), [])
-                key = (r, c, round(float(a), 2), tuple(np.round(source, 2)), tuple(mine), tuple(map(tuple, flank)))
+                key = (r, c, round(float(a), 2), tuple(close), tuple(mine), tuple(map(tuple, flank)))
                 if key in seen:
                     continue
                 seen.add(key)
-                bounds = sorted({0.0, *changes, *mine, *(t for v in flank for t in v)})[:BREAKS]
-                bounds += [NEVER] * (BREAKS + 1 - len(bounds))
-                starts = bounds[:BREAKS]
+                wet = bool(mine) or any(flank)
+                bounds, seg, wt, wo = intervals(mine, flank) if wet else dry
                 for name, value in (("s", index), ("j", r * N + c), ("a", a), ("src", source), ("brk", bounds),
-                                    ("seg", [sum(b >= w for w in changes) if b < NEVER else 3 for b in starts]),
-                                    ("wt", [sum(t <= b for t in mine) for b in starts]),
-                                    ("wo", [[sum(t <= b for t in v) for b in starts] for v in flank]),
-                                    ("wet", bool(mine) or any(flank))):
+                                    ("seg", seg), ("wt", wt), ("wo", wo), ("wet", wet)):
                     out[name].append(value)
     kinds = {"a": torch.float32, "src": torch.float32, "brk": torch.float32, "wet": torch.bool}
     return {k: torch.tensor(np.array(v), dtype=kinds.get(k, torch.long)) for k, v in out.items()}

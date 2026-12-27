@@ -156,7 +156,7 @@ def _evaluate_row(item: tuple) -> dict:
         with torch.no_grad():
             rollout_geographic(
                 _MODELS[path], scenario, deterministic=True, inference_only=True,
-                skip_forced=bool(config["skip_forced"]), replay_out=replays, **shared,
+                skip_forced=bool(config["skip_forced"]), replay_out=replays, record_observations=False, **shared,
             )
         row[label] = _flight_result(replays.pop())
     return row
@@ -184,7 +184,7 @@ def _sample(scenarios: list[dict], limit: int | None) -> list[dict]:
 def _evaluate(args: argparse.Namespace) -> None:
     from .fleet_variants import FLEET_VARIANTS, with_variant
     from .stress_variants import with_stress
-    from .geographic_ppo import load_geographic_split, with_fleet, with_water_model
+    from .geographic_split import load_geographic_split, with_fleet, with_water_model
     from .headline_eval import _file_info, _package_version
     from .identity import incident_group
     from .policy_artifact import execution_provenance, inference_config
