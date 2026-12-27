@@ -247,7 +247,7 @@ security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates
 export SSL_CERT_FILE=runs/macos-roots.pem
 ```
 
-Repeat `--landscape` to put several places in one page. Replays on exactly that grid are then drawn inside the real landscape, at true scale, with daylight, haze, trees, flames and smoke. This adds about 11 MB to the page per place. Check the flight dates printed by the command: a photograph taken after the fire already shows the burn.
+Repeat `--landscape` to put several places in one page. Replays on exactly that grid are then drawn inside the real landscape, at true scale, with daylight, haze, trees, flames and smoke. This adds about 11 MB to the page per place. The photographs and terrain go at the end of the file: the fire, the figures and the controls work on the terrain model while they download, what was chosen or moved in the meantime stays, and a page cut off in the middle of them says that they did not load. The view may rise a little on arrival where the real ground is higher than the camera. Check the flight dates printed by the command: a photograph taken after the fire already shows the burn.
 
 The landscape is for display only. The simulator keeps its 100 m cells and its own elevations, and the fire cannot leave the dashed **Simulated area**. The recorded cells decide where the fire is; the smooth outline, flames, smoke and trees are illustrative. For the five published Plasencia episodes, sampled every five minutes, the drawn outline covers within 4 % of the recorded area from 16 ha upwards, and about 1 ha more than recorded when the fire is 5 to 10 ha. **Exact cells** in **Map key** draws the simulated cells, and every figure on the page comes from them.
 

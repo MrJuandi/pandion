@@ -1,6 +1,7 @@
 // Browser checks for replays drawn inside their real surroundings (pandion.landscape).
 const {launch, quietLoop, settle} = require('./browser_helpers.cjs');
 const {execFileSync} = require('node:child_process');
+const {createServer} = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -28,7 +29,7 @@ plain = replay(scenario_id='plain', origin_m=[0, 0], arrival_time_s=arrival)
 
 (async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pandion-landscape-'));
-  let browser;
+  let browser, server;
   try {
     execFileSync(process.env.PANDION_PYTHON || 'python3', ['-c', fixture, directory], {cwd: path.resolve(__dirname, '..')});
     browser = await launch();
@@ -40,6 +41,8 @@ plain = replay(scenario_id='plain', origin_m=[0, 0], arrival_time_s=arrival)
     await page.goto(pathToFileURL(path.join(directory, 'index.html')).href);
     const scene = (body, argument) => page.evaluate(`(() => { const r = PandionViewer.views[0].renderer, a = ${JSON.stringify(argument ?? null)}; return (${body}); })()`);
     const slider = page.locator('#time-slider');
+    const arrived = (target) => target.waitForFunction(() => PandionViewer.views[0].renderer.terrain.isLandscape && !document.getElementById('surroundings-status'));
+    await arrived(page);
 
     // The real ground continues past the simulated grid, at true scale, with its source on screen.
     assert.equal(await scene('r.terrain.isLandscape'), true);
@@ -102,9 +105,100 @@ plain = replay(scenario_id='plain', origin_m=[0, 0], arrival_time_s=arrival)
     await page.emulateMedia({reducedMotion: 'reduce'}); await settle(page, 5);
     assert.equal(await page.evaluate(() => { const r = PandionViewer.views[0].renderer; r.frame(1000); const a = r.canvas.toDataURL(); r.frame(9000); return a === r.canvas.toDataURL(); }), true);
     assert.deepEqual(errors, []);
-    console.log('Landscape checks: real ground, exact cells, flames, relief, picking, aircraft view, north-up top view, scenario switching, comparison, reduced motion: OK');
+
+    // The surroundings are the last script of the page: hold it back and use the page without them.
+    const html = fs.readFileSync(path.join(directory, 'index.html'));
+    const cut = html.indexOf('<script>PandionSurroundings(');
+    assert.ok(cut > 0);
+    let release;
+    server = createServer((request, response) => {
+      response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'});
+      response.write(html.subarray(0, cut));
+      release = () => response.end(html.subarray(cut));
+    });
+    await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+    const open = async () => {
+      const early = await browser.newPage({viewport: {width: 800, height: 520}, reducedMotion: 'reduce'});
+      await quietLoop(early);
+      early.on('pageerror', (e) => errors.push(String(e)));
+      await early.goto(`http://127.0.0.1:${server.address().port}/`, {waitUntil: 'commit'});
+      await early.waitForFunction(() => window.PandionViewer?.views.length && document.getElementById('surroundings-status'));
+      return early;
+    };
+    // Where the camera is, over the middle of the fire's ground.
+    const view = (target) => target.evaluate(() => {
+      const r = PandionViewer.views[0].renderer, f = r.frameBounds, ground = r.heightAt(f.x, f.y), c = r.cameraState();
+      return {mode: PandionViewer.cameraMode, zoom: c.zoom,
+        at: [c.position.x, c.position.y - ground, c.position.z, c.target.x, c.target.y - ground, c.target.z].map((v) => Math.round(v))};
+    });
+    const controls = (target) => target.evaluate(() => Object.fromEntries(['terrain-style', 'relief-scale', 'layer-contours', 'animate-effects', 'time-slider']
+      .map((id) => { const e = document.getElementById(id); return [id, e.type === 'checkbox' ? e.checked : e.value]; })));
+
+    // Untouched: it opens on the view it will keep, and ends as the same page with everything read at once.
+    const untouched = await open();
+    assert.equal(await untouched.evaluate(() => !!PandionViewer.views[0].renderer.terrain.isLandscape), false);
+    assert.match(await untouched.locator('#surroundings-status').textContent(), /Loading/);
+    const opening = await view(untouched);
+    release(); await arrived(untouched); await settle(untouched, 3);
+    // Only the height may differ: the real ground under the camera lifts it where it would be too low.
+    const ends = await view(untouched), level = (v) => v.at.filter((_, i) => i !== 1);
+    assert.deepEqual(level(ends), level(opening));
+    assert.ok(ends.at[1] >= opening.at[1]);
+    assert.equal((await controls(untouched))['terrain-style'], 'imagery');
+    await untouched.locator('#camera-reset').click(); await settle(untouched, 3);
+    assert.deepEqual(await view(untouched), ends);
+
+    // Chosen by the reader before they arrive: style, relief, contours, effects, camera, time and playback stay.
+    const chosen = await open();
+    await chosen.locator('#legend summary').click();
+    await chosen.selectOption('#terrain-style', 'elevation'); await chosen.selectOption('#relief-scale', '2');
+    await chosen.locator('#layer-contours').check(); await chosen.locator('#animate-effects').uncheck();
+    await chosen.locator('#zoom-in').click(); await settle(chosen, 3);
+    await chosen.locator('#time-slider').fill('30');
+    await chosen.selectOption('#speed-select', '5'); await chosen.locator('#btn-play').click();
+    const held = {view: await view(chosen), controls: await controls(chosen)};
+    release(); await arrived(chosen); await settle(chosen, 3);
+    assert.equal(await chosen.locator('#btn-play').getAttribute('aria-label'), 'Pause');
+    await chosen.locator('#btn-play').click();
+    const after = await controls(chosen);
+    assert.ok(Number(after['time-slider']) >= Number(held.controls['time-slider']));
+    assert.deepEqual({...after, 'time-slider': 0}, {...held.controls, 'time-slider': 0});
+    assert.deepEqual(await view(chosen), held.view);
+
+    const above = await open();
+    await above.locator('#view-2d').click(); await above.locator('#zoom-in').click(); await settle(above, 3);
+    const top = await view(above);
+    release(); await arrived(above); await settle(above, 3);
+    const over = (v) => ({...v, at: v.at.filter((_, i) => i !== 1)});   // the height of a top view does not show
+    assert.deepEqual(over(await view(above)), over(top));
+    assert.equal(top.mode, '2d');
+
+    // Arriving while another view of the page is open changes nothing there; the map opens as usual afterwards.
+    const elsewhere = await open();
+    await elsewhere.locator('.nav-link[href="#datos"]').click();
+    release(); await elsewhere.waitForFunction(() => !document.getElementById('surroundings-status'));
+    assert.equal(await elsewhere.locator('#datos').isVisible(), true);
+    await elsewhere.locator('.nav-link[href="#comparacion"]').click(); await settle(elsewhere, 3);
+    assert.deepEqual(await elsewhere.evaluate(() => PandionViewer.views.map((v) => v.renderer.terrain.isLandscape)), [true, true]);
+    const opens = await view(elsewhere);
+    await elsewhere.locator('#camera-reset').click(); await settle(elsewhere, 3);
+    assert.deepEqual(await view(elsewhere), opens);
+
+    // A page cut off in the middle of them stays usable and says so.
+    const half = path.join(directory, 'half.html');
+    fs.writeFileSync(half, html.subarray(0, cut + Math.floor((html.length - cut) / 2)));
+    const partial = await browser.newPage({viewport: {width: 800, height: 520}});
+    await quietLoop(partial);
+    partial.on('pageerror', (e) => errors.push(String(e)));
+    await partial.goto(pathToFileURL(half).href);
+    await partial.waitForFunction(() => /did not load/.test(document.getElementById('surroundings-status')?.textContent));
+    await partial.locator('#time-slider').fill('60');
+    assert.equal(await partial.evaluate(() => PandionViewer.now), 60);
+    assert.deepEqual(errors, []);
+    console.log('Landscape checks: real ground, exact cells, flames, relief, picking, aircraft view, north-up top view, scenario switching, comparison, reduced motion, late and missing surroundings: OK');
   } finally {
     if (browser) await browser.close();
+    server?.close(); server?.closeAllConnections();
     fs.rmSync(directory, {recursive: true, force: true});
   }
 })().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -180,6 +180,19 @@ class LandscapeTests(unittest.TestCase):
         self.assertEqual(replays[0]["elevation_m"], [[500.0] * 5 for _ in range(5)])
         self.assertIn("const LANDSCAPE = {};", build_viewer_html([replay()]))
 
+    def test_surroundings_come_after_the_replays_and_the_code(self):
+        page = build_viewer_html([replay()], landscape_dirs=[self.directory])
+        last = page.rindex("<script>PandionSurroundings(")
+        data = json.loads(page[last + len("<script>PandionSurroundings("):page.index(");</script>", last)])
+        self.assertEqual(data[next(iter(data))], landscape_payload(self.directory, self.manifest))
+        # Everything the page needs to be used comes first.
+        for needed in ("const REPLAYS = ", "const LANDSCAPE = {};", "window.PandionViewer = ", "window.PandionSurroundings = "):
+            self.assertLess(page.index(needed), last, needed)
+        self.assertNotIn(data[next(iter(data))]["near"]["photo"], page[:last])
+        plain = build_viewer_html([replay()])
+        self.assertNotIn("PandionSurroundings", plain)
+        self.assertIn("</script>\n</body>", plain)
+
 
 if __name__ == "__main__":
     unittest.main()
