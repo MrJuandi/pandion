@@ -335,7 +335,7 @@ experiments/new-fires/run.sh --period 2017-01-01 2022-12-31 --also-used runs/new
 
 ### CORINE from a local file
 
-The service answers 403, so both `inventory.py` and `cems_catalog fetch-landcover` can read the CORINE 2018 vector GeoPackage (`U2018_CLC2018_V2020_20u1.gpkg`, 8.9 GB, EPSG:3035) instead:
+The service answers 403. A refused request (a 4xx status other than 408 and 429) is not repeated, and the error names `--clc2018`; other failures are tried six times. So both `inventory.py` and `cems_catalog fetch-landcover` can read the CORINE 2018 vector GeoPackage (`U2018_CLC2018_V2020_20u1.gpkg`, 8.9 GB, EPSG:3035) instead:
 
 ```sh
 experiments/new-fires/run.sh --clc2018 /path/to/U2018_CLC2018_V2020_20u1.gpkg

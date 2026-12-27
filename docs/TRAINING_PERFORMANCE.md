@@ -401,6 +401,18 @@ The table was measured before the parts refused writes. The cost of refusing was
 
 Peak memory, the 12 rule flights (0.71 to 0.72 CPU seconds), the flown areas and the hashes are the same in both.
 
+## Base scenarios built in processes (2026-12-27)
+
+`geographic_family` builds the base scenario of each fire in several processes, one per 4 GiB of memory and at most 4 (`--workers`). One process works as before. Order, files and the first error reported are the same, and nothing is written if a fire fails. It is a command run a few times for each version of the data.
+
+Measured on the homelab (Intel i5, 4 cores, 8 GB, so 2 processes), `main` and this change alternating, five runs, median and range, with other work running (load 4 to 23). The command built 13 development fires and three tiny invented ones in place of EMSR590, EMSR592 and EMSR600.
+
+| Whole command | before | 2 processes |
+|---|---:|---:|
+| Seconds | 102 (70 to 139) | 51 (40 to 70) |
+
+The files are identical. `--workers 1` took 76 s in one run. Memory of all processes together peaked at about 1.2 GiB against 0.9 GiB for one (one run, sampled every second). Four processes and a finer grid were not measured. The gain ends at the time of the slowest fire.
+
 ## Work only for reached cells (2026-12-27)
 
 A flight used to do work on the whole grid at every decision, although fire reaches few cells.

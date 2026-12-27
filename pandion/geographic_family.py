@@ -17,10 +17,15 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from copy import deepcopy
 from hashlib import sha256
+from itertools import repeat
 import json
 from math import hypot, isfinite
+from multiprocessing import get_context
+import os
 from pathlib import Path
 import random
 from typing import Any, Sequence
@@ -553,6 +558,29 @@ def build_geographic_family(
     }
 
 
+def _default_workers() -> int:
+    """One process per 4 GiB of memory, at most 4: a build can take 1.4 GiB. 1 where memory cannot be read."""
+    try:
+        memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, OSError, ValueError):
+        return 1
+    return max(1, min(4, os.cpu_count() or 1, memory // (4 * 1024**3)))
+
+
+def _build_bases(zip_paths: dict[str, Path], raw_dir: Path, workers: int) -> dict[str, dict]:
+    """``build_cems_scenario`` of every activation, in ``workers`` processes.
+
+    Results and the first error come in the order of ``zip_paths``, as with one process.
+    """
+    landcovers = [raw_dir / landcover_filename(activation_id) for activation_id in zip_paths]
+    arguments = (list(zip_paths), list(zip_paths.values()), repeat(100.0), repeat("del"), landcovers)
+    workers = min(workers, len(zip_paths))
+    if workers == 1:
+        return dict(zip(zip_paths, map(build_cems_scenario, *arguments)))
+    with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
+        return dict(zip(zip_paths, pool.map(build_cems_scenario, *arguments)))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=Path("runs/geographic-family-real-v2"))
@@ -563,7 +591,11 @@ def main() -> None:
     parser.add_argument("--num-res", type=int, default=8)
     parser.add_argument("--extra-development", nargs="*", default=[],
                         help="Additional registered development incidents (or 'all'); packages must be cached in --raw-dir")
+    parser.add_argument("--workers", type=int, default=_default_workers(),
+                        help="processes that build the fires, up to 1.4 GiB each (default here: %(default)s)")
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers must be positive")
     extra = [a for a in incidents_for_split("development") if a != "EMSR578"] if args.extra_development == ["all"] else args.extra_development
 
     try:
@@ -576,9 +608,7 @@ def main() -> None:
             if missing:
                 raise FileNotFoundError("Missing required local CEMS products: " + ", ".join(missing) +
                                         ". Place all four verified _del.zip files in --raw-dir; no download is attempted.")
-            cems_scenarios = {activation_id: build_cems_scenario(
-                                  activation_id, path, landcover_path=args.raw_dir / landcover_filename(activation_id))
-                              for activation_id, path in zip_paths.items()}
+            cems_scenarios = _build_bases(zip_paths, args.raw_dir, args.workers)
         result = build_geographic_family(
             cems_scenarios=cems_scenarios,
             num_dev=args.num_dev,
@@ -588,6 +618,8 @@ def main() -> None:
             extra_development=extra,
         )
         write_family(args.output_dir, result["manifest"], result["scenarios"], final_newline=False)
+    except BrokenProcessPool as exc:
+        parser.error(f"{args.raw_dir}: a build process stopped, perhaps for lack of memory; try --workers 1 ({exc})")
     except (ValueError, OSError, KeyError, TypeError) as exc:
         parser.error(f"{args.raw_dir} / {args.output_dir}: {exc}")
 
