@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from pandion import geographic_integrated
+from pandion import geographic_integrated, geographic_split
 from pandion.action_features import target_feature_array
 from pandion.augmentation import NUM_TRANSFORMS, augment_scenario
 from pandion.fleet_variants import FLEET_VARIANTS, with_variant
@@ -25,6 +25,7 @@ from pandion.model import HAS_TORCH
 from pandion.parametric_actions import slot_masks
 from pandion.policies import _DROP_FOOTPRINT, _candidate_cells, _is_burnable_fuel, claimed_cells, full_cells
 from pandion.policy_inputs import GeographicInputTensorizer, fuel_family
+from tests.shared_cases import unchanged_cases
 from tests.test_geographic_integrated import growing_fire_scenario, with_weather
 
 PX = 4
@@ -443,6 +444,11 @@ class SharedCaseTests(unittest.TestCase):
         copy["fire"]["water_mask"][0][0] = not copy["fire"]["water_mask"][0][0]
         copy["fire"]["burn_mask"][0][0] = not copy["fire"]["burn_mask"][0][0]
         self.assert_unchanged()
+
+    def test_the_guard_of_other_tests_sees_a_change_in_place(self):
+        with self.assertRaisesRegex(AssertionError, "changed in place"), unchanged_cases(geographic_split):
+            cases = geographic_split.load_geographic_split("development", self.root, synthetic=True)
+            cases[0]["fire"]["elevation_m"][0][0] += 1.0
 
     def test_flights_and_copies_leave_every_case_as_it_was(self):
         for case in self.flown:
