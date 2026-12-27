@@ -799,6 +799,28 @@ def geographic_episode(
             }
         return {"time_s": time_s, "cells": cells}
 
+    def can_still_grow() -> bool:
+        """Whether the fire reaches a new cell by the horizon with the water it has now; the state is put back.
+
+        Water only closes edges or delays arrivals, and a first new cell can only be reached from a cell reached
+        already, so a "no" holds whatever any aircraft does later. Only a caller that passes
+        ``_branch_growth_pending`` asks."""
+        queued, knocked = queue[:], set(knocked_down)
+        grids = arrival, best, burnout
+        kept = [[row[:] for row in grid] for grid in grids]
+        known = len(reached_cells)
+        advance_fire(last_arrival_s)
+        grew = arrival != kept[0]
+        del reached_cells[known:]
+        queue[:] = queued
+        knocked_down.clear()
+        knocked_down.update(knocked)
+        for grid, rows_before in zip(grids, kept):
+            for row, before in zip(grid, rows_before):
+                row[:] = before
+        return grew
+
+    growth_asked_at = None  # drops and burned cells when can_still_grow last ran
     pending_observation = None
     # An effect or report can be delivered within one tolerance of the horizon and then advance the fire.
     last_arrival_s = (horizon_s + 1e-9) + 1e-9
@@ -871,9 +893,13 @@ def geographic_episode(
                 current_obs["fleet"] = fleet_view(cur_sim_time)
 
         burned_now = sum(1 for r, c in reached_cells if arrival[r][c] <= cur_sim_time + 1e-9)
-        if _branch_growth_pending is not None:
+        if _branch_growth_pending is not None and _branch_growth_pending[0]:  # a "no" is final
             # Only processing an arrival can queue another one. Water never adds arrivals.
-            _branch_growth_pending[0] = bool(queue and queue[0][0] <= last_arrival_s)
+            if not (queue and queue[0][0] <= last_arrival_s):
+                _branch_growth_pending[0] = False
+            elif growth_asked_at != (len(drops_log), burned_now):  # otherwise the last "yes" still serves
+                growth_asked_at = len(drops_log), burned_now
+                _branch_growth_pending[0] = can_still_grow()
         order = yield current_obs, round(burned_now * cell_area_ha, 4), drops_log
         if order is None:
             if not truncated:
