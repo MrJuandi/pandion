@@ -518,6 +518,25 @@ OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python runs/training-learner-probes-20261005
 
 These are local diagnostic commands, not shipped CLI features or portable fixtures. Preserve existing outputs or use a fresh directory before rerunning. No additional regression run is claimed for these prototypes: production source was unchanged during this experimental follow-up; D-71's earlier full-suite result remains recorded above.
 
+## Memory of the map collection (2026-12-27)
+
+`experiments/generalisation/fit_maps.py collect` kept the rows of every case in the parent process until the last flight, and then copied them into the output arrays. It now keeps each case as compact arrays and writes the arrival grids to disk as they arrive. The data files are the same byte for byte: `tests/test_performance_equivalence.py` compares them with the files written from all rows at once.
+
+Measured on a MacBook Pro with a 4-core Intel i5 and 8 GB, `OMP_NUM_THREADS=1`, `collect --corrected` with 2 workers on development cases of EMSR913, EMSR597 and EMSR656. Peak resident memory of the whole parent process, and time of `collect` after the imports; runs of the two versions alternated (3 of each up to 96 cases, 2 of each at 288).
+
+| Cases | Before, MB | After, MB | Ratio | Before, s | After, s |
+|---:|---:|---:|---:|---:|---:|
+| 24 | 257 | 185 | 1.4x | 9.8 | 9.7 |
+| 48 | 354 | 192 | 1.8x | 15.8 | 15.6 |
+| 96 | 548 | 215 | 2.6x | 31.3 | 30.7 |
+| 288 (the 96, three times) | 1,290 | 295 | 4.4x | 87.8 | 87.7 |
+
+Memory and time are medians. Each added case took about 3.9 MB before and 0.4 MB after. A complete collection has more cases than any measured here and was not run. The workers take about 0.3 GB each, as before, and collection takes the same time.
+
+While a collection runs, `DATA.partial` now grows with the arrival grids. An interrupted collection leaves that folder, without `collected.json`, and the next run deletes it; `DATA` appears only when the collection is complete.
+
+As after any change to `fit_maps.py`, `check` and `fit --corrected` do not accept a corrected collection written by an older version of the script: collect again. Maps already fitted are not affected.
+
 ## Packed worker episodes
 
 Spawned branch rollouts send one contiguous tensor per input field. The learner
