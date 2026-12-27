@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -125,6 +126,19 @@ class Viewer3DTests(unittest.TestCase):
             content = out_file.read_text(encoding="utf-8")
             self.assertIn("<!DOCTYPE html>", content)
             self.assertIn("discrimination-reserved-00", content)
+
+    def test_the_fire_line_is_blurred_once(self):
+        # A blur for each edge of the front took seconds per repaint. Browsers are not in this suite,
+        # so this reads the script the page ships: one blur, of one picture that already holds every edge.
+        assets = Path(__file__).resolve().parents[1] / "pandion" / "viewer_assets"
+        scripts = {path.name: path.read_text(encoding="utf-8") for path in assets.glob("*.js")}
+        blurs = [(name, line.strip()) for name, text in scripts.items() for line in text.splitlines()
+                 if re.search(r"shadowBlur|\.filter\s*=", line)]
+        self.assertEqual([name for name, _ in blurs], ["scene3d.js"], blurs)
+        blurred = re.search(r"g\.save\(\); g\.shadowColor[^\n]*shadowBlur.*?g\.restore\(\)", scripts["scene3d.js"], re.S)[0]
+        self.assertEqual(blurred.count("drawImage("), 1)
+        self.assertNotRegex(blurred, r"for \(|forEach|stroke\(|fill\(")
+        self.assertIn(blurred, build_viewer_html([self.sample_replay_1]))
 
     def test_offline_webgl_bundle_includes_license_and_fallback(self):
         page = build_viewer_html([self.sample_replay_1])

@@ -1,6 +1,6 @@
 # The next training: a proposal
 
-**Status on 2026-12-26: step 1 succeeded with its three seeds, and trainings use 500 updates from now on ([result](#step-1-in-detail)). The three seeds of [step 3](#step-3-in-detail), with the corrected physics, tie with the finishing rule, so that step did not succeed. After a full review, [step 5](#step-5-in-detail) is ready and waits for the owner. No training is running.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
+**Status on 2026-12-27: step 1 succeeded with its three seeds, and trainings use 500 updates from now on ([result](#step-1-in-detail)). The three seeds of [step 3](#step-3-in-detail), with the corrected physics, tie with the finishing rule, so that step did not succeed. After a full review, [step 5](#step-5-in-detail) met its criterion on ten areas set apart: 0.79 ha less than the rule. The margin is small and changes a lot between areas, so it is a reason to go on, not a proof. No training is running.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
 (D-126) ended "not clear" and does not change the order.
 
 ## What is known
@@ -55,7 +55,7 @@ One change at a time, with its criterion written before training.
 | 2 | **One network or two:** the four trainings left of [experiments/teams](../experiments/teams/README.md), with the length that step 1 chooses; its networks are the arm `one` | About 9 hours with the 500 updates chosen, estimated from step 1; not started | Its own criterion |
 | 3 | **The corrected family** ([detail](#step-3-in-detail)). **Done, criterion not met: the three seeds average 0.07 ha more than the rule** | 6 h 48 min for three seeds of 500 updates, plus the maps | At least 1 ha less than the finishing rule on corrected selection cases, with the same sign in all three seeds |
 | 4 | **New difficult fires** for the final test, with the [criterion already written](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) | The 704 corrected cases and their images are [ready](NEW_FIRES.md#larger-final-test-2026-12-26). The [program that opens them once](../experiments/final-test/README.md) is written (D-154). Missing: the frozen recipe, its weights and the rehearsal | Needed for any claim, whatever the recipe |
-| 5 | **The corrected baseline** ([detail](#step-5-in-detail)): everything the review of 2026-12-26 found, corrected, and 700 updates | 7 to 9 hours for three seeds together, estimated | Its own criterion, on ten areas set apart |
+| 5 | **The corrected baseline** ([detail](#step-5-in-detail)): everything the review of 2026-12-26 found, corrected, and 700 updates. **Done, criterion met: 0.79 ha less than the rule** | 9 h 31 min for three seeds together | Its own criterion, on ten areas set apart |
 
 ### Step 1 in detail
 
@@ -142,7 +142,7 @@ The final test stays closed. Records: `runs/corrected-training-20261226` (`run-s
 
 ### Step 5 in detail
 
-Written on 2026-12-26, before training. **Not started: it waits for the owner.**
+Written on 2026-12-26, before training. **Done: the criterion is met ([result](#result-of-step-5-2026-12-27)).**
 
 **What.** Seeds 42, 43 and 44 from scratch on the [corrected baseline](../experiments/corrected-family/README.md#the-corrected-baseline) (D-160), with the target state as input (D-161) and 700 updates (D-162). One network for both aircraft. 41 training areas, 1,312 cases.
 
@@ -166,6 +166,32 @@ Written on 2026-12-26, before training. **Not started: it waits for the owner.**
 OUT=runs/corrected-baseline-20261226/policy UPDATES=700 python experiments/train-seeds.py \
   experiments/corrected-family/train.sh 42:3 43:3 44:3
 ```
+
+#### Result of step 5 (2026-12-27)
+
+**The criterion is met: the three networks burn 0.79 ha less than the rule on average.** Trained from commit 342a61f without interruptions, 9 h 31 min the three together. Weights of update 700, on the 185 cases of the ten areas that grow more than 10 ha. The rule is `finish_limited_heuristic`. Hectares are means of the cases of each area; the last row is the mean of the ten areas:
+
+| Area | Cases | No aircraft | Rule | Seed 42 minus rule | Seed 43 | Seed 44 | Mean |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| EMSR674 | 21 | 52.1 | 22.2 | −0.29 | −1.76 | −1.14 | −1.06 |
+| EMSR678 | 23 | 119.9 | 64.0 | −1.48 | 0.00 | −1.17 | −0.88 |
+| EMSR690 | 27 | 42.1 | 29.9 | −1.81 | −4.93 | −5.22 | −3.99 |
+| EMSR747 | 25 | 65.2 | 56.1 | −0.60 | +0.40 | −1.36 | −0.52 |
+| EMSR749 | 8 | 39.9 | 3.2 | 0.00 | 0.00 | 0.00 | 0.00 |
+| EMSR831 | 12 | 33.7 | 7.2 | 0.00 | +0.25 | −1.08 | −0.28 |
+| EMSR895 | 21 | 34.0 | 15.9 | +1.14 | +3.19 | +0.29 | +1.54 |
+| EMSR923 | 16 | 128.6 | 33.6 | −2.88 | +0.62 | −4.88 | −2.38 |
+| EMSR925 | 12 | 161.8 | 55.6 | −10.67 | −3.92 | −5.08 | −6.56 |
+| EMSR931 | 20 | 99.0 | 11.4 | +6.55 | +6.40 | +5.70 | +6.22 |
+| **Mean** | **185** | **77.6** | **29.9** | **−1.00** | **+0.03** | **−1.40** | **−0.79** |
+
+- **Both conditions hold:** the mean is below −0.5 ha, and two of the three seeds burn less than the rule.
+- **It is not a proof.** The t interval over the ten areas is [−3.19, +1.61]. The spread between areas is 3.4 ha, more than the 1.8 to 2.7 assumed when the criterion was written. With that assumed spread, networks equal to the rule would pass 21 to 30 % of the time; with this one, somewhat more often.
+- **Two areas decide much of it, in opposite directions.** The three networks burn less than the rule on EMSR925 and about 6 ha more on EMSR931. The cause has not been studied. These areas were set apart to compare, so tuning on them would spend them.
+- **Reported without deciding.** On all 320 cases the difference is −0.40 ha, t [−1.80, +1.00]. On the 128 cases of the selection fires it is −0.94, t [−4.42, +2.53]. On the 185 cases, the weights of update 675 give −0.67 and those of 650, −0.57.
+- **What it does not say:** which of the changes helped, or that the networks beat the rule on other fires. The final test stays closed.
+
+Checked: 41 training areas and 1,312 cases, none of the ten areas among them, the commit of the three reports, and that each network, flown again on the selection fires, repeats the mean that its training recorded at updates 650, 675 and 700. Records: `runs/corrected-baseline-20261226/comparison` (`fly.py`, `rows.json`, `summary.py`, `summary.txt`).
 
 ### An idea that needs a decision first
 

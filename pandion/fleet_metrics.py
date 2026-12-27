@@ -156,7 +156,7 @@ def _evaluate_row(item: tuple) -> dict:
         with torch.no_grad():
             rollout_geographic(
                 _MODELS[path], scenario, deterministic=True, inference_only=True,
-                skip_forced=bool(config["skip_forced"]), replay_out=replays, **shared,
+                skip_forced=bool(config["skip_forced"]), replay_out=replays, record_observations=False, **shared,
             )
         row[label] = _flight_result(replays.pop())
     return row

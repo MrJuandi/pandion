@@ -19,10 +19,24 @@ def _raster(value: Any, rows: int, cols: int, name: str, default: Any) -> list:
     return deepcopy(value)
 
 
+# Grids of a recorded observation that the browser does not receive.
+_OBSERVATION_GRIDS = ("fire", "fuel_model", "elevation_m")
+
+
+def _without_grids(decision: Any) -> Any:
+    observation = decision.get("observation") if isinstance(decision, dict) else None
+    if not isinstance(observation, dict):
+        return decision
+    return {**decision, "observation": {k: v for k, v in observation.items() if k not in _OBSERVATION_GRIDS}}
+
+
 def normalize_replay(replay: dict) -> dict:
     """Adapt synthetic, geographic, and static map artifacts without inventing outcomes."""
-    out = deepcopy(replay)
-    observations = [d.get("observation", {}) for d in out.get("decisions", [])]
+    # The recorded grids are most of a replay and are not kept: leave them out of the copy.
+    recorded = replay.get("decisions")
+    slim = {**replay, "decisions": [_without_grids(d) for d in recorded]} if isinstance(recorded, list) else replay
+    out = deepcopy(slim)
+    observations = [d.get("observation", {}) for d in replay.get("decisions", [])]
     obs = observations[0] if observations else {}
     arrival = out.get("arrival_time_s")
     if arrival is None:
@@ -66,19 +80,19 @@ def normalize_replay(replay: dict) -> dict:
             index = record.get(key, 0)
             if isinstance(index, bool) or not isinstance(index, int) or index < 0:
                 raise ValueError(f"{field}: {key} must be a nonnegative integer")
-    for decision in out.get("decisions", []):
+    for decision, original in zip(out.get("decisions", []), replay.get("decisions", [])):
         if decision.get("completed_at_s") is None and "time_s" in decision:
             decision["completed_at_s"] = decision["time_s"]
         if decision.get("decision_time_s") is not None:
             decision["time_s"] = decision["decision_time_s"]
         observation = decision.get("observation", {})
         if "fire_reports" not in observation:
-            cells = observation.get("fire", {}).get("cells", [])
+            cells = original.get("observation", {}).get("fire", {}).get("cells", [])
             observation["fire_reports"] = [[r, c] for r, row in enumerate(cells) for c, cell in enumerate(row)
                                            if isinstance(cell, dict) and cell.get("fire_detected") is True]
         # Static rasters already live at the replay level. Keep delivered detections,
         # not dozens of copies of the same landscape, in the browser payload.
-        for key in ("fire", "fuel_model", "elevation_m"):
+        for key in _OBSERVATION_GRIDS:
             observation.pop(key, None)
     for drop in out.get("drops", []):
         drop["position_m"] = drop.get("position_m", drop.get("target_local_m"))
