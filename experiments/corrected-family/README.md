@@ -130,7 +130,7 @@ Step 3 is −0.37 here and +0.07 in its own criterion because that one averages 
 
 ## Inputs for training
 
-Join the October family and both sets of new training areas. The assembler verifies case hashes, registered source identity, corrected fields, unique IDs and unique seeds. It checks each case against its 4-pixel-per-cell image and preserves the development, validation and reserved splits. It refuses final-test cases. Set `RUNS` and `PYTHON` as above and use new output directories.
+Join the October family and both sets of new training areas. The assembler verifies case hashes, registered source identity, corrected fields, unique IDs and unique seeds. It checks each case's grid and CRS against the imagery manifest, validates each referenced 4-pixel-per-cell raster once, and checks its checksum after copying. It preserves the development, validation and reserved splits and refuses final-test cases. Set `RUNS` and `PYTHON` as above and use new output directories.
 
 ```sh
 OUT="$RUNS/corrected-family-20261226"
