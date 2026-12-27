@@ -98,11 +98,10 @@ class _UnreachedCell(dict):
 
 
 class _FireView(list):
-    """The rows of one real-time fire view and ``reached``, the set of cells it shows as reached, so that
-    candidates need not be searched for in the whole grid. Valid while nobody changes the view. Deep copies and
-    pickles are plain lists without it, with a record of its own for every cell."""
+    """The rows of a fire view whose unreached cells all hold ``blank``, so that they can be skipped. Deep copies
+    and pickles are plain lists with a record of its own for every cell."""
 
-    __slots__ = ("reached",)
+    __slots__ = ("blank",)
 
     def _plain(self) -> list:
         return [[cell.copy() for cell in line] for line in self]  # records are flat
@@ -147,7 +146,9 @@ def run_geographic_integrated(
                                  truncated=_stop_after_steps is not None,
                                  record_observations=_record_observations,
                                  _unread_observations=(policy == "no_intervention" and not _record_observations
-                                                       and _stop_after_steps is None))
+                                                       and _stop_after_steps is None),
+                                 # Observations that are neither returned nor recorded stay in this function.
+                                 _share_unreached=not _record_observations and _stop_after_steps is None)
     behavior = None
     if policy == "hold_aware_heuristic":
         from .action_features import ObservedFireBehavior  # lazy: action_features imports this module
@@ -164,9 +165,7 @@ def run_geographic_integrated(
             elif policy == "no_intervention":
                 order = {"type": "HOLD"}  # it looks at nothing
             else:
-                # The observation has just arrived, so its reached cells are still right.
-                reached = getattr(observation["fire"]["cells"], "reached", None)
-                order = choose_order(policy, observation, candidates=candidate_cells(observation, reached), rng=rng,
+                order = choose_order(policy, observation, candidates=candidate_cells(observation), rng=rng,
                                      behavior=behavior)
             step += 1
             observation, _, _ = episode.send(order)
@@ -188,6 +187,7 @@ def geographic_episode(
     record_observations: bool = True,
     _branch_growth_pending: list[bool] | None = None,
     _unread_observations: bool = False,
+    _share_unreached: bool = False,
 ):
     """Step a geographic episode as a generator; simulator state persists between decisions.
 
@@ -200,7 +200,9 @@ def geographic_episode(
     chooses orders. ``run_geographic_integrated`` is the batch driver and
     ``GeographicTrainingEnv`` the step driver. A caller that reads no observation
     and keeps none in the replay says so with ``_unread_observations``; each
-    yielded observation then holds its time only.
+    yielded observation then holds its time only. A caller that writes on no
+    observation and lets none out says so with ``_share_unreached``; unreached
+    cells then share one read-only record, which is faster to build and search.
     """
     forcing = check_scenario(scenario, observation_mode)
     observation_mode = observation_mode or scenario.get("observation_mode", "realtime")
@@ -767,15 +769,18 @@ def geographic_episode(
         ``burned``. Slow flank and rear fronts therefore stay visible as burning.
         ``visible_state`` ignores pre-wetting (D-95) and can show direct knockdown.
         """
-        blank = [_UnreachedCell(fire_detected=False, fire_state="unburned", visible_state="unburned", thermal_byte=None,
-                                arrival_time_s=None, observed_at_s=time_s, age_s=0.0, source_id="realtime")] * cols
-        cells = _FireView(blank[:] for _ in range(rows))
-        cells.reached = set()
+        unreached = {"fire_detected": False, "fire_state": "unburned", "visible_state": "unburned", "thermal_byte": None,
+                     "arrival_time_s": None, "observed_at_s": time_s, "age_s": 0.0, "source_id": "realtime"}
+        if _share_unreached:
+            blank = _UnreachedCell(unreached)
+            cells = _FireView([blank] * cols for _ in range(rows))
+            cells.blank = blank
+        else:
+            cells = [[unreached.copy() for _ in range(cols)] for _ in range(rows)]
         for r, c in reached_cells:
             arrived = arrival[r][c]
             if arrived > time_s + 1e-9:
                 continue
-            cells.reached.add((r, c))
             state = visible = "burning" if is_burning(r, c, time_s) else "burned"
             # A camera can see direct knockdown (owner decision pending (O-20)).
             if (r, c) in knocked_down:

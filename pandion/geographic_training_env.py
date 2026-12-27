@@ -191,6 +191,8 @@ class GeographicTrainingEnv:
         self._branch_growth_pending = [True] if _branch_return_only and self._drop_bonus_per_cell <= 0 else None
         self._episode = geographic_episode(self._scenario, "heuristic", truncated=True,
                                            record_observations=self._record_observations,
+                                           # Delivered as copies, or shared with a caller that must not change them.
+                                           _share_unreached=not self._record_observations,
                                            _branch_growth_pending=self._branch_growth_pending)
         observation, self._area_ha, drops = self._advance(None)
         self._drop_count = len(drops)

@@ -98,71 +98,63 @@ def without_observations(replay):
     return json.dumps(replay)
 
 
-class ReachedCells(unittest.TestCase):
-    """Candidates from the reached cells a view carries, against a search of the whole grid."""
+class UnreachedCells(unittest.TestCase):
+    """Views whose unreached cells share one record, against views with a record for every cell."""
 
-    def test_the_cells_a_view_carries_are_the_ones_it_shows_as_reached(self):
+    def test_candidates_are_those_of_a_plain_grid_also_after_the_view_is_changed(self):
         for name, scenario, mode in hard_flights():
             if mode != "realtime":
-                continue  # delayed views are built from reports and carry nothing
+                continue  # delayed views are built from reports and share nothing
             with self.subTest(name):
                 env = GeographicTrainingEnv(scenario, action_mode="frontier", share_observations=True)
                 seen, done, step = env.reset(), False, 0
                 while not done:
-                    cells = seen["fire"]["cells"]
-                    self.assertEqual(cells.reached, {(r, c) for r, line in enumerate(cells)
-                                                     for c, record in enumerate(line) if record["fire_detected"]})
-                    self.assertEqual(policies._candidate_cells(seen, cells.reached), policies._candidate_cells(seen))
+                    self.assertIsNotNone(seen["fire"]["cells"].blank)
+                    self.assertEqual(policies._candidate_cells(seen), policies._candidate_cells(deepcopy(seen)))
                     valid = [i for i, ok in enumerate(env.action_mapper().compute_mask(seen)) if ok]
                     seen, _, done, _ = env.step_discrete(valid[-1 - step % len(valid)])
                     step += 1
                 self.assertGreater(step, 5)
+        # A caller that changes a shared view all the same: a new burning cell, and reached ones taken away.
+        cells = seen["fire"]["cells"]
+        burning = {**cells.blank, "fire_detected": True, "fire_state": "burning", "visible_state": "burning"}
+        cells[0][0] = burning
+        cells[20] = [cells.blank] * 40
+        self.assertEqual(policies._candidate_cells(seen), policies._candidate_cells(deepcopy(seen)))
+        self.assertIn([0, 1], policies._candidate_cells(seen))
 
-    def test_copies_recorded_observations_and_pickles_are_plain_grids(self):
+    def test_observations_that_leave_the_simulator_have_a_record_for_every_cell(self):
         observation, _, _ = next(geographic_integrated.geographic_episode(flight_scenario(), "heuristic"))
-        replay = run_geographic_integrated(flight_scenario(), "heuristic")
-        for cells in (deepcopy(observation)["fire"]["cells"], pickle.loads(pickle.dumps(observation))["fire"]["cells"],
-                      replay["decisions"][-1]["observation"]["fire"]["cells"]):
-            self.assertIs(type(cells), list)
+        stopped = run_geographic_integrated(flight_scenario(), "heuristic", _record_observations=False,
+                                            _stop_after_steps=1)
+        recorded = run_geographic_integrated(flight_scenario(), "heuristic")
+        for name, cells in (("episode", observation["fire"]["cells"]),
+                            ("stopped", stopped["pending_observation"]["fire"]["cells"]),
+                            ("recorded", recorded["decisions"][0]["observation"]["fire"]["cells"])):
+            with self.subTest(name):
+                self.assertIs(type(cells), list)
+                records = [record for line in cells for record in line]
+                self.assertEqual(len({id(record) for record in records}), len(records))
+                self.assertEqual({type(record) for record in records}, {dict})
 
     def test_the_record_shared_by_unreached_cells_cannot_be_written(self):
-        observation, _, _ = next(geographic_integrated.geographic_episode(flight_scenario(), "heuristic"))
-        record = observation["fire"]["cells"][0][0]
-        self.assertFalse(record["fire_detected"])
-        self.assertIs(record, observation["fire"]["cells"][0][1])
+        env = GeographicTrainingEnv(flight_scenario(), share_observations=True)
+        cells = env.reset()["fire"]["cells"]
+        record = cells[0][0]
+        self.assertIs(record, cells[0][1])
         before = dict(record)
         writes = (lambda: record.__setitem__("fire_state", "burned"), lambda: record.__delitem__("fire_state"),
                   lambda: record.update(fire_state="burned"), lambda: record.pop("fire_state"), record.popitem,
-                  record.clear, lambda: record.setdefault("other", 1), lambda: record.__ior__({"age_s": 1.0}))
+                  record.clear, lambda: record.setdefault("other", 1), lambda: record.__ior__({"age_s": 1.0}),
+                  lambda: deepcopy(cells[0])[0].clear(), lambda: pickle.loads(pickle.dumps(cells[0]))[0].clear())
         for write in writes:
             with self.assertRaises(TypeError):
                 write()
         self.assertEqual(record, before)
-
-    def test_every_kind_of_copy_gives_records_that_can_be_written(self):
-        env = GeographicTrainingEnv(flight_scenario())
-        observation, _, _ = next(geographic_integrated.geographic_episode(flight_scenario(), "heuristic"))
-        stopped = run_geographic_integrated(flight_scenario(), "heuristic", _stop_after_steps=1)
-        replay = run_geographic_integrated(flight_scenario(), "heuristic")
-        cells = observation["fire"]["cells"]
-        copies = {"environment": env.reset()["fire"]["cells"],
-                  "deep": deepcopy(observation)["fire"]["cells"],
-                  "pickle": pickle.loads(pickle.dumps(observation))["fire"]["cells"],
-                  "recorded": replay["decisions"][0]["observation"]["fire"]["cells"],
-                  "stopped, deep": deepcopy(stopped["pending_observation"])["fire"]["cells"],
-                  "record": copy(cells[0][0]), "own": cells[0][0].copy()}
-        for name, value in copies.items():
+        for name, grid in (("deep", deepcopy(cells)), ("pickle", pickle.loads(pickle.dumps(cells))), ("shallow", copy(cells))):
             with self.subTest(name):
-                record = value if name in ("record", "own") else value[0][0]
-                self.assertIs(type(record), dict)
-                record["fire_state"] = "tampered"
-                if name not in ("record", "own"):
-                    self.assertEqual(value[0][1]["fire_state"], "unburned")
-        self.assertEqual(cells[0][0]["fire_state"], "unburned")
-        # A row or a record copied on its own is still the shared one, or a copy that refuses too.
-        for record in (deepcopy(cells[0])[0], deepcopy(cells[0][0]), pickle.loads(pickle.dumps(cells[0]))[0]):
-            with self.assertRaises(TypeError):
-                record["fire_state"] = "tampered"
+                grid[0][0]["fire_state"] = "tampered"
+                self.assertEqual((grid[0][1]["fire_state"], record["fire_state"]), ("unburned", "unburned"))
 
 
 class UnreadFlights(unittest.TestCase):
