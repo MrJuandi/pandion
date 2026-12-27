@@ -9,7 +9,7 @@ How policies are compared, and the results of the main configuration (D-107). Ev
 
 ## Where the evidence stands
 
-Written on 2026-12-24, last changed on 2026-12-26. Differences are hectares burned by the policy (mean of three networks) minus the rule; negative means the policy burns less. All of it is inside this simulator, and before its slope error was corrected unless the row says otherwise.
+Written on 2026-12-24, last changed on 2026-12-27. Differences are hectares burned by the policy (mean of three networks) minus the rule; negative means the policy burns less. All of it is inside this simulator, and before its slope error was corrected unless the row says otherwise.
 
 | Question | Answer | Evidence |
 |---|---|---|
@@ -21,10 +21,11 @@ Written on 2026-12-24, last changed on 2026-12-26. Differences are hectares burn
 | Has it memorised its fires? | **Not clear.** Networks that did not train on a fire kept 80 % of the advantage over direct attack, with a very wide interval | +0.83 [−1.01, +3.35] outside minus inside ([result](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)) |
 | Do the rules keep their order when the slope error is corrected? | **Yes.** On 960 training cases every rule burns about 1.5 ha less, in the same order. The D-107 networks [keep their place too](../experiments/corrected-family/README.md#do-the-networks-keep-their-place) | Finishing rule with the limit: 46.58 before, 45.12 after ([detail](../experiments/corrected-family/README.md#results)) |
 | Do networks trained with the corrected physics, more areas and 500 updates beat the finishing rule with the limit? | **Not shown.** They tie on the selection fires, and the criterion written before was not met | −0.08, +0.50 and −0.22 for the three seeds, mean +0.07 ([detail](NEXT_TRAINING.md#step-3-in-detail)) |
+| Do networks trained on the corrected baseline, with 700 updates, beat that rule on ten areas set apart? | **Not established, but promising.** The criterion written before was met; the interval includes zero | −0.79 [−3.19, +1.61] on 185 cases that grow; −1.00, +0.03 and −1.40 for the three seeds ([detail](NEXT_TRAINING.md#result-of-step-5-2026-12-27)) |
 | Do the networks beat the finishing rule on the new difficult areas? | **Untested.** The one-time final test is closed | [22 areas, 704 cases](NEW_FIRES.md#larger-final-test-2026-12-26) (D-163) |
 | Would any of this hold on a real fire? | **Unknown.** The fire and water models were never validated for it | [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md) |
 
-The intervals of the first, third and fourth rows resample mapped areas and training seeds; the second, mapped areas; the fifth, starting configurations.
+The intervals of the first, third and fourth rows resample mapped areas and training seeds; the second, mapped areas; the fifth, starting configurations. The one of the ten areas set apart is a t interval over areas.
 
 ## Results of the main configuration
 
