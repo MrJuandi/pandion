@@ -268,10 +268,13 @@ class TestVineEpisode(unittest.TestCase):
     @unittest.skipUnless(hasattr(__import__("os"), "fork"), "needs os.fork")
     def test_a_decision_with_one_sampled_action_is_not_flown_and_keeps_its_advantages(self):
         from pandion import vine
+        from pandion.geographic_training_env import GeographicTrainingEnv
         chosen = [0, len(self.actions) // 2, len(self.actions) - 1]
 
         def fly(seed, **options):
-            with patch.object(vine, "_forked_return", wraps=vine._forked_return) as flown:
+            # Settled fires set aside (tests/test_settled_branches.py), so that only the sampled actions decide.
+            with patch.object(GeographicTrainingEnv, "_remaining_branch_reward", return_value=None), \
+                    patch.object(vine, "_forked_return", wraps=vine._forked_return) as flown:
                 branches = vine_episode(self.model, self.scenario, self.actions, chosen, **{
                     "branch_actions": 2, "seed": seed, "skip_forced": True, "drop_bonus_per_cell": 0.0,
                     "input_mode": "cells", "snapshot": True, "reward_reference": "heuristic", **options})

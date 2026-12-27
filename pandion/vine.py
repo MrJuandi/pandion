@@ -189,6 +189,10 @@ def vine_episode(
     With ``advantages_only`` a forked decision whose sampled actions are all the same is not flown and its returns are
     0: they are equal, so its leave-one-out advantages are 0 whatever they are. Only where rewards are whole hectares,
     whose differences have no rounding.
+
+    A forked branch stops once the fire can reach no new cell with the water it has, and a forked decision where that
+    already holds is not flown: its returns are the exact reward left. Without ``snapshot`` every branch is flown to
+    the end.
     """
     if torch is None:  # pragma: no cover
         raise ImportError("vine sampling requires PyTorch")
@@ -284,7 +288,8 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
                 sampled = torch.multinomial(log_probs.exp().cpu(), branch_actions, replacement=True,
                                             generator=generator).tolist()
                 crn_seed = _mix(seed, decision, 1)
-                returns_by_action = {sampled[0]: 0.0} if skip_certain and len(set(sampled)) == 1 else {
+                settled = env._remaining_branch_reward()  # not None: every branch returns it, so none is flown
+                returns_by_action = dict.fromkeys(sampled, float(settled)) if settled is not None else {sampled[0]: 0.0} if skip_certain and len(set(sampled)) == 1 else {
                     a: _forked_return(lambda a=a: _continue(model, env, mapper, tensorizer, a, next_state,
                                                             crn_seed, skip_forced, device, answers,
                                                             tuple(decision_actions[:decision])), answers)
