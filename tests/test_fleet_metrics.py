@@ -264,7 +264,7 @@ class TestFleetEvaluation(unittest.TestCase):
             (folder / name).write_text(json.dumps(self.REPORT))
         argv = ["--report", str(folder / "report.json"), "--checkpoint", f"net={folder / 'net.pt'}", "--reference", "rule=heuristic",
                 *(part for name in ("learned", "scenarios", "imagery") for part in (f"--{name}-dir", str(folder))), *options]
-        with patch("pandion.geographic_ppo.load_geographic_split", return_value=scenarios) as load, \
+        with patch("pandion.geographic_split.load_geographic_split", return_value=scenarios) as load, \
                 patch.object(module, "_evaluate_row", row), patch.object(module, "get_context") as context:
             context.return_value.Pool = FakePool
             module.main(argv)

@@ -42,7 +42,7 @@ def fly_training(scenario: dict) -> dict:
 
 
 def unseen_scenarios(runs: Path) -> list[dict]:
-    from pandion.geographic_ppo import load_geographic_split, with_fleet, with_water_model
+    from pandion.geographic_split import load_geographic_split, with_fleet, with_water_model
 
     family = runs / "geographic-multi-ignition-family-d73-20261006"
     found = [s for split in ("development", "validation") for s in load_geographic_split(split, family)

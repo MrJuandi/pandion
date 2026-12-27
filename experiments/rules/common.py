@@ -27,7 +27,7 @@ def recorded(runs: Path) -> dict[tuple[str, str, str], float]:
 
 def load_stage(stage: str, runs: Path) -> list[dict]:
     """Scenarios of one stage with two aircraft and free water, each with its growth without aircraft."""
-    from pandion.geographic_ppo import load_geographic_split, with_fleet, with_water_model
+    from pandion.geographic_split import load_geographic_split, with_fleet, with_water_model
 
     if stage not in STAGES:
         raise ValueError(f"unknown stage: {stage}")

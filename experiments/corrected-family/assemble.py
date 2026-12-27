@@ -9,7 +9,7 @@ from shutil import copyfile
 
 from pandion.cems_catalog import incidents_for_split
 from pandion.geographic_family import validate_manifest_counts, write_family
-from pandion.geographic_ppo import load_geographic_split
+from pandion.geographic_split import load_geographic_split
 from pandion.identity import incident_group
 from pandion.ignition_family import SPLITS
 from pandion.imagery_acquire import SCHEMA_VERSION as IMAGERY_SCHEMA, load_activation_image, read_imagery_manifest

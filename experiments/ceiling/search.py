@@ -66,7 +66,7 @@ def fly_rule(scenario: dict, name: str) -> float:
 
 def load_scenarios(family: Path, fleet: int, select: Callable[[dict], bool]) -> list[dict]:
     """The chosen development and validation scenarios with the water model of D-107, never a reserved fire."""
-    from pandion.geographic_ppo import load_geographic_split, with_fleet, with_water_model
+    from pandion.geographic_split import load_geographic_split, with_fleet, with_water_model
 
     scenarios = [s for split in ("development", "validation") for s in load_geographic_split(split, family)
                  if select(s) and not s["activation_id"].startswith(RESERVED)]
