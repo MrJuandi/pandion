@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import pickle
 import shlex
+from shutil import copyfile
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -14,6 +15,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+from pandion import imagery_acquire
 from pandion.cems_catalog import COMPARISON_AREAS, incidents_for_split
 from pandion.geographic_family import canonical_hash
 from pandion.geographic_ppo import load_geographic_split
@@ -42,7 +44,7 @@ class AssemblyTests(unittest.TestCase):
         sources = {}
         splits = {}
         for split, area, seed in memberships:
-            case = scenario(area, split, area.lower())
+            case = scenario(area, split, f"{area.lower()}-{seed}")
             grid = {"rows": 30, "cols": 30, "cell_size_m": 100,
                     "origin_utm_easting_m": 500000, "origin_utm_northing_m": 4500000}
             case.update(grid=grid, crs={"code": "EPSG:25830"}, seed=seed,
@@ -51,11 +53,15 @@ class AssemblyTests(unittest.TestCase):
             case["provenance"]["ignition_candidate_count"] = 100
             case["scenario_hash"] = canonical_hash(case)
             splits.setdefault(split, []).append(case)
-            array = images / f"{area.lower()}.npy"
-            np.save(array, np.zeros((120, 120, 3), dtype=np.uint8))
-            sources[area] = {"array": array.name, "array_sha256": file_hash(array), "px_per_cell": 4,
-                             "grid": grid, "crs": "EPSG:25830"}
-        write_fixture(family, splits, family_id=name, schema_version=SCHEMA_VERSION)
+            if area not in sources:
+                array = images / f"{area.lower()}.npy"
+                np.save(array, np.zeros((120, 120, 3), dtype=np.uint8))
+                sources[area] = {"array": array.name, "array_sha256": file_hash(array), "px_per_cell": 4,
+                                 "grid": grid, "crs": "EPSG:25830"}
+        manifest = write_fixture(family, splits, family_id=name, schema_version=SCHEMA_VERSION)
+        manifest["incidents_by_split"] = {split: list(dict.fromkeys(areas))
+                                         for split, areas in manifest["incidents_by_split"].items()}
+        (family / "manifest.json").write_text(json.dumps(manifest))
         (images / "sources.json").write_text(json.dumps({"schema_version": IMAGERY_SCHEMA, "activations": sources}))
         return family, images
 
@@ -77,6 +83,55 @@ class AssemblyTests(unittest.TestCase):
                 self.assertEqual(load_activation_image(images, case).shape, (120, 120, 3))
         with self.assertRaisesRegex(ValueError, "new directory"):
             assembly.assemble([source], family, images)
+
+    def test_reads_shared_raster_once_and_preserves_every_case(self):
+        source = self.inputs("base", [("development", "EMSR365", i) for i in range(3)])
+        family, images = self.root / "combined", self.root / "combined-images"
+        with patch.object(imagery_acquire, "_read_activation_image", wraps=imagery_acquire._read_activation_image) as read:
+            result = assembly.assemble([source], family, images)
+        read.assert_called_once()
+        self.assertEqual(result["counts"], {"development": 3, "total": 3})
+        for path in (source[0] / "development").glob("*.json"):
+            self.assertEqual(json.loads(path.read_text()), json.loads((family / "development" / path.name).read_text()))
+        self.assertEqual((images / "emsr365.npy").read_bytes(), (source[1] / "emsr365.npy").read_bytes())
+
+    def test_later_case_must_match_the_shared_raster(self):
+        for change in ("grid", "crs"):
+            with self.subTest(change=change):
+                source = self.inputs(change, [("development", "EMSR365", i) for i in range(2)])
+                family, images = self.root / "combined", self.root / "combined-images"
+                path = source[0] / "development" / "emsr365-1.json"
+                case = json.loads(path.read_text())
+                if change == "grid":
+                    case["grid"]["origin_utm_easting_m"] += 1
+                else:
+                    case["crs"]["code"] = "EPSG:25831"
+                case.pop("scenario_hash")
+                case["scenario_hash"] = canonical_hash(case)
+                path.write_text(json.dumps(case))
+                manifest_path = source[0] / "manifest.json"
+                manifest = json.loads(manifest_path.read_text())
+                manifest["scenarios"]["development"][1]["hash"] = case["scenario_hash"]
+                manifest_path.write_text(json.dumps(manifest))
+                with self.assertRaisesRegex(ValueError, "imagery grid disagrees.*emsr365-1"):
+                    assembly.assemble([source], family, images)
+                self.assertFalse(family.exists())
+                self.assertFalse(images.exists())
+
+    def test_copied_raster_hash_is_checked(self):
+        source = self.inputs("base", [("development", "EMSR365", 1)])
+        family, images = self.root / "combined", self.root / "combined-images"
+
+        def copy_with_damage(source, target):
+            copyfile(source, target)
+            with target.open("ab") as output:
+                output.write(b"bad")
+
+        with patch.object(assembly, "copyfile", side_effect=copy_with_damage), \
+                self.assertRaisesRegex(ValueError, "copied imagery hash mismatch"):
+            assembly.assemble([source], family, images)
+        self.assertFalse(family.exists())
+        self.assertFalse(images.exists())
 
     def test_final_test_member_and_directory_are_refused(self):
         family, images = self.root / "combined", self.root / "combined-images"

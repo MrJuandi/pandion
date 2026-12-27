@@ -456,6 +456,28 @@ def downsample_imagery(source_dir: Path | str, output_dir: Path | str, factor: i
     return manifest
 
 
+def _check_activation_grid(scenario: dict, source: dict) -> None:
+    family_grid([scenario])
+    g, expected = scenario["grid"], source["grid"]
+    if (int(g["rows"]), int(g["cols"])) != (expected["rows"], expected["cols"]) or any(
+        abs(float(g[k]) - float(expected[k])) > 1e-3
+        for k in ("cell_size_m", "origin_utm_easting_m", "origin_utm_northing_m")
+    ) or scenario["crs"]["code"] != source["crs"]:
+        raise ValueError(f"imagery grid disagrees with scenario {scenario.get('scenario_id')}")
+
+
+def validate_activation_images(directory: Path, sources: dict, scenarios: list[dict]) -> None:
+    """Check each case against the manifest and verify each referenced raster once."""
+    verified = set()
+    for scenario in scenarios:
+        activation = scenario["activation_id"]
+        source = sources[activation]
+        _check_activation_grid(scenario, source)
+        if activation not in verified:
+            _read_activation_image(directory, activation, source)
+            verified.add(activation)
+
+
 def load_activation_image(imagery_dir: Path | str, scenario: dict) -> np.ndarray:
     """Return the [rows*px, cols*px, 3] uint8 base image for a scenario, row 0 south.
 
@@ -466,13 +488,7 @@ def load_activation_image(imagery_dir: Path | str, scenario: dict) -> np.ndarray
     source = manifest["activations"].get(scenario["activation_id"])
     if source is None:
         raise KeyError(f"no imagery for {scenario['activation_id']}")
-    family_grid([scenario])
-    g, expected = scenario["grid"], source["grid"]
-    if (int(g["rows"]), int(g["cols"])) != (expected["rows"], expected["cols"]) or any(
-        abs(float(g[k]) - float(expected[k])) > 1e-3
-        for k in ("cell_size_m", "origin_utm_easting_m", "origin_utm_northing_m")
-    ) or scenario["crs"]["code"] != source["crs"]:
-        raise ValueError(f"imagery grid disagrees with scenario {scenario.get('scenario_id')}")
+    _check_activation_grid(scenario, source)
     image, _ = _read_activation_image(imagery_dir, scenario["activation_id"], source)
     return image
 
