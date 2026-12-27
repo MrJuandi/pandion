@@ -285,19 +285,45 @@ The saving depends on how often a branch meets a sequence already seen, which a 
 ## Work only for reached cells (2026-12-27)
 
 A flight used to do work on the whole grid at every decision, although fire reaches few cells.
-Two changes, with the same replays, observations and rewards:
+Four changes, with the same replays, observations and rewards:
 
 - A flight without aircraft orders that is not recorded (`no_intervention`, as in reference and new-fire scripts)
   builds no observation, because nothing reads it. A stopped flight still builds it, for `pending_observation`.
 - The simulator keeps the list of reached cells. The real-time view fills in only those cells, the burned area is
   counted from the list, and drop candidates are searched from the same cells. The view carries the set; the search
   uses it only when the observation has just arrived or is shared and therefore does not change. Any other caller
-  searches the whole grid as before. Copies and saved replays are plain lists.
+  searches the whole grid as before.
+- All unreached cells of a view share one record, which refuses writes (`TypeError`). `record.copy()` gives your own.
+  Deep copies and pickles of an observation have one record per cell, as before. A live observation, and the
+  `pending_observation` of a stopped flight, are the places where the shared record shows.
+- The fire behaviour of a cell is worked out when it is first asked for, not for the whole grid in every weather
+  interval.
 
-Each cell still has its own record. One record shared by all unreached cells would be faster to build, but a caller
-that wrote on it would change many cells.
+Measured on an Intel i5 with 4 cores, Python 3.12, one thread. Development cases EMSR913, EMSR597 and EMSR656,
+two aircraft, water on burning cells, no drop cap. Time of the three flights together, median of 5 runs, old and new
+alternating, without recording.
 
-Times: TO MEASURE.
+| Flights | Before | After | Factor |
+| --- | ---: | ---: | ---: |
+| No aircraft orders | 352 ms | 38 ms | 9.4 |
+| `finish_limited_heuristic` | 226 ms | 85 ms | 2.6 |
+| `blind_hold_aware_heuristic` | 163 ms | 80 ms | 2.0 |
+| Environment episodes, shared observations | 273 ms | 118 ms | 2.3 |
+| Environment episodes, copied observations | 477 ms | 465 ms | 1.0 |
+| `python -m pandion.water_sensitivity`, 3 cases, 1 worker | 3.90 s | 1.85 s | 2.1 |
+
+| Factor with | No aircraft orders | `finish_limited` | `blind_hold_aware` |
+| --- | ---: | ---: | ---: |
+| 4 times the cells | 11 | 2.8 | 2.4 |
+| 6 aircraft | 22 | 3.0 | 2.2 |
+| 12 aircraft | 35 | 3.2 | 2.4 |
+| 6 hours | 26 | 2.2 | 1.6 |
+
+The gain of rule flights shrinks over long horizons, where the fire itself is large. Environments that copy every
+observation do not gain: the copy still visits every cell. Training updates were not measured.
+
+Peak memory of one process flying the three cases fell from 52 to 36 MB with 4 times the cells and from 34 to 29 MB
+with 12 aircraft.
 
 ## Additional learner experiments (2026-10-05)
 
