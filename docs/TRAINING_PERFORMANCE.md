@@ -282,6 +282,26 @@ The collected episode now also keeps the `softmax` probabilities of each decisio
 
 The saving depends on how often a branch meets a sequence already seen, which a network that still acts almost at random hardly ever does. In a tiny CPU training (two updates, four episodes each, 128 branch returns) the branches asked the network 282 times instead of 343 from a trained network, 18 % fewer, and 806 instead of 808 from new weights, with the same actions, returns and final weights. Those counts are from before branches with four equal actions stopped being flown. On top of that change the calls go from 217 to 202 and from 473 to 434 with two trained networks, 7 and 8 % fewer. Duration of a whole update: not measured yet.
 
+## Commands that start without PyTorch (2026-12-27)
+
+The loader of a scenario family and its fleet and water copies are in `pandion/geographic_split.py`, which does not
+import PyTorch. `geographic_ppo` still exports the same names. The scenario builders, `workspace` without
+`--checkpoint`, the rule experiments, `fleet_metrics` with rules alone and the corrected-family scripts import from the
+new module. `tests/test_torch_free_imports.py` fails if one of them imports PyTorch again.
+
+Measured on the homelab (Intel i5, 4 cores, 8 GB, PyTorch 2.2.2, one thread, warm disk cache, other work running),
+before and after alternating, median and range of 5 runs. Outputs were identical apart from timestamps and folder names.
+
+| Command | Before (s) | After (s) | Peak memory before, after (MB) |
+|---|---:|---:|---:|
+| `--help` of `environment_family`, `terrain_acquire`, `multi_ignition_family`, `workspace`, preflight | 1.51 to 1.60 | 0.25 to 0.29 | 179 to 183, 38 to 40 |
+| `ignition_family --synthetic`, 8 development cases | 1.85 [1.82-2.00] | 0.57 [0.56-0.60] | 181, 42 |
+| corrected-family preflight, 1,632 cases | 5.67 [5.45-7.37] | 4.14 [4.12-5.55] | 448, 317 |
+| `workspace --synthetic`, rules only | 10.75 [10.69-12.63] | 9.49 [9.38-11.20] | 530, 399 |
+
+It saves about 1.3 s per start on an idle machine and more on a busy one (2 to 4 s for `--help` with a load of 3 to 5).
+With PyTorch's files out of the disk cache, the old start took about 0.9 s longer still. Longer work gains less.
+
 ## Additional learner experiments (2026-10-05)
 
 These were process-local prototypes, **not new production settings**. The experiment did not change `image_model.py` or its then-current defaults. Eight development episodes were collected once with the original 320×320 RGB/thermal inputs, recurrent parametric policy, fleet size 2 and seed 42. Their lengths are 64, 57, 56, 59, 62, 38, 38 and 39 decisions (413 total). Every learner variant reuses these exact observations, masks, sampled actions, old log probabilities, reward-scaled returns and GAE targets.

@@ -30,7 +30,7 @@ import numpy as np
 from .identity import content_hash, without_generation_times
 from .geographic_family import canonical_hash, validate_manifest_counts, write_family
 from .policy_artifact import check_new_directory, read_json_object
-from .geographic_ppo import load_geographic_split
+from .geographic_split import load_geographic_split
 from .policies import _is_burnable_fuel
 
 SCHEMA_VERSION = "nightjar-geographic-ignition-family-0.2"
