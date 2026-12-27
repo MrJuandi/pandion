@@ -282,6 +282,21 @@ The collected episode now also keeps the `softmax` probabilities of each decisio
 
 The saving depends on how often a branch meets a sequence already seen, which a network that still acts almost at random hardly ever does. In a tiny CPU training (two updates, four episodes each, 128 branch returns) the branches asked the network 282 times instead of 343 from a trained network, 18 % fewer, and 806 instead of 808 from new weights, with the same actions, returns and final weights. Those counts are from before branches with four equal actions stopped being flown. On top of that change the calls go from 217 to 202 and from 473 to 434 with two trained networks, 7 and 8 % fewer. Duration of a whole update: not measured yet.
 
+## Samples of the speed map (2026-12-27)
+
+`experiments/generalisation/fit_maps.py fit` first turns the recorded flights into one sample for each unreached cell with a reached neighbour, and keeps them in a file beside the collection. Python looked at every cell of every flight and at its eight neighbours, although most of them give no sample. NumPy now finds the neighbours of all cells at once and Python visits only the cells that give a sample. The samples are the same, tensor for tensor, so the fitted maps do not change: `tests/test_performance_equivalence.py` compares them with the cell-by-cell computation.
+
+Measured on a MacBook Pro with a 4-core Intel i5 and 8 GB, PyTorch 2.2.2 on the CPU, `OMP_NUM_THREADS=1`, on development cases of EMSR913, EMSR597 and EMSR656 with two aircraft. Seconds, median [range] of 5 alternating runs of each version.
+
+| Stage | Before | After |
+|---|---:|---:|
+| Samples of the speed map, 16 cases (5,498 samples) | 6.60 [6.45, 7.75] | 0.20 [0.20, 0.22] |
+| Samples of the speed map, 48 cases (12,732 samples) | 19.81 [19.62, 24.69] | 0.54 [0.47, 0.59] |
+
+**This is a small part of the wait.** In the whole `fit` of the 16 cases the old samples took 7.66 s [6.46, 8.92] of 56.9 s [45.8, 86.8], about 13 % (10 to 14 % run by run), and about 5 % of `collect` and `fit` together. The rest is training: about 15 s for the speed map and 33 s for the arrival map. The three fitted maps have the same tensors. The samples are made once per collection, before the timers of `maps.json`. Not measured: the share on a machine that trains the arrival map on a GPU, or for a complete collection.
+
+The samples of the water and arrival maps are made during the flights of `collect`, not by a loop of this kind over cells without a sample, so they are unchanged.
+
 ## Recorded flights copy less (2026-12-27)
 
 A recorded flight used to deep copy the whole observation at every decision. The simulator builds each observation anew, except the two lists of water drops, which keep growing. So the replay now keeps the observation itself and copies only those two lists. `tests/test_performance_equivalence.py` compares every record, after the flight, with the observation as it was at its decision, and fails if anything writes on one later.
