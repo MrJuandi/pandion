@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+from fcntl import LOCK_EX, LOCK_NB, flock
 import json
 from multiprocessing import get_context
 from pathlib import Path
 import random
 import time
+from typing import BinaryIO
 
 RULES = {"urgent": ("finish_urgent_heuristic", "all"), "direct": ("blind_hold_aware_heuristic", "burning_only")}
 RESERVED = ("EMSR592", "EMSR600")
@@ -118,6 +120,76 @@ def search(job: tuple) -> dict:
             "seconds": round(time.perf_counter() - start, 1)}
 
 
+def checkpoint_rows(journal: BinaryIO, output: Path, settings: dict, cases: dict[str, str]) -> dict:
+    """Read complete records and discard an unfinished last write."""
+    header = journal.readline()
+    if not header.endswith(b"\n"):
+        if output.exists():
+            raise ValueError(f"{output} already exists without a complete resume header; choose a new output")
+        journal.seek(0)
+        journal.truncate()
+        journal.write(json.dumps(settings).encode() + b"\n")
+        journal.flush()
+        return {}
+    saved = json.loads(header)
+    if not isinstance(saved, dict):
+        raise ValueError("invalid resume header")
+    if changed := [key for key, value in settings.items() if saved.get(key) != value]:
+        raise ValueError(f"saved search differs in {', '.join(changed)}; choose a new output")
+    rows = {}
+    while True:
+        start = journal.tell()
+        line = journal.readline()
+        if not line:
+            return rows
+        if not line.endswith(b"\n"):
+            journal.truncate(start)
+            return rows
+        row = json.loads(line)
+        name = row["scenario_id"]
+        if name in rows or name not in cases or row["activation_id"] != cases[name]:
+            raise ValueError(f"unexpected or duplicate scenario in checkpoint: {name}")
+        rows[name] = row
+
+
+def run_search(args: argparse.Namespace, parser: argparse.ArgumentParser, scenarios: list[dict], journal_path: Path) -> None:
+    from pandion.policy_artifact import atomic_write, execution_provenance, file_hash
+
+    provenance = execution_provenance()
+    settings = {"tries": args.tries, "seed": args.seed, "fleet": args.fleet,
+                "cases": [[s["scenario_id"], s["scenario_hash"]] for s in scenarios],
+                "code": [file_hash(__file__), provenance["source_sha256"]],
+                "runtime": [provenance["python"], provenance["packages"]]}
+    cases = {s["scenario_id"]: s["activation_id"] for s in scenarios}
+    journal_path.parent.mkdir(parents=True, exist_ok=True)
+    with journal_path.open("a+b") as journal:
+        try:
+            flock(journal, LOCK_EX | LOCK_NB)
+            journal.seek(0)
+            rows = checkpoint_rows(journal, args.output, settings, cases)
+        except BlockingIOError:
+            parser.error(f"{journal_path}: a search is already writing this checkpoint")
+        except (ValueError, KeyError, TypeError) as exc:
+            parser.error(f"{journal_path}: cannot resume: {exc}")
+
+        def publish() -> None:
+            atomic_write(args.output, json.dumps([rows[key] for key in sorted(rows)], indent=1))
+
+        if rows:
+            publish()  # a stop could have fallen between saving a row and publishing it
+        jobs = [(s, args.tries, args.seed) for s in scenarios if s["scenario_id"] not in rows]
+        if not jobs:
+            return
+        with get_context("spawn").Pool(args.workers) as pool:
+            for row in pool.imap_unordered(search, jobs):
+                journal.write(json.dumps(row).encode() + b"\n")
+                journal.flush()
+                rows[row["scenario_id"]] = row
+                publish()
+                print(len(rows), "/", len(scenarios), row["scenario_id"], f"direct {row['direct']} urgent {row['urgent']} "
+                      f"best {row['best']} in {row['seconds']} s", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--family", type=Path, required=True, help="folder of the scenario family")
@@ -128,26 +200,23 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--every", type=int, default=1)
     parser.add_argument("--workers", type=int, default=3)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True, help="JSON results; rerun with the same path to resume")
     args = parser.parse_args()
-    from pandion.policy_artifact import atomic_write, protect_cli_inputs
+    from pandion.policy_artifact import protect_cli_inputs
 
-    protect_cli_inputs(parser, args.output, args.growing)
-    if args.output.exists():
-        parser.error(f"{args.output} already exists")
+    output = args.output.resolve()
+    journal = output.with_name(output.name + ".resume.jsonl")
+    protect_cli_inputs(parser, output, args.growing, args.family / "manifest.json", journal)
+    protect_cli_inputs(parser, journal, args.growing, args.family / "manifest.json")
+    if output.exists() and not journal.is_file():
+        parser.error(f"{output} already exists without a resume checkpoint; choose a new output")
     if any(name.startswith(RESERVED) for name in args.activations):
         parser.error("the reserved fires are not flown")
     wanted = set(json.loads(args.growing.read_text())) if args.growing else None
     scenarios = load_scenarios(args.family, args.fleet, lambda s: s["activation_id"].startswith(tuple(args.activations))
                                and (wanted is None or s["scenario_id"] in wanted))
     scenarios = sorted(scenarios, key=lambda s: s["scenario_id"])[::args.every]
-    rows = []
-    with get_context("spawn").Pool(args.workers) as pool:
-        for row in pool.imap_unordered(search, [(s, args.tries, args.seed) for s in scenarios]):
-            rows.append(row)
-            atomic_write(args.output, json.dumps(sorted(rows, key=lambda r: r["scenario_id"]), indent=1))
-            print(len(rows), "/", len(scenarios), row["scenario_id"], f"direct {row['direct']} urgent {row['urgent']} best {row['best']} "
-                  f"in {row['seconds']} s", flush=True)
+    run_search(args, parser, scenarios, journal)
 
 
 if __name__ == "__main__":

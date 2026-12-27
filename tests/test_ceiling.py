@@ -6,12 +6,12 @@ import tempfile
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from experiments.ceiling.changed import CHANGES, change, compare
 from experiments.ceiling.changed import summarize as share_kept
 from experiments.ceiling.explain import decision, decode_plan, explain, features, match_scenarios, read_rows, simplify
-from experiments.ceiling.search import RULES, fly, load_scenarios, order_for, search
+from experiments.ceiling.search import RULES, fly, load_scenarios, main, order_for, search
 from experiments.ceiling import several
 from experiments.ceiling.tell import ranks, summarize
 from experiments.rules import fly as rule_flights
@@ -21,6 +21,73 @@ from pandion.geographic_integrated import run_geographic_integrated
 from pandion.geographic_ppo import HAS_TORCH, with_fleet, with_water_model
 
 RULE = RULES["urgent"][0]
+
+
+class ResumeTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.output = root / "search.json"
+        self.journal = root / "search.json.resume.jsonl"
+        self.cases = [{"scenario_id": name, "activation_id": "EMSR578", "scenario_hash": name}
+                      for name in ("b", "a", "c")]
+        self.load = self.enterContext(patch("experiments.ceiling.search.load_scenarios", return_value=self.cases))
+        self.pool = self.enterContext(patch("experiments.ceiling.search.get_context")).return_value.Pool
+        self.pool.return_value.__enter__.return_value = MagicMock(imap_unordered=self.results)
+        self.code = self.enterContext(patch("pandion.policy_artifact.file_hash", return_value="search code"))
+        self.flights = []
+
+    def results(self, _search, jobs):
+        for scenario, tries, seed in jobs:
+            self.flights.append(scenario["scenario_id"])
+            yield {"scenario_id": scenario["scenario_id"], "activation_id": scenario["activation_id"],
+                   "direct": 5, "urgent": 4, "best": 3, "plan": {"0": [seed, tries]}, "seconds": 1.0}
+
+    def cli(self, *options, output=None):
+        with patch("sys.argv", ["search", "--family", "unused", "--activations", "EMSR578",
+                                "--output", str(output or self.output), *options]):
+            main()
+
+    def test_interruption_truncated_tail_and_reader_equivalence(self):
+        def stop(*args):
+            yield next(self.results(*args))
+            raise KeyboardInterrupt
+
+        with patch.object(self.pool.return_value.__enter__.return_value, "imap_unordered", side_effect=stop):
+            with self.assertRaises(KeyboardInterrupt):
+                self.cli()
+        self.assertEqual(list(read_rows(self.output)), ["a"])
+        with self.journal.open("ab") as journal:
+            journal.write(b'{"scenario_id":"b","plan":{')
+        self.cli("--workers", "2")
+        self.assertEqual(self.flights, ["a", "b", "c"])
+        self.assertEqual(list(read_rows(self.output)), ["a", "b", "c"])
+        self.cli()
+        self.assertEqual(self.pool.call_count, 2)
+        uninterrupted = self.output.with_name("uninterrupted.json")
+        self.cli(output=uninterrupted)
+        self.assertEqual(self.output.read_bytes(), uninterrupted.read_bytes())
+
+    def test_refuses_incompatible_checkpoints_before_flying(self):
+        self.cli()
+        before = self.journal.read_bytes()
+        for key, options in (("tries", ("--tries", "1")), ("seed", ("--seed", "2")),
+                             ("fleet", ("--fleet", "1")), ("cases", ("--every", "2")), ("code", ())):
+            with self.subTest(key=key), patch("sys.stderr") as stderr:
+                if key == "code":
+                    self.code.return_value = "changed search source"
+                with self.assertRaises(SystemExit):
+                    self.cli(*options)
+                self.assertIn(f"saved search differs in {key}", stderr.write.call_args.args[0])
+        self.assertEqual(self.journal.read_bytes(), before)
+        self.assertEqual(self.pool.call_count, 1)
+
+    def test_existing_output_without_checkpoint_is_refused(self):
+        self.output.write_text("[]")
+        with patch("sys.stderr") as stderr, self.assertRaises(SystemExit):
+            self.cli()
+        self.assertIn("without a resume checkpoint", stderr.write.call_args.args[0])
+        self.load.assert_not_called()
+        self.pool.assert_not_called()
 
 
 @unittest.skipUnless(HAS_TORCH and find_spec("pyretechnics"), "requires torch and pyretechnics")
