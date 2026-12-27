@@ -149,6 +149,7 @@ def build_viewer_html(replays: Sequence[dict], title: str = "Pandion Replay View
     ``imagery`` passes display payloads already prepared by ``attach_display_imagery``
     (for example copied from a built viewer); replays select one by ``display_imagery_id``.
     ``landscape_dirs`` adds real surroundings (``pandion.landscape``) to replays on the same grid.
+    They go at the end of the page, so that it can be read and used while they download.
     """
     if not replays:
         raise ValueError("at least one replay is required to generate viewer HTML")
@@ -167,12 +168,16 @@ def build_viewer_html(replays: Sequence[dict], title: str = "Pandion Replay View
         (_ASSETS / name).read_text(encoding="utf-8") for name in
         ("vendor/three-r128.min.js", "vendor/OrbitControls-r128.js", "landscape.js", "scene3d.js", "fleet.js", "viewer.js")
     )
+    late = ""
+    if landscapes:   # the photographs are most of the page: everything else comes before them
+        late = ("<script>" + (_ASSETS / "surroundings.js").read_text(encoding="utf-8") + "</script>"
+                + "<script>PandionSurroundings(" + _safe_json(landscapes) + ");</script>")
     generated_at = datetime.now(timezone.utc).isoformat()
     values = {"TITLE": html.escape(title, quote=True), "CSS": css,
-              "REPLAYS": _safe_json(normalized), "IMAGERY": _safe_json(imagery), "LANDSCAPE": _safe_json(landscapes), "JS": js,
+              "REPLAYS": _safe_json(normalized), "IMAGERY": _safe_json(imagery), "LANDSCAPE": "{}", "JS": js, "LATE": late,
               "GENERATED_AT": html.escape(generated_at, quote=True)}
     # Replace template markers once; user labels can contain the same strings.
-    return re.sub(r"__(TITLE|CSS|REPLAYS|IMAGERY|LANDSCAPE|GENERATED_AT|JS)__", lambda m: values[m[1]], template)
+    return re.sub(r"__(TITLE|CSS|REPLAYS|IMAGERY|LANDSCAPE|GENERATED_AT|JS|LATE)__", lambda m: values[m[1]], template)
 
 
 def write_viewer_html(replays: Sequence[dict], output_path: Path, title: str | None = None,
