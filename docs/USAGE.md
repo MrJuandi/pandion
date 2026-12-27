@@ -291,6 +291,8 @@ node tests/site_browser.cjs
 
 The viewer checks cover live fire and fleet state, water release timing, aircraft loss, very short and no-drop replays, comparison across different horizons, the camera and layer controls, and a forced WebGL-disabled fallback. The page check covers video timing, keyboard and touch controls, reduced motion, missing videos and offline playback at widths from 390 to 1920 px. The 3D checks use headless SwiftShader and step the frames themselves (`tests/browser_helpers.cjs`) and wait up to two minutes for each action; on a computer with no free processor they can still run out of time. Rendering times and pixels vary across platforms. These checks establish interface behavior only.
 
+The viewer keeps two things between frames: the fire raster of a real-surroundings scene, where only the pixels beside a cell that changed are computed again, and one number formatter for each number of decimals. `node tests/viewer_drawing.cjs` (Node only, also run by the unit tests when Node is installed) checks that both give the same bytes and text as computing everything anew. On the three EMSR913 development replays of 40 × 40 cells, on a 4-core Intel i5 laptop, updating the raster while playing took a median of 6 ms instead of 21 ms. A page built before this change, including the published one, gets it when rebuilt.
+
 ## Diagnostics and older commands
 
 | Command | What it does |

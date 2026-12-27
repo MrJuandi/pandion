@@ -73,6 +73,8 @@
       Object.assign(this, {r, rows, cols, W: cols * PER_CELL, H: rows * PER_CELL, key: ''});
       this.data = new Uint8Array(this.W * this.H * 4);
       this.flames = [];
+      this.base = new Int32Array(this.W * this.H);   // first of the four cells each pixel reads; the warp never changes it
+      this.was = null;   // the cell values behind the smooth raster in data, or null when all of it must be redone
       this.warp = new Float32Array(this.W * this.H * 3);
       for (let y = 0, k = 0; y < this.H; y++) for (let x = 0; x < this.W; x++, k += 3) {
         const u = x / PER_CELL, v = y / PER_CELL;
@@ -103,14 +105,22 @@
       const inside = (row, col) => row >= 0 && col >= 0 && row < rows && col < cols;
       if (layers.drops) for (const d of state.drops || []) for (const [row, col] of d.cells || []) if (inside(row, col)) wet[row * cols + col] = 1;
       if (observation || layers.reports) for (const [row, col] of state.reports || []) if (inside(row, col)) seen[row * cols + col] = 1;
+      // A smooth pixel depends only on its fixed warp and on four cells: redo it only when one of those changed.
+      // Exact cells, and grids without four cells to read, are always redone in full.
+      const was = exact ? null : this.was, dirty = was && new Uint8Array(rows * cols), base = this.base;
+      if (was) for (let i = 0; i < burn.length; i++) if (burn[i] !== was[0][i] || heat[i] !== was[1][i] || wet[i] !== was[2][i] || seen[i] !== was[3][i])
+        for (const c of [i, i - 1, i - cols, i - cols - 1]) if (c >= 0) dirty[c] = 1;   // the pixels that read cell i start at these
+      this.was = exact || rows < 2 || cols < 2 ? null : [burn, heat, wet, seen];
       const out = this.data, warp = this.warp;
-      for (let y = 0, k = 0, q = 0; y < H; y++) for (let x = 0; x < W; x++, k += 4, q += 3) {
+      for (let y = 0, k = 0, q = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, k += 4, q += 3, p++) {
+        if (dirty && !dirty[base[p]]) continue;
         if (exact) {
           const c = Math.floor(y / PER_CELL) * cols + Math.floor(x / PER_CELL);
           out[k] = burn[c] ? 255 : 0; out[k + 1] = heat[c] * 255; out[k + 2] = wet[c] * 255; out[k + 3] = seen[c] * 255; continue;
         }
         const u = clamp((x + 0.5) / PER_CELL - 0.5 + warp[q], 0, cols - 1), v = clamp((y + 0.5) / PER_CELL - 0.5 + warp[q + 1], 0, rows - 1);
         const j = Math.min(cols - 2, Math.floor(u)), i = Math.min(rows - 2, Math.floor(v)), fu = u - j, fv = v - i, c = i * cols + j;
+        base[p] = c;
         const w0 = (1 - fu) * (1 - fv), w1 = fu * (1 - fv), w2 = (1 - fu) * fv, w3 = fu * fv;
         const at = (a) => a[c] * w0 + a[c + 1] * w1 + a[c + cols] * w2 + a[c + cols + 1] * w3;
         out[k] = clamp(0.5 + at(burn) - EDGE + warp[q + 2] * 0.12, 0, 1) * 255;
