@@ -146,6 +146,8 @@ RUNS=runs WORKERS=9 experiments/headline-d107/evaluate.sh
 
 Options for `evaluate`: `--reference NAME=POLICY[:burning_only]` flies one more rule (repeatable), `--validation-activation ACTIVATION ...` adds validation incidents to the held-out set, and `--learned-dir DIR` looks for the learned maps named in the report in another folder. Options for `summarize`: `--reference NAME` chooses the rules to compare with (repeatable), `--blocks` adds intervals that resample whole mapped areas, and `--seed-intervals`, with `--blocks`, adds others that resample the training seeds as well. `--few-blocks`, also with `--blocks`, adds a t interval and an exact sign-flip test, which suit about ten areas better than the bootstrap.
 
+Importing Pandion defaults OpenBLAS to one thread when both `OPENBLAS_NUM_THREADS` and `OMP_NUM_THREADS` are unset. Set `OPENBLAS_NUM_THREADS` explicitly for a different limit, before starting Python if NumPy is imported first.
+
 One set of weights on one split, without comparisons:
 
 ```sh
