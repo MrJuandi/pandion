@@ -256,11 +256,12 @@ def geographic_episode(
     physical_segments = forcing or [{"start_s": 0.0, "end_s": horizon_s,
                                      "midflame_wind_to_m_s": list(wind), "moisture": moisture}]
     unique_codes = {int(code) for row in fuel_grid for code in row if code != 0}
-    behavior_cache: dict[int, list] = {}
+    segment_cache: dict[int, tuple] = {}
 
-    def behaviors(index: int) -> list:
-        if index in behavior_cache:
-            return behavior_cache[index]
+    def segment_inputs(index: int) -> tuple:
+        """No-wind, no-slope behaviour of each burnable fuel in a forcing interval, with its wind."""
+        if index in segment_cache:
+            return segment_cache[index]
         segment = physical_segments[index]
         swind = tuple(float(v) for v in segment["midflame_wind_to_m_s"])
         upwind = degrees(atan2(-swind[0], -swind[1])) % 360 if swind != (0.0, 0.0) else 0.0
@@ -271,24 +272,30 @@ def geographic_episode(
             model = fuel_models.moisturize(fuel_models.get_fuel_model(code), moisture_values)
             if model.get("burnable", True):
                 base_cache[code] = surface_fire.calc_surface_fire_behavior_no_wind_no_slope(model)
-        cells = []
-        for r in range(rows):
-            row_behav = []
-            for c in range(cols):
-                code = int(fuel_grid[r][c])
-                if code == 0 or code not in base_cache:
-                    row_behav.append(None)
-                else:
-                    gx, gy = gradients[r][c]
-                    slope_tan = hypot(gx, gy)
-                    aspect = degrees(atan2(-gx, -gy)) % 360 if slope_tan > 0 else 0.0
-                    row_behav.append(surface_fire.calc_surface_fire_behavior_max(
-                        base_cache[code], wind_speed, upwind, slope_tan, aspect))
-            cells.append(row_behav)
-        behavior_cache[index] = cells
-        return cells
+        segment_cache[index] = base_cache, wind_speed, upwind
+        return segment_cache[index]
 
-    cell_behavior = behaviors(0)
+    burnable_codes = frozenset(segment_inputs(0)[0])
+    behavior_cache: dict[tuple[int, int, int], Any] = {}
+
+    def cell_behavior(index: int, r: int, c: int) -> Any:
+        """Head-fire behaviour of a cell in a forcing interval, None without fuel. Worked out when first asked:
+        fire reaches few cells."""
+        key = (index, r, c)
+        if key in behavior_cache:
+            return behavior_cache[key]
+        base_cache, wind_speed, upwind = segment_inputs(index)
+        code = int(fuel_grid[r][c])
+        behavior = None
+        if code != 0 and code in base_cache:
+            gx, gy = gradients[r][c]
+            slope_tan = hypot(gx, gy)
+            aspect = degrees(atan2(-gx, -gy)) % 360 if slope_tan > 0 else 0.0
+            behavior = surface_fire.calc_surface_fire_behavior_max(
+                base_cache[code], wind_speed, upwind, slope_tan, aspect)
+        behavior_cache[key] = behavior
+        return behavior
+
     # Directed rates are cached per forcing interval and grid edge. The entire
     # retrospective weather series is simulator state, never policy input.
     rate_cache: dict[tuple, float] = {}
@@ -297,7 +304,7 @@ def geographic_episode(
 
     def directional_behavior(r: int, c: int, dr: int, dc: int, index: int) -> None:
         key = (index, r, c, dr, dc)
-        behavior = behaviors(index)[r][c]
+        behavior = cell_behavior(index, r, c)
         if behavior is None:
             rate_cache[key], intensity_cache[key] = 0.0, 0.0
             return
@@ -358,7 +365,7 @@ def geographic_episode(
         at decision cadence. Uses the forcing interval active at ignition.
         """
         index = segment_index(ignition_s)
-        behavior = behaviors(index)[r][c]
+        behavior = cell_behavior(index, r, c)
         if behavior is None:
             return 0.0
         head_rate_m_s = max(0.001, float(behavior["max_spread_rate"]) / 60.0)
@@ -369,7 +376,10 @@ def geographic_episode(
         return cell_size / head_rate_m_s + anderson_residence_s(int(fuel_grid[r][c]), index)
 
     def is_burnable(r: int, c: int) -> bool:
-        return 0 <= r < rows and 0 <= c < cols and int(fuel_grid[r][c]) > 0 and cell_behavior[r][c] is not None
+        if not (0 <= r < rows and 0 <= c < cols):
+            return False
+        code = int(fuel_grid[r][c])
+        return code > 0 and code in burnable_codes
 
     # Aircraft initialization
     ac_config = scenario.get("aircraft", {})
