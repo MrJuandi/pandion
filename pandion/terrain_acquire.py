@@ -129,7 +129,7 @@ def _acquire_crops(groups, output_dir: Path) -> dict:
             tiles=dsm_tiles(grid)
             urls=[f'https://copernicus-dem-30m.s3.amazonaws.com/{tile}/{tile}.tif' for tile in tiles]
             values=np.ma.masked_all((rows,cols),dtype='float32')
-            with rasterio.Env(GDAL_HTTP_TIMEOUT='50'):
+            with rasterio.Env(GDAL_HTTP_TIMEOUT='50', GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR'):
                 for url in urls:
                     with rasterio.open(url) as ds:
                         with WarpedVRT(ds,crs=crs,transform=Affine(size,0,x0,0,-size,y0+rows*size),

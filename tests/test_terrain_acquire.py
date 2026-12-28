@@ -1,10 +1,12 @@
 from hashlib import sha256
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
+from pandion.cems_catalog import ACTIVATIONS
 from pandion.environment_family import _assert_family_grids, _read_dem, terrain_filename
 from pandion.geodesy import utm_to_wgs84, wgs84_to_utm
 from pandion.terrain_acquire import acquire_terrain
@@ -117,6 +119,39 @@ class TerrainAcquireTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'x origin does not align'):
                     self.acquire(out, [self.scenario()], self.fetch())
             self.assertFalse(out.exists())
+
+    @unittest.skipUnless(find_spec('rasterio'), 'needs the terrain extra')
+    def test_copernicus_opens_self_contained_tiles(self):
+        import numpy as np
+        import rasterio
+        from rasterio._env import get_gdal_config
+        from rasterio.io import MemoryFile
+        from rasterio.transform import Affine
+
+        scenario = self.scenario()
+        activation = scenario['activation_id']
+        grid = _assert_family_grids([scenario], activation)
+        rows, cols, size, x0, y0, crs = grid
+        expected = np.array([[410, 420], [430, 440]], dtype='float32')
+        option = 'GDAL_DISABLE_READDIR_ON_OPEN'
+        before = get_gdal_config(option)
+        with tempfile.TemporaryDirectory() as temporary, MemoryFile() as tile:
+            with tile.open(driver='GTiff', width=cols, height=rows, count=1, crs=crs, dtype='float32',
+                           transform=Affine(size, 0, x0, 0, -size, y0 + rows * size)) as dataset:
+                dataset.write(expected, 1)
+
+            def open_tile(_url):
+                self.assertEqual(get_gdal_config(option), 'EMPTY_DIR')
+                return tile.open()
+
+            out = Path(temporary) / 'dem'
+            outside_spain = {**ACTIVATIONS[activation], 'country': 'France'}
+            with patch.dict(ACTIVATIONS, {activation: outside_spain}), patch.object(rasterio, 'open', side_effect=open_tile) as opened:
+                sources = self.acquire(out, [scenario], None)
+            self.assertTrue(opened.called)
+            elevations, _ = _read_dem(out / terrain_filename(activation), grid, activation, sources[activation])
+            np.testing.assert_array_equal(elevations, expected[::-1])
+        self.assertEqual(get_gdal_config(option), before)
 
     def test_activation_filter_acquires_only_named_spanish_incidents(self):
         extra={'activation_id':'EMSR602_AOI02','crs':{'code':'EPSG:25829'},
