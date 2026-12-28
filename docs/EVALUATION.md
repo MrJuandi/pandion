@@ -9,7 +9,7 @@ How policies are compared, and the results of the main configuration (D-107). Ev
 
 ## Where the evidence stands
 
-Written on 2026-12-24, last changed on 2026-12-27. Differences are hectares burned by the policy (mean of three networks) minus the rule; negative means the policy burns less. All of it is inside this simulator, and before its slope error was corrected unless the row says otherwise.
+Written on 2026-12-24, last changed on 2026-12-28. Differences are hectares burned by the policy (mean of three networks) minus the rule; negative means the policy burns less. All of it is inside this simulator, and before its slope error was corrected unless the row says otherwise.
 
 | Question | Answer | Evidence |
 |---|---|---|
@@ -23,6 +23,7 @@ Written on 2026-12-24, last changed on 2026-12-27. Differences are hectares burn
 | Do networks trained with the corrected physics, more areas and 500 updates beat the finishing rule with the limit? | **Not shown.** They tie on the selection fires, and the criterion written before was not met | −0.08, +0.50 and −0.22 for the three seeds, mean +0.07 ([detail](NEXT_TRAINING.md#step-3-in-detail)) |
 | Do networks trained on the corrected baseline, with 700 updates, beat that rule on ten areas set apart? | **Not established, but promising.** The criterion written before was met; the interval includes zero | −0.79 [−3.19, +1.61] on 185 cases that grow; −1.00, +0.03 and −1.40 for the three seeds ([detail](NEXT_TRAINING.md#result-of-step-5-2026-12-27)) |
 | Is one network for each aircraft better than one for both? | **No difference shown** on the same ten areas, so the single network stays | +0.21 [−2.24, +2.67] for separate networks; +2.04 and −1.61 for the two seeds ([detail](../experiments/teams/README.md#results)) |
+| Do those networks keep their place against the rule with stronger wind, drier fuel, failed drops or one aircraft less? | **No change shown** in any of 15 conditions, with wide intervals | From −1.05 to +1.75 ha; the worst is wind × 1.5, +1.75 [−1.50, +5.00] ([detail](#do-the-networks-hold-in-other-conditions-2026-12-27)) |
 | Do the networks beat the finishing rule on the new difficult areas? | **Untested.** The one-time final test is closed | [22 areas, 704 cases](NEW_FIRES.md#larger-final-test-2026-12-26) (D-163) |
 | Would any of this hold on a real fire? | **Unknown.** The fire and water models were never validated for it | [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md) |
 
@@ -297,9 +298,51 @@ The simulator assumes that a drop never fails and gives one wind, one fuel moist
 - **The finishing rule stays ahead in every condition** on the 264 scenarios. Without the design fires it is ahead in all of them too, but losing an aircraft after 10 minutes leaves the difference unproven. A t interval over activations also leaves unproven, without the design fires, losing it after 30 minutes and wind × 1.5.
 - **The weather matters far more than the rule.** Half the moisture adds about 20 ha and wind × 1.5 about 17; losing an aircraft from the start adds between 4 and 5; 30 % of failed drops, about 3.
 - These are 16 comparisons of the same scenarios, not 16 independent confirmations.
-- The three networks have not flown these conditions yet. Their flights are pending and will be read as fixed beforehand.
+- The D-107 networks never flew these conditions. Those of step 5 did, on other fires: [next section](#do-the-networks-hold-in-other-conditions-2026-12-27).
 
 Records: `runs/stress-20261225` (`PLAN.md`, `rules-*.json`, `rules_table.py`).
+
+### Do the networks hold in other conditions? (2026-12-27)
+
+The three networks of [step 5](NEXT_TRAINING.md#result-of-step-5-2026-12-27) (update 700) and `finish_limited_heuristic` flew the 185 cases of the ten comparison areas that grow more than 10 ha, with the same 15 changes, one at a time. The reading was written before flying: a change weakens the networks if the difference with the rule moves up and its interval leaves out zero. Hectares; t intervals over the ten areas; negative means that the networks burn less.
+
+| Condition | Rule | Networks | Networks minus rule | Move from no change |
+|---|---:|---:|---:|---:|
+| No change | 29.9 | 29.1 | −0.79 [−3.19, +1.61] | |
+| 10 % of the drops fail | 32.0 | 31.5 | −0.46 [−2.34, +1.42] | +0.33 [−0.89, +1.55] |
+| 20 % | 33.7 | 33.2 | −0.51 [−2.63, +1.62] | +0.29 [−0.81, +1.38] |
+| 30 % | 36.7 | 36.2 | −0.54 [−3.01, +1.93] | +0.25 [−0.49, +0.99] |
+| Wind × 1.25 | 49.8 | 49.9 | +0.13 [−2.36, +2.61] | +0.92 [−0.78, +2.62] |
+| Wind × 1.5 | 63.2 | 65.0 | +1.75 [−1.50, +5.00] | +2.54 [−0.19, +5.28] |
+| Moisture of the dead fuel × 0.75 | 42.9 | 43.7 | +0.82 [−2.21, +3.86] | +1.61 [−0.53, +3.76] |
+| Moisture of the dead fuel × 0.5 | 59.6 | 58.5 | −1.05 [−6.05, +3.95] | −0.26 [−3.09, +2.58] |
+| Aircraft at 75 % of the speed | 32.3 | 31.2 | −1.05 [−3.51, +1.42] | −0.26 [−1.40, +0.89] |
+| Aircraft at 125 % of the speed | 27.4 | 27.8 | +0.32 [−1.75, +2.38] | +1.11 [−1.30, +3.52] |
+| Refill takes twice as long | 36.4 | 36.3 | −0.08 [−1.56, +1.41] | +0.71 [−1.68, +3.11] |
+| Both start at the base | 29.2 | 29.4 | +0.17 [−1.77, +2.12] | +0.97 [−0.77, +2.71] |
+| Both start at the water | 30.0 | 30.0 | −0.07 [−1.98, +1.83] | +0.72 [−0.53, +1.96] |
+| Second aircraft lost at the start | 43.5 | 43.6 | +0.05 [−3.09, +3.19] | +0.84 [−1.34, +3.02] |
+| Second aircraft lost after 10 min | 33.7 | 32.6 | −1.04 [−3.57, +1.49] | −0.25 [−0.76, +0.26] |
+| Second aircraft lost after 30 min | 30.7 | 29.9 | −0.79 [−3.28, +1.71] | 0.00 [−0.32, +0.33] |
+
+- **No change is shown in any condition.** That is not a proof that the networks hold: with ten areas, moves of one or two hectares cannot be told from zero.
+- **The sign to watch is strong wind.** With wind × 1.5 the three networks move up, and on average they burn more than the rule. The driest fuel does not go the same way.
+- These are 15 comparisons of the same cases, not 15 independent tests.
+
+Records: `runs/where-and-stress-20261227` (`PLAN.md`, `stress.json`, `stress.txt`).
+
+### Where the networks lose to the rule (2026-12-27)
+
+The same networks and rule flew 421 cases that grow more than 10 ha, up to 12 of each of the 41 **training** areas. The networks learned on these fires, so the size of their lead there, −1.81 ha [−2.72, −0.90], is optimistic. The areas were split at random in two halves: one to look for patterns and one to confirm them.
+
+By the mean of the three networks, they burn over 1 ha less than the rule in 161 cases, over 1 ha more in 72, and about the same in 188.
+
+- **The lead is born in the first ten minutes.** If the rule gives the orders of those minutes and the network the rest, the lead disappears: +0.14 ha against the rule [−0.39, +0.66]. With the network first and the rule after, most of it stays: −1.40 [−2.03, −0.76].
+- **Waiting does not explain the losses.** Forbidding the networks to wait with water and a burning cell to attack makes them 1.05 ha worse [+0.55, +1.55].
+- **In 33 of the 72 lost cases they reach the fire that grows most later than the rule, but that is not the cause.** Sending their first drop there changes nothing (+0.04 ha [−0.21, +0.29]) and 66 of the 72 stay lost. Sending the first two drops to the two fires that grow most makes them worse (+0.82 [+0.28, +1.37]). Which fire grows most was read from the flight without aircraft, so this was a test, not a way to fly.
+- **No single fault to correct was found.** The first two points repeat in both halves. The tests of the third were added after seeing the lost cases, so they describe these fires.
+
+Records: `runs/where-and-stress-20261227` (`where.txt`, `where2.txt`, `lost.txt`, `lost3.txt`, `steer.txt`).
 
 ### Displaced elevations (D-113, 2026-12-22)
 
