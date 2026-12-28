@@ -34,6 +34,10 @@ python -m experiments.ceiling.changed --family "$FAMILY" --input runs/ceiling/se
    `urgent` is the finishing rule, `direct` is the direct-attack rule and `best` is the smallest area found.
    Each entry in `curve` gives the try number (starting at 1) and the new area when it strictly improves. Between
    entries the best area stays the same; before the first one it is the area of the finishing rule.
+   To continue an interrupted search, rerun it with the same output path and keep the adjacent
+   `search.json.resume.jsonl` checkpoint. It saves each finished scenario and discards an incomplete last record.
+   The tries, seed, fleet, selected case contents, search and simulator code, and recorded runtime versions must
+   match. The worker count can change. Older outputs without a checkpoint need a new output path.
 2. **Explain** replays the reported areas and rejects reserved fires, unknown scenarios and area mismatches.
    It keeps only rows that beat the finishing rule and repeatedly tries deleting one override at a time, keeping a
    deletion when the flight still burns at most the recorded `best`. The output gives the reduced `plan`, its
