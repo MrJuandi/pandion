@@ -23,7 +23,7 @@ Every field of the files is in [SCENARIO_FORMAT.md](SCENARIO_FORMAT.md) and ever
 | Written rules | Choose an order from the observation | `policies` |
 | Network inputs and actions | Turn the observation into arrays, and a chosen number into an order | `policy_inputs`, `imagery_composite`, `action_features`, `parametric_actions` |
 | Learned maps | Speed, water effect and arrival, fitted to simulated fires | `learned_spread`, `learned_hold`, `learned_burn` |
-| Network and training | Actor-critic, PPO, branches, workers, saved state | `image_model`, `team_model`, `geographic_ppo`, `geographic_training_env`, `geographic_rollouts`, `vine`, `augmentation`, `cpu_convolution`, `training_state` |
+| Network and training | Actor-critic, PPO, branches, workers, saved state | `image_model`, `team_model`, `geographic_ppo`, `geographic_training_env`, `geographic_rollouts`, `vine`, `augmentation`, `varied_weather`, `cpu_convolution`, `training_state` |
 | Evaluation | Same scenarios for every controller, intervals, tests that open once | `headline_eval`, `fold_report`, `fleet_metrics`, `reserved_test`, `final_test` |
 | Variants | Change the fleet or the conditions of a scenario, for evaluation only | `fleet_variants`, `stress_variants`, `water_sensitivity` |
 | Identity | Hashes that bind scenarios, weights and reports | `identity`, `policy_artifact`, `experiment_catalog` |

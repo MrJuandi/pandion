@@ -107,6 +107,7 @@ The [corrected training launcher](../experiments/corrected-family/README.md#inpu
 | `--team separate`, `--blind-team` | [One network per aircraft, or inputs that hide the other one](#teams) (D-137) |
 | `--vine-states 4 --vine-actions 4` | Branched advantages (D-85). They need `--gamma 1.0` and `--rollout-envs 1`. `--vine-weighting remaining` (D-88) and `--vine-allocation growth` (D-89) were tried and did not help |
 | `--reward-reference heuristic` | Reward as hectares saved over a rule in the same scenario (D-81) |
+| `--vary-weather` | Another synthetic wind and other moisture in each training episode, inside the range of the family (D-169). Selection and test fires do not change |
 | `--augment`, `--scenario-weights FILE.json` | Turned and mirrored copies (D-65); fires drawn with other weights (D-103) |
 | `--ppo-epochs`, `--minibatches`, `--gae-lambda`, `--target-kl`, `--entropy-coef`, `--entropy-coef-final`, `--reward-scaling`, `--lr` | The learning itself. The defaults are an older single-step update; the script sets the ones used |
 | `--device mps` | `cpu`, `mps`, `cuda` or `auto` |

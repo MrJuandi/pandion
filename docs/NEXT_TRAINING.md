@@ -56,6 +56,7 @@ One change at a time, with its criterion written before training.
 | 3 | **The corrected family** ([detail](#step-3-in-detail)). **Done, criterion not met: the three seeds average 0.07 ha more than the rule** | 6 h 48 min for three seeds of 500 updates, plus the maps | At least 1 ha less than the finishing rule on corrected selection cases, with the same sign in all three seeds |
 | 4 | **New difficult fires** for the final test, with the [criterion already written](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) | The 704 corrected cases and their images are [ready](NEW_FIRES.md#larger-final-test-2026-12-26). The [program that opens them once](../experiments/final-test/README.md) is written (D-154). Missing: the frozen recipe, its weights and the rehearsal | Needed for any claim, whatever the recipe |
 | 5 | **The corrected baseline** ([detail](#step-5-in-detail)): everything the review of 2026-12-26 found, corrected, and 700 updates. **Done, criterion met: 0.79 ha less than the rule** | 9 h 31 min for three seeds together | Its own criterion, on ten areas set apart |
+| 6 | **Another hour in each episode** ([detail](#step-6-in-detail)): step 5 with `--vary-weather` | About 5 hours for three seeds together, the time of the last training of this size | Its own criterion, on the same ten areas |
 
 ### Step 1 in detail
 
@@ -192,6 +193,22 @@ OUT=runs/corrected-baseline-20261226/policy UPDATES=700 python experiments/train
 - **What it does not say:** which of the changes helped, or that the networks beat the rule on other fires. The final test stays closed.
 
 Checked: 41 training areas and 1,312 cases, none of the ten areas among them, the commit of the three reports, and that each network, flown again on the selection fires, repeats the mean that its training recorded at updates 650, 675 and 700. Records: `runs/corrected-baseline-20261226/comparison` (`fly.py`, `rows.json`, `summary.py`, `summary.txt`).
+
+### Step 6 in detail
+
+Written on 2026-12-28, before training.
+
+**What.** Step 5 again, from scratch and with the same seeds (42, 43, 44), cases, images, maps and 700 updates. The only change of recipe is `--vary-weather` (D-169): each episode has a new wind and other moisture. The fires that select and compare do not change.
+
+**What it is for.** The networks of step 5 lead the rule by 1.8 ha where they trained and by 0.8 on the ten areas set apart. Part of that may be memory of 1,312 cases that always repeat the same hour; it is not shown.
+
+**How to know if it worked,** fixed before starting. Weights of update 700 on the 185 growing cases of the ten comparison areas: mean of each area, then of the ten, then of the three seeds.
+
+- **Main measure:** these networks minus those of step 5 with the same seed. Varying the weather is better if the mean is −0.5 ha or less and at least two seeds are below 0; worse, the same the other way. Anything else is no difference shown, and the recipe of step 5 stays.
+- **Second measure:** the same condition against `finish_limited_heuristic`.
+- **Also reported, without deciding:** t intervals over areas, all 320 cases, the four selection fires and the weights of updates 650 and 675.
+
+**What it cannot see.** Ten areas do not show differences much smaller than 1 ha, and they have already compared other networks. Nothing is tuned on them. The final test stays closed.
 
 ### An idea that needs a decision first
 
