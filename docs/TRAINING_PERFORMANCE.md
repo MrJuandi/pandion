@@ -10,6 +10,14 @@ This change is integrated with `7d969f8`, which already includes D-64–D-68: a 
 
 Post-integration verification ran `OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m unittest discover -s tests -v`: **320 tests in 40.313 s, OK, four skipped** for absent external/local data. Coverage includes augmentation, slot features, forced-step skipping, all-forced episodes and reuse of the collector for periodic best-checkpoint selection. The two-update MPS CLI below was exercised again with eight environments/four workers, original 320×320 RGB/thermal inputs and checkpoint chunks of 8. Its update logs were 11.7 s and 9.6 s; final loss was 0.149616, all 44 saved tensors were finite and development evaluation rejected zero orders. These are integration checks, not a controlled speed or policy-quality comparison against `7d969f8`. After the rebase onto `ca9e05e` and the mixed-shape grouping, `OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m unittest discover -s tests` ran 331 tests, OK, four skipped; the MPS CLI was not re-run. Artifacts are ignored under `runs/pr-integration-20261005/cli/`.
 
+## OpenBLAS threads in parallel evaluation
+
+On 2026-12-27, `pandion.headline_eval evaluate` with six workers ran **5.80× faster** (median of three paired runs, range 5.61–5.98×) with the one-thread default than on main `de699b2`, with neither thread variable set at launch. All six result row digests matched. The test used 30 corrected-baseline development scenarios and the seed-42 update-700 checkpoint on an M3 Pro on battery in Low Power Mode (NumPy 1.26.4, PyTorch 2.14.0).
+
+In one paired run, `pandion.fleet_metrics` on six development cases with three workers ran 3.63× faster with identical rows. With one process, the same default took 4.39× as long for a dense 2,048 × 2,048 float32 multiply and 1.15× as long for the learned-speed network forward pass on 65,536 feature rows. A synthetic least-squares step on 16,384 × 512 float32 features ran 1.28× faster. These single-process ratios use medians of three trials with ten calls per trial.
+
+The training scripts already select one OpenBLAS thread through `OMP_NUM_THREADS=1`, so this change gives them no training speedup.
+
 ## Findings and recommendation
 
 The recent image/thermal, recurrent, parametric, two-aircraft runs already use Apple MPS. Their recorded update durations explain the reported hours of training. Merely enabling the GPU is not a new acceleration for those runs.
