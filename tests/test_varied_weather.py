@@ -5,6 +5,7 @@ import random
 import unittest
 from unittest.mock import patch
 
+from pandion.augmentation import NUM_TRANSFORMS, augment_scenario, transform_vector
 from pandion.geographic_family import build_synthetic_cems_fixture, canonical_hash, generate_geographic_scenario
 from pandion.geographic_integrated import run_geographic_integrated
 from pandion.multi_ignition_family import derive_scenario
@@ -50,6 +51,16 @@ class NewFiresTests(unittest.TestCase):
             self.assertEqual({(r, c) for r, row in enumerate(copy["fire"]["burn_mask"]) for c, lit in enumerate(row) if lit}, set(foci))
             self.assertTrue(all(max(abs(a - c), abs(b - d)) >= 6 for a, b in foci for c, d in foci if (a, b) != (c, d)))
         self.assertGreater(run_geographic_integrated(new_fires(case, 3), policy="heuristic")["affected_area_ha"], 0)
+
+    def test_the_record_of_a_turned_copy_says_where_its_fires_are(self):
+        case = vary_weather(new_fires(scenario(), 3), 5)
+        self.assertEqual(case["provenance"]["assumptions"]["initial_state"], "synthetic_multi_focus_anywhere_on_the_map")
+        wind = case["environment"]["synthetic_wind"]["base_wind_to_m_s"]
+        for t in range(NUM_TRANSFORMS):
+            copy = augment_scenario(case, t)
+            foci = {tuple(f["centre_row_col"]) for f in copy["provenance"]["foci"]}
+            self.assertEqual({(r, c) for r, row in enumerate(copy["fire"]["burn_mask"]) for c, lit in enumerate(row) if lit}, foci)
+            self.assertEqual(copy["environment"]["synthetic_wind"]["base_wind_to_m_s"], list(transform_vector(wind, t)))
 
     def test_a_map_with_little_ground_keeps_its_fires(self):
         case = scenario()

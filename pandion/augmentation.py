@@ -109,6 +109,11 @@ def augment_scenario(scenario: dict[str, Any], t: int) -> dict[str, Any]:
         station = segment.get("station_weather")
         if station and station.get("wind_from_deg") is not None:
             station["wind_from_deg"] = _wind_from_deg(float(station["wind_from_deg"]), t)
+    synthetic = environment.get("synthetic_wind")
+    if synthetic and synthetic.get("base_wind_to_m_s") is not None:
+        synthetic["base_wind_to_m_s"] = list(transform_vector(synthetic["base_wind_to_m_s"], t))
+    for focus in (out.get("provenance") or {}).get("foci") or []:
+        focus["centre_row_col"] = list(transform_cell(*focus["centre_row_col"], t, rows, cols))
 
     def utm(point: list[float]) -> list[float]:
         x, y = transform_point(float(point[0]) - x0, float(point[1]) - y0, t, width, height)

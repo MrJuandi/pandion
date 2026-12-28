@@ -38,6 +38,7 @@ def new_fires(scenario: dict, seed: int) -> dict:
         foci=[{"centre_row_col": [r, c], "radius_cells": 0} for r, c in foci], initial_burned_cells=len(foci),
         foci_sampling="any cell of the map with burnable ground around it; not reported ignition origins",
         new_fires={"seed": seed, "source_scenario_hash": scenario["scenario_hash"], "note": "training-only copy with other fires"})
+    out["provenance"].setdefault("assumptions", {})["initial_state"] = "synthetic_multi_focus_anywhere_on_the_map"
     out.pop("scenario_hash")
     out["scenario_hash"] = canonical_hash(out)
     return out
