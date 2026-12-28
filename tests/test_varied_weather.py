@@ -8,7 +8,7 @@ from unittest.mock import patch
 from pandion.geographic_family import build_synthetic_cems_fixture, canonical_hash, generate_geographic_scenario
 from pandion.geographic_integrated import run_geographic_integrated
 from pandion.multi_ignition_family import derive_scenario
-from pandion.varied_weather import vary_weather
+from pandion.varied_weather import new_fires, vary_weather
 
 try:
     import torch
@@ -25,6 +25,51 @@ def scenario():
     parent.pop("scenario_hash")
     parent["scenario_hash"] = canonical_hash(parent)
     return derive_scenario(parent, 0, corrected=True)
+
+
+class NewFiresTests(unittest.TestCase):
+    def test_only_the_fires_and_the_labels_change(self):
+        case = scenario()
+        before = deepcopy(case)
+        copy = new_fires(case, 7)
+        self.assertEqual(case, before)
+        self.assertNotEqual(copy["fire"].pop("burn_mask"), before["fire"].pop("burn_mask"))
+        self.assertEqual(copy["scenario_hash"], new_fires(case, 7)["scenario_hash"])
+        self.assertNotEqual(copy["scenario_hash"], new_fires(case, 8)["scenario_hash"])
+        for item in (before, copy):
+            for key in ("scenario_id", "scenario_hash", "provenance"):
+                item.pop(key)
+        self.assertEqual(copy, before)
+
+    def test_the_fires_are_apart_and_on_burnable_ground(self):
+        case = scenario()
+        for seed in range(30):
+            copy = new_fires(case, seed)
+            foci = [tuple(f["centre_row_col"]) for f in copy["provenance"]["foci"]]
+            self.assertTrue(2 <= len(foci) <= 4)
+            self.assertEqual({(r, c) for r, row in enumerate(copy["fire"]["burn_mask"]) for c, lit in enumerate(row) if lit}, set(foci))
+            self.assertTrue(all(max(abs(a - c), abs(b - d)) >= 6 for a, b in foci for c, d in foci if (a, b) != (c, d)))
+        self.assertGreater(run_geographic_integrated(new_fires(case, 3), policy="heuristic")["affected_area_ha"], 0)
+
+    def test_a_map_with_little_ground_keeps_its_fires(self):
+        case = scenario()
+        case["fire"]["fuel_grid"] = [[0] * 40 for _ in range(40)]
+        self.assertIs(new_fires(case, 1), case)
+
+    @unittest.skipIf(torch is None, "PyTorch not installed")
+    def test_training_starts_the_fires_elsewhere(self):
+        from pandion.geographic_ppo import train_geographic_ppo
+        seen = []
+
+        def note(case, seed):
+            seen.append(seed)
+            return new_fires(case, seed)
+
+        random.seed(0)
+        with patch("pandion.varied_weather.new_fires", note):
+            train_geographic_ppo([scenario()], updates=2, episodes_per_update=2, new_fires=True, vary_weather=True,
+                                 input_mode="cells", action_mode="parametric")
+        self.assertEqual(len(set(seen)), 4)
 
 
 class VariedWeatherTests(unittest.TestCase):

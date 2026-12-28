@@ -939,6 +939,7 @@ def train_geographic_ppo(
     image_checkpoint_chunk: int | None = None,
     augment: bool = False,
     vary_weather: bool = False,
+    new_fires: bool = False,
     slot_features: bool = False,
     drop_distances: Any = (0,),
     selection_scenarios: list[dict[str, Any]] | None = None,
@@ -1192,23 +1193,29 @@ def train_geographic_ppo(
                 rollout_workers, mp_context=multiprocessing.get_context("spawn")))
 
         def draw_scenarios() -> list[dict]:
-            """The fires of an update, turned or mirrored with ``augment`` and with another hour with ``vary_weather``."""
+            """The fires of an update, turned or mirrored with ``augment``, with another hour with ``vary_weather`` and
+            started elsewhere with ``new_fires``."""
             if scenario_weights:  # D-103: oversample some training fires; unlisted ones weigh 1
                 chosen = random.choices(dev_scenarios, k=episodes_per_update, weights=[
                     float(scenario_weights.get(sc["scenario_id"], 1.0)) for sc in dev_scenarios])
             else:
                 chosen = [random.choice(dev_scenarios) for _ in range(episodes_per_update)]
-            if augment or vary_weather:
+            if augment or vary_weather or new_fires:
                 from .augmentation import NUM_TRANSFORMS, augment_scenario
-                from .varied_weather import vary_weather as another_hour
+                from .varied_weather import new_fires as other_fires, vary_weather as another_hour
                 keys = [(sc["scenario_id"], random.randrange(NUM_TRANSFORMS) if augment else 0,
-                         random.randrange(2 ** 31) if vary_weather else None) for sc in chosen]
+                         random.randrange(2 ** 31) if vary_weather else None,
+                         random.randrange(2 ** 31) if new_fires else None) for sc in chosen]
                 # Only the last draw is kept: the next update asks again for the fires it looked ahead to.
                 drawn: dict[tuple, dict[str, Any]] = {}
                 for sc, key in zip(chosen, keys):
                     if key not in drawn:
-                        drawn[key] = augmented[key] if key in augmented else augment_scenario(
-                            sc if key[2] is None else another_hour(sc, key[2]), key[1])
+                        if key in augmented:
+                            drawn[key] = augmented[key]
+                            continue
+                        episode = sc if key[3] is None else other_fires(sc, key[3])
+                        episode = episode if key[2] is None else another_hour(episode, key[2])
+                        drawn[key] = augment_scenario(episode, key[1])
                 augmented.clear()
                 augmented.update(drawn)
                 chosen = [augmented[key] for key in keys]
@@ -1467,6 +1474,8 @@ def main() -> None:
                         help="train on random rotations/mirrors of each scenario (D-65)")
     parser.add_argument("--vary-weather", action="store_true",
                         help="give each training episode a new synthetic wind and other moisture (D-169)")
+    parser.add_argument("--new-fires", action="store_true",
+                        help="start the fires of each training episode in other cells of its map (D-170)")
     parser.add_argument("--drop-distances", type=int, nargs="+", default=[0],
                         help="parametric drops may aim these many cells beyond the front (D-79); default 0 only")
     parser.add_argument("--slot-features", action="store_true",
@@ -1627,7 +1636,7 @@ def main() -> None:
                    "entropy_coef": args.entropy_coef, "entropy_coef_final": args.entropy_coef_final,
                    "skip_forced": args.skip_forced, "drop_bonus_per_cell": args.drop_bonus,
                    "rollout_workers": args.rollout_workers, "augment": args.augment,
-                   **({"vary_weather": True} if args.vary_weather else {}),
+                   **({"vary_weather": True} if args.vary_weather else {}), **({"new_fires": True} if args.new_fires else {}),
                    "slot_features": args.slot_features, "eval_every": args.eval_every,
                    "image_checkpoint_chunk": args.image_checkpoint_chunk, "gamma": args.gamma,
                    "reward_reference": args.reward_reference,
@@ -1657,7 +1666,7 @@ def main() -> None:
                      "slot_features": args.slot_features, "skip_forced": args.skip_forced,
                      "updates": args.updates, "episodes_per_update": args.episodes_per_update,
                      "training_settings": {"learning_rate": args.lr, "augment": args.augment,
-                                           **({"vary_weather": True} if args.vary_weather else {}),
+                                           **({"vary_weather": True} if args.vary_weather else {}), **({"new_fires": True} if args.new_fires else {}),
                          "drop_bonus_per_cell": args.drop_bonus, "eval_every": args.eval_every,
                          **({"async_selection": True} if args.async_selection else {}),
                          "image_checkpoint_chunk": args.image_checkpoint_chunk,

@@ -1,4 +1,4 @@
-"""Another hour for a training fire: a new wind and other moisture on the same map, fires and aircraft.
+"""Another hour, or other fires, for a training episode on the same map with the same aircraft.
 
 A long training meets each fire many times, always with the same wind. These copies draw the weather again as the
 scenario family does, so an episode almost never repeats. Training only. The hours stay inside the range of the family.
@@ -10,12 +10,37 @@ from math import cos, radians, sin
 import random
 
 from .geographic_family import canonical_hash
-from .multi_ignition_family import DIRECTION_STEP_DEG, shifting_wind
+from .ignition_family import ignition_candidates
+from .multi_ignition_family import DIRECTION_STEP_DEG, FOCI_RANGE, sample_foci, shifting_wind
 
 SPEED = (0.8, 1.25)  # factor on the usual wind speed of the scenario
 MOISTURE_STEP = 0.015  # half the distance between the moisture levels of the family
 DEAD_1H = (0.03, 0.12)  # driest and wettest of those levels
 MOISTURE_PER_DEAD_1H = {"dead_1h": 1, "dead_10h": 1, "dead_100h": 1, "dead_herbaceous": 1, "live_herbaceous": 10, "live_woody": 10}
+
+
+def new_fires(scenario: dict, seed: int) -> dict:
+    """Copy of ``scenario`` with two to four one-cell fires that start in other places (D-170).
+
+    The family starts them inside the area that Copernicus mapped as burned, which its cases do not keep. Here they
+    start in any cell of the map with burnable ground around it, as far apart as in the family."""
+    rng = random.Random(f"{scenario['scenario_hash']}:fires:{seed}")
+    fuel = scenario["fire"]["fuel_grid"]
+    foci = sample_foci(ignition_candidates({"fuel_grid": fuel, "burn_mask": [[True] * len(row) for row in fuel]}),
+                       rng.randint(*FOCI_RANGE), rng)
+    if len(foci) < FOCI_RANGE[0]:  # too little burnable ground
+        return scenario
+    out = deepcopy(scenario)
+    started = set(foci)
+    out["fire"]["burn_mask"] = [[(r, c) in started for c in range(len(row))] for r, row in enumerate(fuel)]
+    out["scenario_id"] = f"{scenario['scenario_id']}-fires{seed}"
+    out["provenance"].update(
+        foci=[{"centre_row_col": [r, c], "radius_cells": 0} for r, c in foci], initial_burned_cells=len(foci),
+        foci_sampling="any cell of the map with burnable ground around it; not reported ignition origins",
+        new_fires={"seed": seed, "source_scenario_hash": scenario["scenario_hash"], "note": "training-only copy with other fires"})
+    out.pop("scenario_hash")
+    out["scenario_hash"] = canonical_hash(out)
+    return out
 
 
 def vary_weather(scenario: dict, seed: int) -> dict:
