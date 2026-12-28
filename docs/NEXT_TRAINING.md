@@ -1,6 +1,6 @@
 # The next training: a proposal
 
-**Status on 2026-12-27: step 1 succeeded with its three seeds, and trainings use 500 updates from now on ([result](#step-1-in-detail)). The three seeds of [step 3](#step-3-in-detail), with the corrected physics, tie with the finishing rule, so that step did not succeed. After a full review, [step 5](#step-5-in-detail) met its criterion on ten areas set apart: 0.79 ha less than the rule. The margin is small and changes a lot between areas, so it is a reason to go on, not a proof. [Step 2](../experiments/teams/README.md#results) showed no difference between one network for both aircraft and one for each, so one stays. No training is running.** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
+**Status on 2026-12-28: step 1 succeeded with its three seeds, and trainings use 500 updates from now on ([result](#step-1-in-detail)). The three seeds of [step 3](#step-3-in-detail), with the corrected physics, tie with the finishing rule, so that step did not succeed. After a full review, [step 5](#step-5-in-detail) met its criterion on ten areas set apart: 0.79 ha less than the rule. The margin is small and changes a lot between areas, so it is a reason to go on, not a proof. [Step 2](../experiments/teams/README.md#results) showed no difference between one network for both aircraft and one for each, so one stays. An [experiment that started from the rule](../experiments/rule-start/README.md) is recorded but not followed: the networks have to learn by themselves (D-168). No training is running (2026-12-28).** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
 (D-126) ended "not clear" and does not change the order.
 
 ## What is known
@@ -205,5 +205,8 @@ Checked: 41 training areas and 1,312 cases, none of the ten areas among them, th
 - Maps fitted with turned copies: not yet (D-140).
 - The same recipe with 500 updates, the corrected physics and 23 more areas: it [ties with the rule](#step-3-in-detail).
 - One network for each aircraft on the corrected baseline: [no difference shown](../experiments/teams/README.md#results) (D-166).
+- Making the networks go first to the fire that grows most: [it does not help](EVALUATION.md#where-the-networks-lose-to-the-rule-2026-12-27).
+
+**Tried and set aside by choice:** [starting from the rule](../experiments/rule-start/README.md). Every training starts from scratch (D-168).
 
 The curves and the number of areas are in `runs/training-curves-20261225` (`curves.py`, `power.py` and their outputs).
