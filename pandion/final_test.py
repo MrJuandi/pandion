@@ -44,6 +44,7 @@ T975 = (12.7062047361747, 4.30265272969614, 3.18244630528371, 2.77644510519779,
 SUCCESS = "The networks met the final-test criterion against the finishing rule."
 LESS = "The networks burned less than the finishing rule but did not meet the final-test criterion."
 NO_ADVANTAGE = "The final test did not establish an advantage over the finishing rule."
+FAILED_FLIGHTS = "Some flights failed, so the criterion is not met and the test compares nothing."
 
 
 def t_interval(values: list[float]) -> dict:
@@ -81,7 +82,7 @@ def score(rows: list[dict]) -> dict:
     rows = sorted(rows, key=lambda row: row["scenario_id"])
     failures = {row["scenario_id"]: row["errors"] for row in rows if row.get("errors")}
     if failures:
-        return {"n": len(rows), "primary": False, "sentence": NO_ADVANTAGE, "failed_flights": failures}
+        return {"n": len(rows), "primary": False, "sentence": FAILED_FLIGHTS, "failed_flights": failures}
 
     seeds = sorted(rows[0]["networks"])
     if not seeds:
@@ -119,7 +120,8 @@ def score(rows: list[dict]) -> dict:
     deciding_summary = summarize(deciding)
     primary_stats = deciding_summary["network_minus_ha"][BASELINE]["areas"]
     estimate, (_, upper) = primary_stats["mean_ha"], primary_stats["ci95_ha"]
-    primary = estimate <= -1.0 and upper < 0
+    # A mean of exactly -1 ha meets the margin, whatever the float rounding of its thirds.
+    primary = round(estimate, 9) <= -1.0 and upper < 0
     sentence = SUCCESS if primary else LESS if estimate < 0 else NO_ADVANTAGE
     return {"n": len(rows), "n_deciding": len(deciding), "primary": primary, "sentence": sentence,
             "deciding": deciding_summary, "all_cases": summarize(cases),
@@ -305,6 +307,9 @@ def _fly_case(item: tuple) -> dict:
         except (MemoryError, OSError):
             raise
         except Exception as exc:
+            cause = exc.__cause__ or exc.__context__
+            if isinstance(cause, OSError):  # Such as an image that could not be read: a machine fault, not a flight.
+                raise cause
             row["errors"][label] = f"{type(exc).__name__}: {exc}"
 
     def rule(label: str, policy: str, candidates: str | None) -> None:
@@ -353,9 +358,23 @@ def _configure(inputs: Inputs, scenarios: list[dict]) -> list[dict]:
     return with_water_model(with_fleet(scenarios, config["fleet_size"]), config.get("water_model", {}))
 
 
+def _check_files(images: Path, cases: list[dict]) -> None:
+    """Refuse a case that the simulator would refuse, or whose image is missing or of another place."""
+    from .imagery_acquire import read_imagery_manifest, validate_activation_images
+    from .scenario_check import check_scenario
+
+    for case in cases:
+        check_scenario(case)
+    sources = read_imagery_manifest(images)["activations"]
+    missing = sorted({case["activation_id"] for case in cases} - set(sources))
+    _require(not missing, "areas without an image: " + ", ".join(missing))
+    validate_activation_images(images, sources, cases)
+
+
 def _check_setup(inputs: Inputs, scenarios: list[dict]) -> None:
     """Check every case as it would be flown, before the first flight."""
-    for case in _configure(inputs, scenarios):
+    cases = _configure(inputs, scenarios)
+    for case in cases:
         water, fire = case.get("water_model", {}), case.get("fire", {})
         for right, message in (
                 (case.get("aircraft", {}).get("fleet_size") == FLEET_SIZE, f"{FLEET_SIZE} aircraft"),
@@ -365,6 +384,7 @@ def _check_setup(inputs: Inputs, scenarios: list[dict]) -> None:
                 (fire.get("spread_distance") == "along_slope", "fire.spread_distance along_slope"),
                 (water.get("record_held_burning_drops") is True, "water_model.record_held_burning_drops")):
             _require(right, f"{case['scenario_id']}: the test needs {message}")
+    _check_files(inputs.images, cases)
 
 
 def _fly(inputs: Inputs, scenarios: list[dict], workers: int) -> list[dict]:
