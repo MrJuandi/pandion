@@ -1,8 +1,19 @@
 # Pandion final test
 
 The [final test](../../docs/NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25)
-uses 704 corrected cases across 22 mapped areas (32 per area). It has not been opened or rehearsed.
-The frozen recipe is still pending. The case family is in `runs/final-test-22-20261226`, with the 64 rehearsal cases in its `training` folder. The 704 final-test cases share one manifest in `final-test`. The imagery for a recipe that uses images is in `runs/final-test-22-images-20261226/px4`. Its manifest covers the 22 final areas and the two rehearsal areas.
+uses 704 corrected cases across 22 mapped areas (32 per area). It has been rehearsed and not opened (2026-12-29).
+
+## The frozen recipe (2026-12-29)
+
+[`recipe.json`](recipe.json) fixes the three networks of [step 8](../../docs/NEXT_TRAINING.md#step-8-in-detail), seeds 42, 43 and 44, with their weights of **update 700**: the ones compared with the rule on the ten areas set apart, as written before that training (D-172). The weights each training selected are others (updates 625, 675 and 500). They were chosen on the four selection fires, and the written criterion did not use them.
+
+**Rehearsal.** 64 cases of EMSR678 and EMSR812, in 21 s with 8 processes, without failures. The 32 cases of EMSR678 had been flown in the comparison of step 8: the rule and the three networks repeat the 128 burned areas. The networks burn less than the rule in both areas (−2.28 and −4.50 ha), which says nothing about the test: they trained on EMSR812, and EMSR678 is one of the ten areas already compared.
+
+The rehearsal stays valid while the code of `pandion/`, Python, the packages and the recipe do not change. If any of them changes, rehearse again.
+
+## Cases, criterion and commands
+
+The case family is in `runs/final-test-22-20261226`, with the 64 rehearsal cases in its `training` folder. The 704 final-test cases share one manifest in `final-test`. The imagery for a recipe that uses images is in `runs/final-test-22-images-20261226/px4`. Its manifest covers the 22 final areas and the two rehearsal areas.
 
 A case counts if its fire grows by more than 10 ha in the no-aircraft flight.
 Subtract the finishing rule's final burned area from the mean final burned area
@@ -19,7 +30,7 @@ All input paths in the recipe are relative to `--runs`, which defaults to
 
 | Field | Contents |
 |---|---|
-| `checkpoints` | At least one seed label, each with a checkpoint `path` and `sha256`, and a `training_report` with the `path` and `sha256` of the report of that training |
+| `checkpoints` | At least one seed label, each with a checkpoint `path` and `sha256` (the selected weights, or one of the last evaluations that the report lists, at the same update in every seed), and a `training_report` with the `path` and `sha256` of the report of that training |
 | `learned_maps` | The reports' `learned_speed`, `learned_hold` and `learned_burn` entries when used, each with a `path` and `sha256`. Use an empty object if there are none. |
 | `images` | Directory `path` and a `files` object mapping `sources.json` and every listed array filename to its SHA-256 |
 | `family` | Path to the corrected family root and a `manifests` object mapping `training` and `final-test` to the SHA-256 of their respective `manifest.json`. These manifests pin the individual case hashes. |

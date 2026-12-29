@@ -26,7 +26,7 @@ Written on 2026-12-24, last changed on 2026-12-29. Differences are hectares burn
 | Do those networks beat the finishing rule on the ten areas? | **Not established.** The mean lead doubles, but the interval includes zero | −1.67 [−4.09, +0.76] and −1.70 [−4.00, +0.60] ([detail](NEXT_TRAINING.md#step-8-in-detail)) |
 | Is one network for each aircraft better than one for both? | **No difference shown** on the same ten areas, so the single network stays | +0.21 [−2.24, +2.67] for separate networks; +2.04 and −1.61 for the two seeds ([detail](../experiments/teams/README.md#results)) |
 | Do the networks of the corrected baseline keep their place against the rule with stronger wind, drier fuel, failed drops or one aircraft less? | **No change shown** in any of 15 conditions, with wide intervals | From −1.05 to +1.75 ha; the worst is wind × 1.5, +1.75 [−1.50, +5.00] ([detail](#do-the-networks-hold-in-other-conditions-2026-12-27)) |
-| Do the networks beat the finishing rule on the new difficult areas? | **Untested.** The one-time final test is closed | [22 areas, 704 cases](NEW_FIRES.md#larger-final-test-2026-12-26) (D-163) |
+| Do the networks beat the finishing rule on the new difficult areas? | **Untested.** The one-time final test is closed; its networks are fixed (D-172) | [22 areas, 704 cases](NEW_FIRES.md#larger-final-test-2026-12-26) (D-163) |
 | Would any of this hold on a real fire? | **Unknown.** The fire and water models were never validated for it | [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md) |
 
 The intervals of the first, third and fourth rows resample mapped areas and training seeds; the second, mapped areas; the fifth, starting configurations. Those of the ten areas set apart are t intervals over areas.
