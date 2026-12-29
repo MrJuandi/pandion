@@ -251,7 +251,8 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 @media(max-width:640px){
   :root{--tl:96px}
   .topbar{padding:0 14px 12px}
-  .main-nav{order:3;flex:1 1 100%;gap:18px;overflow-x:auto}
+  .main-nav{order:3;flex:1 1 100%;flex-wrap:wrap;gap:0 18px;height:auto}
+  .nav-link{min-height:44px}
   .header-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px;order:4;margin-top:10px}
   .scenario-field{grid-column:1/-1}
   .policy-field:has(+[hidden]){grid-column:1/-1}
@@ -277,6 +278,12 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
   .environment-values{grid-template-columns:repeat(2,minmax(0,1fr))}
   .environment-foot{display:block}.environment-foot p{max-width:none;text-align:left!important;margin-top:6px}
   .provenance-grid{grid-template-columns:1fr}
+}
+@media(max-width:400px){
+  .header-controls{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:340px){
+  .cam-btn{padding-inline:7px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 .sw-limit{border:1px dashed #cbd5e1;background:transparent}
