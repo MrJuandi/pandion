@@ -229,7 +229,7 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 
 /* ------------------------------------------------------------------ Responsive */
 @container map (max-width:900px){.map-attribution{max-width:28%}.cam-btn{padding:6px 10px}}
-@container map (max-width:700px){.map-attribution{right:auto;left:12px;bottom:calc(var(--tl) + 58px);max-width:58%}.map-scale{bottom:calc(var(--tl) + 60px)}.map-heading #hud-conditions{display:none}.map-heading b{font-size:15px}}
+@container map (max-width:700px){.map-attribution{right:auto;left:12px;bottom:calc(var(--tl) + 58px);max-width:58%;white-space:normal}.map-panels.comparing~.map-attribution{bottom:calc(var(--tl) + 84px)}.map-scale{bottom:calc(var(--tl) + 60px)}.map-heading #hud-conditions{display:none}.map-heading b{font-size:15px}}
 @media(max-width:1240px){.time-step{display:none}}
 @media(max-width:1120px){
   :root{--topbar:98px}
