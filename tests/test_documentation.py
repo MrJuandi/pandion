@@ -4,6 +4,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shlex
 import subprocess
+import tomllib
 import unittest
 from urllib.parse import unquote
 
@@ -203,6 +204,16 @@ class DocumentationTests(unittest.TestCase):
         self.assertGreater(len(_commands(usage)), 30)
         self.assertEqual([], [(name, option) for name, text in self.texts.items() for option in _unknown_options(text)])
         self.assertEqual(KNOWN_OPTIONS, _unknown_options_in_prose(usage))
+
+    def test_quick_start_names_a_supported_python(self):
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        major_minor = re.match(r">=(\d+\.\d+)", project["requires-python"]).group(1)
+        readme_quick_start = self.texts["README.md"].split("## Try it", 1)[1].split("###", 1)[0]
+        guide_quick_start = self.texts["docs/GETTING_STARTED.md"].split("## 1. First replay", 1)[1].split("## 2.", 1)[0]
+        self.assertIn(f"Python {major_minor}", readme_quick_start)
+        for section in (readme_quick_start, guide_quick_start):
+            for module in ("pandion.integrated", "pandion.viewer"):
+                self.assertIn(f"python{major_minor} -m {module} ", section)
 
     def test_cited_decisions_exist(self):
         recorded = set(re.findall(r"^\| (D-\d+) \|", self.texts["docs/DECISIONS.md"], flags=re.M))

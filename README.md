@@ -49,14 +49,14 @@ Inside this simulator, with three networks trained from different random seeds (
 
 ## Try it in two minutes
 
-With Git and Python 3, no extra packages:
+With Git and Python 3.12, no extra packages:
 
 ```sh
 git clone https://github.com/MrJuandi/pandion.git
 cd pandion
 mkdir -p runs
-python3 -m pandion.integrated examples/synthetic_integrated.json --policy heuristic --output runs/integrated-heuristic.json
-python3 -m pandion.viewer runs/integrated-heuristic.json --output runs/heuristic-viewer.html
+python3.12 -m pandion.integrated examples/synthetic_integrated.json --policy heuristic --output runs/integrated-heuristic.json
+python3.12 -m pandion.viewer runs/integrated-heuristic.json --output runs/heuristic-viewer.html
 ```
 
 Open `runs/heuristic-viewer.html` in a browser. This invented fire uses a simpler simulator than the results. [GETTING_STARTED.md](docs/GETTING_STARTED.md) goes on to that one (Python 3.12 and a C compiler).
