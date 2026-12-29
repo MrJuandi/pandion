@@ -24,6 +24,7 @@ Each experiment has its own page:
 | [ceiling](../experiments/ceiling/README.md) | How much less could burn, and can a network learn it? |
 | [corrected-family](../experiments/corrected-family/README.md) | Do the rules keep their order with the corrected physics? |
 | [teams](../experiments/teams/README.md) | One network for both aircraft or one for each? |
+| [practice](../experiments/practice/README.md) | How should a network practise to learn more from the same fires? |
 | [rule-start](../experiments/rule-start/README.md) | Experimental, not followed: does it help to start by copying the rule? |
 | [final-test](../experiments/final-test/README.md) | The program that opens the final test once |
 

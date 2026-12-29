@@ -106,6 +106,34 @@ def leave_one_out_advantages(returns: list[float]) -> list[float]:
     return [r - (total - r) / (count - 1) for r in returns]
 
 
+def policy_advantages(actions: list[int], log_probs: list[float], returns: list[float]) -> list[float]:
+    """A_i = R_i - what the policy itself expects among the distinct tested actions (D-170).
+
+    With actions that the policy would not take in the set, the mean of the others is no longer what the policy
+    gets there: an action worse than its own could still look good."""
+    tested = {a: (math.exp(p), r) for a, p, r in zip(actions, log_probs, returns)}
+    weight = sum(p for p, _ in tested.values())
+    if weight <= 0:
+        return leave_one_out_advantages(returns)
+    expected = sum(p * r for p, r in tested.values()) / weight
+    return [r - expected for r in returns]
+
+
+def _sample_actions(log_probs: Any, valid: list[bool], own: int, even: int, seed: int) -> list[int]:
+    """``own`` actions sampled from the policy and ``even`` drawn evenly from all the valid ones, with replacement."""
+    generator = torch.Generator().manual_seed(seed)
+    actions = torch.multinomial(log_probs.exp().cpu(), own, replacement=True, generator=generator).tolist()
+    if even:
+        choices = [a for a, ok in enumerate(valid) if ok]
+        actions += [choices[i] for i in torch.randint(len(choices), (even,), generator=generator).tolist()]
+    return actions
+
+
+def _luck_seeds(seed: int, decision: int, lucks: int) -> list[int]:
+    """Seeds of the later random choices, one per time that each order is followed to the end."""
+    return [_mix(int(seed) + k * 2 ** 31, decision, 1) for k in range(lucks)]
+
+
 def _mix(seed: int, decision: int, stream: int) -> int:
     """Deterministic generator seed (Python's hash of strings varies between processes)."""
     return (int(seed) * 1_000_003 + decision * 2 + stream) % (2 ** 63)
@@ -169,6 +197,8 @@ def vine_episode(
     snapshot: bool = False,
     trail: list | None = None,
     advantages_only: bool = False,
+    even_actions: int = 0,
+    lucks: int = 1,
     **input_options: Any,
 ) -> list[dict[str, Any]]:
     """Branch one collected episode at the decisions ``chosen`` (indices into ``decision_actions``).
@@ -178,6 +208,9 @@ def vine_episode(
     decision, their log-probabilities, and each branch's summed reward from that
     decision to the end of the episode (gamma 1). Identical actions share one
     simulation, since a branch is deterministic given its action and random numbers.
+
+    ``even_actions`` adds that many actions drawn evenly from all the valid ones, which the policy may never take;
+    ``lucks`` follows every action that many times with other random numbers and returns the mean (D-170).
 
     With ``snapshot`` the episode is replayed once and every branch runs in a forked copy
     of the process at its decision, instead of rebuilding and replaying the simulator per
@@ -202,7 +235,8 @@ def vine_episode(
     if snapshot:
         return _vine_episode_forked(model, scenario, decision_actions, chosen, branch_actions, seed,
                                     skip_forced, options, device, trail,
-                                    advantages_only and drop_bonus_per_cell == 0 and _whole_hectares(scenario))
+                                    advantages_only and drop_bonus_per_cell == 0 and _whole_hectares(scenario),
+                                    even_actions, lucks)
 
     # Pass 1: replay the episode up to the last chosen decision to get the policy and
     # recurrent state at each chosen decision.
@@ -222,9 +256,7 @@ def vine_episode(
             logits, next_state = _forward(model, inputs, state)
             if decision in chosen:
                 log_probs = torch.log_softmax(model._masked(logits, mask), dim=-1)[0]
-                generator = torch.Generator().manual_seed(_mix(seed, decision, 0))
-                sampled = torch.multinomial(log_probs.exp().cpu(), branch_actions, replacement=True,
-                                            generator=generator).tolist()
+                sampled = _sample_actions(log_probs, valid, branch_actions, even_actions, _mix(seed, decision, 0))
                 targets[decision] = {"actions": sampled, "log_probs": [float(log_probs[a]) for a in sampled],
                                      "next_state": next_state}
             if decision == last:
@@ -238,9 +270,9 @@ def vine_episode(
     results = []
     for decision in chosen:
         target = targets[decision]
-        crn_seed = _mix(seed, decision, 1)
-        returns_by_action = {a: _branch_return(model, scenario, decision_actions[:decision], a,
-                                               target["next_state"], crn_seed, skip_forced, options, device)
+        returns_by_action = {a: sum(_branch_return(model, scenario, decision_actions[:decision], a,
+                                                   target["next_state"], luck, skip_forced, options, device)
+                                    for luck in _luck_seeds(seed, decision, lucks)) / lucks
                              for a in dict.fromkeys(target["actions"])}
         results.append({"decision": decision, "actions": target["actions"], "log_probs": target["log_probs"],
                         "returns": [returns_by_action[a] for a in target["actions"]]})
@@ -253,7 +285,8 @@ def _whole_hectares(scenario: dict) -> bool:
 
 def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int], chosen: list[int],
                          branch_actions: int, seed: int, skip_forced: bool, options: dict,
-                         device: Any, trail: list | None = None, skip_certain: bool = False) -> list[dict[str, Any]]:
+                         device: Any, trail: list | None = None, skip_certain: bool = False,
+                         even_actions: int = 0, lucks: int = 1) -> list[dict[str, Any]]:
     """``vine_episode`` with one replay: each branch is a forked child of the replaying process."""
     if not hasattr(os, "fork"):
         raise RuntimeError("snapshot branching needs os.fork")
@@ -284,10 +317,7 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
             if decision in wanted:
                 if trail is not None and not results:
                     tensorizer.to_torch(observation)  # builds the tables of the map once, before the copies are made
-                generator = torch.Generator().manual_seed(_mix(seed, decision, 0))
-                sampled = torch.multinomial(log_probs.exp().cpu(), branch_actions, replacement=True,
-                                            generator=generator).tolist()
-                crn_seed = _mix(seed, decision, 1)
+                sampled = _sample_actions(log_probs, valid, branch_actions, even_actions, _mix(seed, decision, 0))
                 remaining_reward = getattr(env, "_remaining_branch_reward", None)
                 settled = remaining_reward() if remaining_reward is not None else None
                 if settled is not None:  # every branch returns it, so none is flown
@@ -296,9 +326,9 @@ def _vine_episode_forked(model: Any, scenario: dict, decision_actions: list[int]
                     returns_by_action = {sampled[0]: 0.0}
                 else:
                     returns_by_action = {
-                        a: _forked_return(lambda a=a: _continue(model, env, mapper, tensorizer, a, next_state,
-                                                                crn_seed, skip_forced, device, answers,
-                                                                tuple(decision_actions[:decision])), answers)
+                        a: sum(_forked_return(lambda a=a, luck=luck: _continue(
+                            model, env, mapper, tensorizer, a, next_state, luck, skip_forced, device, answers,
+                            tuple(decision_actions[:decision])), answers) for luck in _luck_seeds(seed, decision, lucks)) / lucks
                         for a in dict.fromkeys(sampled)}
                 results.append({"decision": decision, "actions": sampled,
                                 "log_probs": [float(log_probs[a]) for a in sampled],

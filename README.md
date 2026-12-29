@@ -20,6 +20,7 @@ Inside this simulator, with three networks trained from different random seeds (
 - They are about as good as **direct attack**, which only drops on burning cells.
 - They are **not shown to beat a two-line rule** that finishes a started cell before a new one, on average, on any set of fires, their training fires included.
 - Three more networks, trained twice as long with a corrected simulator and more areas, [tie with that rule too](docs/NEXT_TRAINING.md#step-3-in-detail) (+0.07 ha, on the fires that choose the weights). The next three, with more corrections and longer training, [burn 0.79 ha less than it](docs/NEXT_TRAINING.md#result-of-step-5-2026-12-27) on ten areas set apart. That met the criterion written before, but the interval over areas [−3.19, +1.61] includes zero.
+- The latest three, which [practise every decision, with new fires and weather in each flight](docs/NEXT_TRAINING.md#step-8-in-detail), burn 0.91 ha less than those and 1.70 ha less than the rule on the same ten areas. Against the rule the interval [−4.00, +0.60] still includes zero.
 - So a network can learn, without being told, to attack much like a good written rule. That it does better is not shown.
 
 **312 scenarios from two Copernicus activations the networks never saw** (EMSR837, nine separate burnt areas, and EMSR590, one; an activation is one request to the Copernicus emergency mapping service). Areas are mean hectares burned after one hour. The networks burned **35.02 ha**. A negative difference means the networks burn less. Intervals are 95 %.

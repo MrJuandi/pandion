@@ -35,6 +35,7 @@ from pandion.vine import (
     allocate_vine_states,
     choose_vine_decisions,
     leave_one_out_advantages,
+    policy_advantages,
     remaining_time_weights,
     vine_episode,
 )
@@ -85,6 +86,41 @@ class TestLeaveOneOutAndChoice(unittest.TestCase):
         first = choose_vine_decisions(50, 6, random.Random(0))
         second = choose_vine_decisions(50, 6, random.Random(0))
         self.assertEqual(first, second)
+
+
+class TestUntriedOrders(unittest.TestCase):
+    """Orders drawn evenly, several lucks and the policy as baseline (D-170)."""
+
+    def test_the_baseline_is_what_the_policy_expects_of_the_distinct_orders(self):
+        got = policy_advantages([5, 5, 7, 9], [math.log(0.6), math.log(0.6), math.log(0.2), math.log(1e-9)], [-4.0, -4.0, -8.0, -1.0])
+        for value, expected in zip(got, (1.0, 1.0, -3.0, 4.0)):
+            self.assertAlmostEqual(value, expected, places=6)
+        self.assertEqual(policy_advantages([5, 5], [-0.1, -0.1], [-4.0, -4.0]), [0.0, 0.0])
+
+    def test_a_good_order_that_the_policy_never_takes_gains_as_much_as_a_likely_one(self):
+        """The push on the score of an order does not depend on how likely the policy finds it."""
+        logits = torch.tensor([8.0, 0.0, -2.0], requires_grad=True)
+        log_probs = torch.log_softmax(logits, 0)
+        old = log_probs.detach()
+        advantages = policy_advantages([0, 2], old[[0, 2]].tolist(), [-5.0, -3.0])
+        (-((log_probs[[0, 2]] - old[[0, 2]]).exp() * torch.tensor(advantages)).sum()).backward()
+        self.assertLess(float(logits.grad[2]), -1.9)
+
+    def test_scaling_without_centering_keeps_the_sign(self):
+        seen = []
+        real = torch.minimum
+        scenario = _scenario()
+        torch.manual_seed(1)
+        model = build_policy_model(scenario, input_mode="cells", action_mode="parametric")
+        records, _ = rollout_geographic(model, scenario, deterministic=False, input_mode="cells")
+        for record in records:
+            record["vine"] = {"action": record["action"].reshape(1), "log_prob": record["log_prob"].reshape(1),
+                              "advantage": torch.tensor([-2.0])}
+        optimizer = torch.optim.Adam(model.parameters())  # made before the patch: it loads more of PyTorch
+        with patch("pandion.geographic_ppo.torch.minimum", side_effect=lambda a, b: seen.append(a.detach()) or real(a, b)):
+            ppo_update_geographic(model, optimizer, records, normalize_advantages=True,
+                                  center_advantages=False)
+        self.assertTrue(torch.allclose(seen[0], torch.full_like(seen[0], -1.0), atol=1e-5))
 
 
 class TestWeightedChoice(unittest.TestCase):
@@ -302,6 +338,22 @@ class TestVineEpisode(unittest.TestCase):
                          [True, True, False, False])
 
     @unittest.skipUnless(hasattr(__import__("os"), "fork"), "needs os.fork")
+    @unittest.skipUnless(hasattr(__import__("os"), "fork"), "needs os.fork")
+    def test_even_orders_and_lucks(self):
+        chosen = [0, len(self.actions) // 2]
+        options = {"branch_actions": 2, "seed": 5, "skip_forced": True, "drop_bonus_per_cell": 0.0, "input_mode": "cells"}
+        fly = lambda **more: vine_episode(self.model, self.scenario, self.actions, chosen, **options, **more)
+        plain, once, twice = fly(), fly(even_actions=6), fly(even_actions=6, lucks=2)
+        self.assertEqual(once, fly(even_actions=6, snapshot=True))
+        self.assertEqual(twice, fly(even_actions=6, lucks=2, snapshot=True))
+        for a, b, c in zip(plain, once, twice):
+            self.assertEqual(b["actions"][:2], a["actions"])  # the policy's own draws do not change
+            self.assertEqual(b["returns"][:2], a["returns"])
+            self.assertEqual(len(b["actions"]), 8)
+            self.assertGreater(len(set(b["actions"])), 2)
+            self.assertTrue(all(self.records[b["decision"]]["mask"][action] for action in b["actions"]))
+            self.assertEqual(c["actions"], b["actions"])
+
     def test_failed_forked_branch_raises(self):
         from pandion.vine import _forked_return
         self.assertEqual(_forked_return(lambda: 2.5), 2.5)
@@ -380,9 +432,9 @@ class TestWorkerBranches(unittest.TestCase):
                 attached, jobs, options = [], [], {"input_mode": "cells", "action_mode": "parametric", "slot_features": True,
                                                    "action_features": True}
 
-                def keep(records, branches, device=None):
+                def keep(records, branches, device=None, **options):
                     attached.append(([int(r["action"]) for r in records], branches))
-                    return attach_vine_samples(records, branches, device)
+                    return attach_vine_samples(records, branches, device, **options)
 
                 def job(count, states, rng, weights=None):
                     jobs.append(choose_vine_decisions(count, states, rng, weights))
@@ -524,6 +576,9 @@ class TestVineTraining(unittest.TestCase):
             "gamma": dict(vine_states=1, vine_actions=2, gamma=0.99),
             "legacy": dict(vine_states=1, vine_actions=2, input_mode="legacy"),
             "allocation": dict(vine_states=1, vine_actions=2, vine_allocation="random"),
+            "even actions": dict(vine_states=1, vine_actions=2, vine_even_actions=-1),
+            "even actions alone": dict(vine_even_actions=2),
+            "lucks": dict(vine_states=1, vine_actions=2, vine_lucks=0),
             "weighting": dict(vine_states=1, vine_actions=2, vine_weighting="late"),
         }
         for name, overrides in cases.items():
@@ -549,6 +604,7 @@ class TestVineSmokeCLI(unittest.TestCase):
                                     "--scenarios-dir", str(root), "--output", str(output),
                                     "--vine-states", "1", "--vine-actions", "2", "--vine-allocation", "growth",
                                     "--vine-weighting", "remaining",
+                                    "--vine-even-actions", "2", "--vine-lucks", "2", "--value-coef", "0",
                                     "--input-mode", "cells", "--action-mode", "parametric"]):
                 random.seed(0)
                 torch.manual_seed(0)
@@ -558,6 +614,9 @@ class TestVineSmokeCLI(unittest.TestCase):
             self.assertEqual(report["ppo"]["vine_actions"], 2)
             self.assertEqual(report["ppo"]["vine_allocation"], "growth")
             self.assertEqual(report["ppo"]["vine_weighting"], "remaining")
+            self.assertEqual(report["ppo"]["vine_even_actions"], 2)
+            self.assertEqual(report["ppo"]["vine_lucks"], 2)
+            self.assertEqual(report["ppo"]["value_coef"], 0.0)
             self.assertTrue(math.isfinite(report["loss"]))
 
 

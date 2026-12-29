@@ -88,7 +88,7 @@ The script sets every option of `pandion.geographic_ppo` and explains its variab
 python -m pandion.geographic_ppo --smoke --synthetic --scenarios-dir runs/synthetic-family
 ```
 
-The [corrected training launcher](../experiments/corrected-family/README.md#inputs-for-training) sets the state file and requires an explicit update count.
+The [corrected training launcher](../experiments/corrected-family/README.md#inputs-for-training) sets the state file and requires an explicit update count. `EXTRA` adds options to it: the [command of the latest training](NEXT_TRAINING.md#step-8-in-detail) is an example.
 
 ### Options, by what they change
 
@@ -105,8 +105,10 @@ The [corrected training launcher](../experiments/corrected-family/README.md#inpu
 | `--drop-distances`, `--slot-features` | Only for `parametric` actions: drops ahead of the front (D-79) and averages of each front (D-65) |
 | `--fleet-size 2 --water-on-burning --drop-cap none` | Fleet and water of the main configuration (D-62, D-105, D-107) |
 | `--team separate`, `--blind-team` | [One network per aircraft, or inputs that hide the other one](#teams) (D-137) |
-| `--vine-states 4 --vine-actions 4` | Branched advantages (D-85). They need `--gamma 1.0` and `--rollout-envs 1`. `--vine-weighting remaining` (D-88) and `--vine-allocation growth` (D-89) were tried and did not help |
+| `--vine-states 4 --vine-actions 4` | Branched advantages (D-85). They need `--gamma 1.0` and `--rollout-envs 1`. `--vine-states 999` tries out every decision, as the next trainings do (D-171). `--vine-weighting remaining` (D-88) and `--vine-allocation growth` (D-89) were tried and did not help |
 | `--reward-reference heuristic` | Reward as hectares saved over a rule in the same scenario (D-81) |
+| `--vary-weather`, `--new-fires` | Another synthetic wind and other moisture (D-169), and fires that start elsewhere on the map (D-170), in each training episode. Selection and test fires do not change |
+| `--vine-even-actions N`, `--vine-lucks N`, `--value-coef` | Also try orders drawn evenly, follow each order several times, and the weight of the value error (D-170). They [did not help](../experiments/practice/README.md#orders-that-the-networks-would-not-take-2026-12-28) |
 | `--augment`, `--scenario-weights FILE.json` | Turned and mirrored copies (D-65); fires drawn with other weights (D-103) |
 | `--ppo-epochs`, `--minibatches`, `--gae-lambda`, `--target-kl`, `--entropy-coef`, `--entropy-coef-final`, `--reward-scaling`, `--lr` | The learning itself. The defaults are an older single-step update; the script sets the ones used |
 | `--device mps` | `cpu`, `mps`, `cuda` or `auto` |

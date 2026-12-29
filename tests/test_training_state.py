@@ -124,8 +124,8 @@ class TestTrainingState(unittest.TestCase):
         samples = []
         attach = ppo.attach_vine_samples
 
-        def count_samples(*args):
-            samples.append(attach(*args))
+        def count_samples(*args, **options):
+            samples.append(attach(*args, **options))
             return samples[-1]
 
         with patch.object(ppo, "attach_vine_samples", count_samples):

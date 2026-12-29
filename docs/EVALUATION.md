@@ -9,7 +9,7 @@ How policies are compared, and the results of the main configuration (D-107). Ev
 
 ## Where the evidence stands
 
-Written on 2026-12-24, last changed on 2026-12-28. Differences are hectares burned by the policy (mean of three networks) minus the rule; negative means the policy burns less. All of it is inside this simulator, and before its slope error was corrected unless the row says otherwise.
+Written on 2026-12-24, last changed on 2026-12-29. Differences are hectares burned by the policy (mean of three networks) minus the rule; negative means the policy burns less. All of it is inside this simulator, and before its slope error was corrected unless the row says otherwise.
 
 | Question | Answer | Evidence |
 |---|---|---|
@@ -22,8 +22,10 @@ Written on 2026-12-24, last changed on 2026-12-28. Differences are hectares burn
 | Do the rules keep their order when the slope error is corrected? | **Yes.** On 960 training cases every rule burns about 1.5 ha less, in the same order. The D-107 networks [keep their place too](../experiments/corrected-family/README.md#do-the-networks-keep-their-place) | Finishing rule with the limit: 46.58 before, 45.12 after ([detail](../experiments/corrected-family/README.md#results)) |
 | Do networks trained with the corrected physics, more areas and 500 updates beat the finishing rule with the limit? | **Not shown.** They tie on the selection fires, and the criterion written before was not met | −0.08, +0.50 and −0.22 for the three seeds, mean +0.07 ([detail](NEXT_TRAINING.md#step-3-in-detail)) |
 | Do networks trained on the corrected baseline, with 700 updates, beat that rule on ten areas set apart? | **Not established, but promising.** The criterion written before was met; the interval includes zero | −0.79 [−3.19, +1.61] on 185 cases that grow; −1.00, +0.03 and −1.40 for the three seeds ([detail](NEXT_TRAINING.md#result-of-step-5-2026-12-27)) |
+| Does it help to try out every decision in training, also with other weather and new fires? | **Yes, by the criterion written before**, with three seeds. The two recipes tie with each other | Minus the previous networks: −0.88 [−1.31, −0.44] and −0.91 [−1.81, −0.00] ([detail](NEXT_TRAINING.md#step-7-in-detail)) |
+| Do those networks beat the finishing rule on the ten areas? | **Not established.** The mean lead doubles, but the interval includes zero | −1.67 [−4.09, +0.76] and −1.70 [−4.00, +0.60] ([detail](NEXT_TRAINING.md#step-8-in-detail)) |
 | Is one network for each aircraft better than one for both? | **No difference shown** on the same ten areas, so the single network stays | +0.21 [−2.24, +2.67] for separate networks; +2.04 and −1.61 for the two seeds ([detail](../experiments/teams/README.md#results)) |
-| Do those networks keep their place against the rule with stronger wind, drier fuel, failed drops or one aircraft less? | **No change shown** in any of 15 conditions, with wide intervals | From −1.05 to +1.75 ha; the worst is wind × 1.5, +1.75 [−1.50, +5.00] ([detail](#do-the-networks-hold-in-other-conditions-2026-12-27)) |
+| Do the networks of the corrected baseline keep their place against the rule with stronger wind, drier fuel, failed drops or one aircraft less? | **No change shown** in any of 15 conditions, with wide intervals | From −1.05 to +1.75 ha; the worst is wind × 1.5, +1.75 [−1.50, +5.00] ([detail](#do-the-networks-hold-in-other-conditions-2026-12-27)) |
 | Do the networks beat the finishing rule on the new difficult areas? | **Untested.** The one-time final test is closed | [22 areas, 704 cases](NEW_FIRES.md#larger-final-test-2026-12-26) (D-163) |
 | Would any of this hold on a real fire? | **Unknown.** The fire and water models were never validated for it | [DATA_AND_VALIDATION.md](DATA_AND_VALIDATION.md) |
 

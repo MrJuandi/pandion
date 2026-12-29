@@ -1,6 +1,6 @@
 # The next training: a proposal
 
-**Status on 2026-12-28: step 1 succeeded with its three seeds, and trainings use 500 updates from now on ([result](#step-1-in-detail)). The three seeds of [step 3](#step-3-in-detail), with the corrected physics, tie with the finishing rule, so that step did not succeed. After a full review, [step 5](#step-5-in-detail) met its criterion on ten areas set apart: 0.79 ha less than the rule. The margin is small and changes a lot between areas, so it is a reason to go on, not a proof. [Step 2](../experiments/teams/README.md#results) showed no difference between one network for both aircraft and one for each, so one stays. An [experiment that started from the rule](../experiments/rule-start/README.md) is recorded but not followed: the networks have to learn by themselves (D-168). No training is running (2026-12-28).** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
+**Status on 2026-12-29: step 1 succeeded with its three seeds, and trainings use 500 updates from now on ([result](#step-1-in-detail)). The three seeds of [step 3](#step-3-in-detail), with the corrected physics, tie with the finishing rule, so that step did not succeed. After a full review, [step 5](#step-5-in-detail) met its criterion on ten areas set apart: 0.79 ha less than the rule. The margin is small and changes a lot between areas, so it is a reason to go on, not a proof. [Step 2](../experiments/teams/README.md#results) showed no difference between one network for both aircraft and one for each, so one stays. An [experiment that started from the rule](../experiments/rule-start/README.md) is recorded but not followed: the networks have to learn by themselves (D-168). Two trainings from scratch burn less than step 5 on the same ten areas and met their criterion: [trying out every decision](#step-7-in-detail) (−0.88 ha) and [also with other weather and new fires](#step-8-in-detail) (−0.91 ha). They tie with each other. The second is the recipe of the next trainings (D-171). Neither is proved to beat the rule. No training is running (2026-12-29).** The [generalisation check](GENERALISATION_PLAN.md#result-2026-12-25-not-clear)
 (D-126) ended "not clear" and does not change the order.
 
 ## What is known
@@ -56,6 +56,9 @@ One change at a time, with its criterion written before training.
 | 3 | **The corrected family** ([detail](#step-3-in-detail)). **Done, criterion not met: the three seeds average 0.07 ha more than the rule** | 6 h 48 min for three seeds of 500 updates, plus the maps | At least 1 ha less than the finishing rule on corrected selection cases, with the same sign in all three seeds |
 | 4 | **New difficult fires** for the final test, with the [criterion already written](NEW_FIRES.md#rules-for-choosing-and-using-them-2026-12-25) | The 704 corrected cases and their images are [ready](NEW_FIRES.md#larger-final-test-2026-12-26). The [program that opens them once](../experiments/final-test/README.md) is written (D-154). Missing: the frozen recipe, its weights and the rehearsal | Needed for any claim, whatever the recipe |
 | 5 | **The corrected baseline** ([detail](#step-5-in-detail)): everything the review of 2026-12-26 found, corrected, and 700 updates. **Done, criterion met: 0.79 ha less than the rule** | 9 h 31 min for three seeds together | Its own criterion, on ten areas set apart |
+| 6 | **Another hour in each episode** ([detail](#step-6-in-detail)): step 5 with `--vary-weather`. **Not launched: step 8 includes it** | | |
+| 7 | **Every decision tried out** ([detail](#step-7-in-detail)): step 5 with `--vine-states 999`. **Done, criterion met: 0.88 ha less than step 5** | About 10 h for three seeds together, with other tests running part of the time | Its own criterion, on the same ten areas |
+| 8 | **New fires in each episode** ([detail](#step-8-in-detail)): step 7 with `--vary-weather` and `--new-fires`. **Done, criterion met: 0.91 ha less than step 5, level with step 7** | 8 h 22 min for three seeds together | Its own criterion, on the same ten areas |
 
 ### Step 1 in detail
 
@@ -193,6 +196,80 @@ OUT=runs/corrected-baseline-20261226/policy UPDATES=700 python experiments/train
 
 Checked: 41 training areas and 1,312 cases, none of the ten areas among them, the commit of the three reports, and that each network, flown again on the selection fires, repeats the mean that its training recorded at updates 650, 675 and 700. Records: `runs/corrected-baseline-20261226/comparison` (`fly.py`, `rows.json`, `summary.py`, `summary.txt`).
 
+### Step 6 in detail
+
+Written on 2026-12-28. **Not launched:** a [short test](../experiments/practice/README.md#a-hundred-more-updates-2026-12-28) of the same day favoured adding new fires too, so [step 8](#step-8-in-detail) took its place. Whether other weather helps on its own is not known. The plan was:
+
+**What.** Step 5 again, from scratch and with the same seeds (42, 43, 44), cases, images, maps and 700 updates. The only change of recipe is `--vary-weather` (D-169): each episode has a new wind and other moisture. The fires that select and compare do not change.
+
+**What it is for.** The networks of step 5 lead the rule by 1.8 ha where they trained and by 0.8 on the ten areas set apart. Part of that may be memory of 1,312 cases that always repeat the same hour; it is not shown.
+
+**How to know if it worked,** fixed before starting. Weights of update 700 on the 185 growing cases of the ten comparison areas: mean of each area, then of the ten, then of the three seeds.
+
+- **Main measure:** these networks minus those of step 5 with the same seed. Varying the weather is better if the mean is −0.5 ha or less and at least two seeds are below 0; worse, the same the other way. Anything else is no difference shown, and the recipe of step 5 stays.
+- **Second measure:** the same condition against `finish_limited_heuristic`.
+- **Also reported, without deciding:** t intervals over areas, all 320 cases, the four selection fires and the weights of updates 650 and 675.
+
+**What it cannot see.** Ten areas do not show differences much smaller than 1 ha, and they have already compared other networks. Nothing is tuned on them. The final test stays closed.
+
+### Step 7 in detail
+
+Written on 2026-12-28, before training. **Done: the criterion is met.**
+
+**What.** Step 5 again, from scratch and with the same seeds, cases, images, maps and 700 updates. The only change is `--vine-states 999`: in each episode every decision is tried out with four orders, instead of four decisions chosen at random.
+
+**Why.** With the step 5 networks, [only 7 % of the decisions tried out](../experiments/practice/README.md#why-look-at-practice-2026-12-28) had orders that ended in different burned areas.
+
+**How to know if it worked,** fixed before starting. The cases, weights and measures of step 6: these networks minus those of step 5 with the same seed, on the 185 growing cases of the ten comparison areas, at update 700. Better if the mean is −0.5 ha or less and at least two seeds are below 0. The same condition against `finish_limited_heuristic` is the second measure.
+
+**Result (2026-12-29).** Trained from commit ea95098, stopped twice for short tests and continued from its saved state. Hectares; negative means that the first one burns less. The interval is a t interval over the ten areas.
+
+| Update 700 | Seed 42 | Seed 43 | Seed 44 | Mean | Interval |
+|---|---:|---:|---:|---:|---:|
+| Step 7 minus step 5 | +0.43 | −2.01 | −1.05 | **−0.88** | [−1.31, −0.44] |
+| Step 7 minus the rule | −0.57 | −1.99 | −2.44 | **−1.67** | [−4.09, +0.76] |
+
+- **Both conditions are met.** The lead over the rule is not established: its interval includes zero.
+- **The gain changes with the seed and with the last weights.** Seed 42 is worse than before. Against step 5 the mean is −0.45 [−1.60, +0.70] at update 675 and −0.13 [−0.99, +0.72] at 650.
+- **On the selection fires there is no difference:** −0.03 [−1.62, +1.55]. On all 320 cases, −0.54 [−0.79, −0.29].
+
+Records: `runs/all-decisions-20261228` (`CRITERION.md`, `comparison/summary.txt`).
+
+### Step 8 in detail
+
+Written on 2026-12-28, before training. **Done: the criterion is met.**
+
+**What.** Step 7 with two more options: `--vary-weather` (D-169) and `--new-fires` (D-170), which starts the fires of each episode in other places of the map. The fires that select and compare do not change.
+
+**Why.** It was the only recipe that met the condition of the [short test](../experiments/practice/README.md#a-hundred-more-updates-2026-12-28).
+
+**How to know if it worked,** fixed before starting: the criterion of step 7, against step 5 and against the rule. Also reported, without deciding: the difference with step 7.
+
+**Result (2026-12-29).** Trained from commit 8444d45 without interruptions.
+
+| Update 700 | Seed 42 | Seed 43 | Seed 44 | Mean | Interval |
+|---|---:|---:|---:|---:|---:|
+| Step 8 minus step 5 | −0.87 | −1.41 | −0.44 | **−0.91** | [−1.81, −0.00] |
+| Step 8 minus the rule | −1.88 | −1.38 | −1.84 | **−1.70** | [−4.00, +0.60] |
+| Step 8 minus step 7 | −1.31 | +0.61 | +0.60 | **−0.03** | [−0.63, +0.57] |
+
+- **Both conditions are met,** and the three seeds burn less than those of step 5. The interval ends at zero.
+- **Level with step 7.** Nothing shows that other weather and new fires add to trying out every decision.
+- **Steadier than step 7.** Against step 5 it is −0.59 [−1.51, +0.33] at update 675 and −1.18 [−2.23, −0.12] at 650. That is why it is the recipe of the next trainings (D-171), and not a proved advantage.
+- **The lead over the rule is not established.** Most of it comes from EMSR925 (−6.4 ha), EMSR923 (−6.2) and EMSR690 (−4.1). On EMSR931 the networks still burn 4.0 ha more than the rule; those of step 5, 6.2 more.
+- **Reported without deciding.** Against step 5: −0.55 [−1.04, −0.07] on all 320 cases and −0.78 [−3.54, +1.98] on the selection fires.
+
+**What steps 7 and 8 cannot say.** The intervals cover the ten areas, not the luck of training: with three seeds, an interval over seeds includes zero in both ([−3.94, +2.19] and [−2.11, +0.29] against step 5). And those ten areas have already compared several recipes, which flatters the best ones a little. Nothing was tuned on them. The final test stays closed.
+
+Checked in both: the reports differ from those of step 5 only in the options named here; the rule and one step 5 network, flown again, repeat every recorded area; and each network repeats on the selection fires the mean that its training recorded at updates 650, 675 and 700.
+
+Records: `runs/new-fires-full-20261228` (`CRITERION.md`, `comparison/summary.txt`). The command:
+
+```sh
+EXTRA="--vine-states 999 --vary-weather --new-fires" OUT=runs/new-fires-full-20261228/policy UPDATES=700 \
+  python experiments/train-seeds.py experiments/corrected-family/train.sh 42:3 43:3 44:3
+```
+
 ### An idea that needs a decision first
 
 - **Examples taken from good plans.** The plans of the search are not used for teaching (D-139). Others have done it with success in problems where only the outside is uncertain
@@ -205,6 +282,7 @@ Checked: 41 training areas and 1,312 cases, none of the ten areas among them, th
 - Maps fitted with turned copies: not yet (D-140).
 - The same recipe with 500 updates, the corrected physics and 23 more areas: it [ties with the rule](#step-3-in-detail).
 - One network for each aircraft on the corrected baseline: [no difference shown](../experiments/teams/README.md#results) (D-166).
+- Half the learning rate, orders that the networks would not take, and three networks voting: [no gain shown](../experiments/practice/README.md).
 - Making the networks go first to the fire that grows most: [it does not help](EVALUATION.md#where-the-networks-lose-to-the-rule-2026-12-27).
 
 **Tried and set aside by choice:** [starting from the rule](../experiments/rule-start/README.md). Every training starts from scratch (D-168).

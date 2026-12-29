@@ -548,6 +548,7 @@ def ppo_update_geographic(
     entropy_coef: float = 0.01,
     diagnostics: dict[str, Any] | None = None,
     validate_finite: bool = False,
+    center_advantages: bool = True,
 ) -> float:
     """Clipped PPO over rollout episodes, with BPTT if recurrent.
 
@@ -557,7 +558,8 @@ def ppo_update_geographic(
     minibatch step count), equal to one batched backward with one episode's
     activations in memory. Minibatches are groups of whole episodes, so
     recurrent sequences stay intact; ``epochs`` passes reuse the same rollouts.
-    ``normalize_advantages`` standardizes advantages over the whole batch.
+    ``normalize_advantages`` standardizes advantages over the whole batch; without
+    ``center_advantages`` it only scales them, so 0 still means "as good as the policy" (D-170).
     ``target_kl`` stops further epochs once the mean approximate KL over all
     samples of an epoch exceeds 1.5 × target. ``diagnostics`` receives the last
     epoch's KL and sample count, epochs run, and whether training stopped early.
@@ -585,7 +587,10 @@ def ppo_update_geographic(
     if normalize_advantages:
         all_adv = torch.cat([r["vine"]["advantage"] if branched else r["advantage"].reshape(1)
                              for ep in episodes for r in ep if adv_key in r])
-        adv_mean, adv_std = float(all_adv.mean()), float(all_adv.std(unbiased=False)) + 1e-8
+        if center_advantages:
+            adv_mean, adv_std = float(all_adv.mean()), float(all_adv.std(unbiased=False)) + 1e-8
+        else:
+            adv_std = float(all_adv.square().mean().sqrt()) + 1e-8
     minibatches = max(1, min(minibatches, len(episodes)))
     packed = [_pack_episode(ep) for ep in episodes]
     losses = []
@@ -870,19 +875,22 @@ def _vine_task(task: tuple) -> list[dict[str, Any]]:
                         trail=_unpack_trail(known["trail"]) if snapshot else None, **vine_kwargs)
 
 
-def attach_vine_samples(records: list[dict], branches: list[dict[str, Any]], device: Any = None) -> int:
+def attach_vine_samples(records: list[dict], branches: list[dict[str, Any]], device: Any = None,
+                        against_policy: bool = False) -> int:
     """Store branched samples on the decision records they belong to; returns the sample count.
 
     Each branched decision gets ``record["vine"] = {"action", "log_prob", "advantage"}``
-    with the leave-one-out advantage of every sampled action, in hectares (D-85)."""
-    from .vine import leave_one_out_advantages
+    with the leave-one-out advantage of every sampled action, in hectares (D-85), or
+    ``against_policy`` its advantage over what the policy expects there (D-170)."""
+    from .vine import leave_one_out_advantages, policy_advantages
     count = 0
     for branch in branches:
+        advantages = (policy_advantages(branch["actions"], branch["log_probs"], branch["returns"]) if against_policy
+                      else leave_one_out_advantages(branch["returns"]))
         records[branch["decision"]]["vine"] = {
             "action": torch.tensor(branch["actions"], dtype=torch.long, device=device),
             "log_prob": torch.tensor(branch["log_probs"], dtype=torch.float32, device=device),
-            "advantage": torch.tensor(leave_one_out_advantages(branch["returns"]), dtype=torch.float32,
-                                      device=device),
+            "advantage": torch.tensor(advantages, dtype=torch.float32, device=device),
         }
         count += len(branch["actions"])
     return count
@@ -930,6 +938,8 @@ def train_geographic_ppo(
     rollout_workers: int = 1,
     image_checkpoint_chunk: int | None = None,
     augment: bool = False,
+    vary_weather: bool = False,
+    new_fires: bool = False,
     slot_features: bool = False,
     drop_distances: Any = (0,),
     selection_scenarios: list[dict[str, Any]] | None = None,
@@ -950,6 +960,9 @@ def train_geographic_ppo(
     vine_actions: int = 4,
     vine_allocation: str = "uniform",
     vine_weighting: str = "uniform",
+    vine_even_actions: int = 0,
+    vine_lucks: int = 1,
+    value_coef: float = 0.5,
     scenario_weights: dict[str, float] | None = None,
     training_state: TrainingState | None = None,
 ) -> tuple[Any, list[float]]:
@@ -994,6 +1007,10 @@ def train_geographic_ppo(
         raise ValueError("rollout_envs must be positive and rollout_workers nonnegative")
     if vine_states < 0 or (vine_states and vine_actions < 2):
         raise ValueError("vine_states must be nonnegative and vine_actions at least 2")
+    if vine_even_actions < 0 or vine_lucks < 1 or (not vine_states and (vine_even_actions or vine_lucks > 1)):
+        raise ValueError("vine_even_actions must be nonnegative and vine_lucks at least 1; both need vine_states")
+    if not value_coef >= 0:
+        raise ValueError("value_coef must be nonnegative")
     if vine_allocation not in ("uniform", "growth"):
         raise ValueError("vine_allocation must be uniform or growth")
     if vine_weighting not in ("uniform", "remaining"):
@@ -1020,7 +1037,7 @@ def train_geographic_ppo(
                     **({"action_skip": True} if action_skip else {}), **({"team": team} if team != "one" else {}),
                     **({"blind_team": True} if blind_team else {}), **({"target_state": True} if target_state else {}),
                     **input_options}
-    augmented: dict[tuple[str, int], dict[str, Any]] = {}
+    augmented: dict[tuple, dict[str, Any]] = {}
     model = build_policy_model(dev_scenarios[0], **build_kwargs).to(device)
     burning_frontier = action_mode == "frontier" and dev_scenarios[0].get("water_model", {}).get("burning_cells")
     if burning_frontier:
@@ -1176,20 +1193,29 @@ def train_geographic_ppo(
                 rollout_workers, mp_context=multiprocessing.get_context("spawn")))
 
         def draw_scenarios() -> list[dict]:
-            """The fires of an update, turned or mirrored with ``augment``."""
+            """The fires of an update, turned or mirrored with ``augment``, with another hour with ``vary_weather`` and
+            started elsewhere with ``new_fires``."""
             if scenario_weights:  # D-103: oversample some training fires; unlisted ones weigh 1
                 chosen = random.choices(dev_scenarios, k=episodes_per_update, weights=[
                     float(scenario_weights.get(sc["scenario_id"], 1.0)) for sc in dev_scenarios])
             else:
                 chosen = [random.choice(dev_scenarios) for _ in range(episodes_per_update)]
-            if augment:
+            if augment or vary_weather or new_fires:
                 from .augmentation import NUM_TRANSFORMS, augment_scenario
-                keys = [(sc["scenario_id"], random.randrange(NUM_TRANSFORMS)) for sc in chosen]
+                from .varied_weather import new_fires as other_fires, vary_weather as another_hour
+                keys = [(sc["scenario_id"], random.randrange(NUM_TRANSFORMS) if augment else 0,
+                         random.randrange(2 ** 31) if vary_weather else None,
+                         random.randrange(2 ** 31) if new_fires else None) for sc in chosen]
                 # Only the last draw is kept: the next update asks again for the fires it looked ahead to.
-                drawn: dict[tuple[str, int], dict[str, Any]] = {}
+                drawn: dict[tuple, dict[str, Any]] = {}
                 for sc, key in zip(chosen, keys):
                     if key not in drawn:
-                        drawn[key] = augmented[key] if key in augmented else augment_scenario(sc, key[1])
+                        if key in augmented:
+                            drawn[key] = augmented[key]
+                            continue
+                        episode = sc if key[3] is None else other_fires(sc, key[3])
+                        episode = episode if key[2] is None else another_hour(episode, key[2])
+                        drawn[key] = augment_scenario(episode, key[1])
                 augmented.clear()
                 augmented.update(drawn)
                 chosen = [augmented[key] for key in keys]
@@ -1203,7 +1229,8 @@ def train_geographic_ppo(
                               "skip_forced": skip_forced, "drop_bonus_per_cell": drop_bonus_per_cell,
                               "reward_reference": reward_reference, **input_options}
             chosen = draw_scenarios()
-            vine_kwargs = {"branch_actions": vine_actions, "skip_forced": skip_forced,
+            vine_kwargs = {"branch_actions": vine_actions, "even_actions": vine_even_actions, "lucks": vine_lucks,
+                           "skip_forced": skip_forced,
                            "drop_bonus_per_cell": drop_bonus_per_cell, "reward_reference": reward_reference,
                            **input_options}
 
@@ -1301,7 +1328,7 @@ def train_geographic_ppo(
                         branches = [vine_episode(model, scenario, actions, picked, seed=seed, device=device, **vine_kwargs)
                                     for scenario, (actions, picked, seed) in zip(chosen, jobs)]
                 for records, episode_branches in zip(batch_records, branches):
-                    attach_vine_samples(records, episode_branches, device)
+                    attach_vine_samples(records, episode_branches, device, against_policy=vine_even_actions > 0)
                 vine_seconds = time.monotonic() - vine_started
             progress = update_idx / max(updates - 1, 1)
             current_entropy = (entropy_coef if entropy_coef_final is None
@@ -1321,6 +1348,7 @@ def train_geographic_ppo(
             loss = ppo_update_geographic(model, optimizer, batch_records, epochs=ppo_epochs,
                                          minibatches=minibatches, normalize_advantages=batch_normalized,
                                          target_kl=target_kl, entropy_coef=current_entropy, diagnostics=diagnostics,
+                                         value_coef=value_coef, center_advantages=vine_even_actions == 0,
                                          validate_finite=training_state is not None)
             losses.append(loss)
             if update_diagnostics is not None:
@@ -1444,6 +1472,10 @@ def main() -> None:
                         help="share a hashed selection reference cache across runs of the same family")
     parser.add_argument("--augment", action="store_true",
                         help="train on random rotations/mirrors of each scenario (D-65)")
+    parser.add_argument("--vary-weather", action="store_true",
+                        help="give each training episode a new synthetic wind and other moisture (D-169)")
+    parser.add_argument("--new-fires", action="store_true",
+                        help="start the fires of each training episode in other cells of its map (D-170)")
     parser.add_argument("--drop-distances", type=int, nargs="+", default=[0],
                         help="parametric drops may aim these many cells beyond the front (D-79); default 0 only")
     parser.add_argument("--slot-features", action="store_true",
@@ -1479,6 +1511,14 @@ def main() -> None:
     parser.add_argument("--vine-weighting", choices=("uniform", "remaining"), default="uniform",
                         help="how branched decisions are chosen: uniformly, or with probability "
                              "proportional to the simulated time left in the episode (D-88)")
+    parser.add_argument("--vine-even-actions", type=int, default=0,
+                        help="also try this many actions drawn evenly from all the valid ones at each branched "
+                             "decision, scored against what the policy expects there (D-170)")
+    parser.add_argument("--vine-lucks", type=int, default=1,
+                        help="follow every branched action this many times with other random numbers and use the "
+                             "mean (D-170)")
+    parser.add_argument("--value-coef", type=float, default=0.5,
+                        help="weight of the value error in the loss; 0 leaves the network to the orders (D-170)")
     parser.add_argument("--scenario-weights", type=Path,
                         help="JSON {scenario_id: weight}: training fires are drawn with these weights, "
                              "unlisted ones weigh 1 (D-103)")
@@ -1589,16 +1629,20 @@ def main() -> None:
         # An incident already held out or used for selection is an error, not a silent no-op.
         dev_scenarios, _ = partition_holdout(dev_scenarios, activation)
     rollout_options = {**input_options, "skip_forced": args.skip_forced}
+    new_vine = {**({"vine_even_actions": args.vine_even_actions} if args.vine_even_actions else {}),
+                **({"vine_lucks": args.vine_lucks} if args.vine_lucks != 1 else {})}
     ppo_options = {"ppo_epochs": args.ppo_epochs, "minibatches": args.minibatches, "gae_lambda": args.gae_lambda,
                    "reward_scaling": args.reward_scaling, "target_kl": args.target_kl,
                    "entropy_coef": args.entropy_coef, "entropy_coef_final": args.entropy_coef_final,
                    "skip_forced": args.skip_forced, "drop_bonus_per_cell": args.drop_bonus,
                    "rollout_workers": args.rollout_workers, "augment": args.augment,
+                   **({"vary_weather": True} if args.vary_weather else {}), **({"new_fires": True} if args.new_fires else {}),
                    "slot_features": args.slot_features, "eval_every": args.eval_every,
                    "image_checkpoint_chunk": args.image_checkpoint_chunk, "gamma": args.gamma,
                    "reward_reference": args.reward_reference,
                    "vine_states": args.vine_states, "vine_actions": args.vine_actions,
                    "vine_allocation": args.vine_allocation, "vine_weighting": args.vine_weighting,
+                   **new_vine, **({"value_coef": args.value_coef} if args.value_coef != 0.5 else {}),
                    "scenario_weights": json.loads(args.scenario_weights.read_text()) if args.scenario_weights else None}
     train_options = {**model_options, **ppo_options,
                      "checkpoint_path": args.checkpoint, "checkpoint_every": args.checkpoint_every,
@@ -1612,6 +1656,7 @@ def main() -> None:
                              "reward_reference": args.reward_reference,
                              "vine_states": args.vine_states, "vine_actions": args.vine_actions,
                              "vine_allocation": args.vine_allocation, "vine_weighting": args.vine_weighting,
+                             **new_vine, **({"value_coef": args.value_coef} if args.value_coef != 0.5 else {}),
                              "scenario_weights": str(args.scenario_weights) if args.scenario_weights else None}, "input_mode": args.input_mode, "action_mode": args.action_mode, "include_ros": args.ros, "include_thermal": args.thermal, "measured_intensity": args.measured_intensity, "learned_speed": str(args.learned_speed) if args.learned_speed else None, "learned_hold": str(args.learned_hold) if args.learned_hold else None, "learned_burn": str(args.learned_burn) if args.learned_burn else None, "fleet_size": args.fleet_size, "holdout_activation": args.holdout_activation,
                      "drop_distances": list(args.drop_distances), "action_features": args.action_features, "action_skip": args.action_skip,
                      "selection_activations": args.selection_activations, **optional_inputs,
@@ -1621,6 +1666,7 @@ def main() -> None:
                      "slot_features": args.slot_features, "skip_forced": args.skip_forced,
                      "updates": args.updates, "episodes_per_update": args.episodes_per_update,
                      "training_settings": {"learning_rate": args.lr, "augment": args.augment,
+                                           **({"vary_weather": True} if args.vary_weather else {}), **({"new_fires": True} if args.new_fires else {}),
                          "drop_bonus_per_cell": args.drop_bonus, "eval_every": args.eval_every,
                          **({"async_selection": True} if args.async_selection else {}),
                          "image_checkpoint_chunk": args.image_checkpoint_chunk,
