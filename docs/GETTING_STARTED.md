@@ -27,7 +27,7 @@ python3.12 -m pandion.viewer runs/first.json --output runs/first.html
 Generated Pandion 3D viewer at: runs/first.html
 ```
 
-Open `runs/first.html` in a browser and press the play button. You see a small invented fire and one aircraft that flies, drops, refills and returns. The page works without a connection. `runs/` is ignored by Git, so you can delete anything in it.
+Open `runs/first.html` in a browser and press the play button. You see a small invented fire and one aircraft that flies, drops, refills and returns. The page works without a connection. To rebuild it, pass `runs/first.json` to the viewer command. `runs/` is ignored by Git, so you can delete anything in it.
 
 This first example is a separate, simpler simulator. The next steps use the one behind the results in the [README](../README.md).
 
@@ -99,7 +99,7 @@ hold_aware_heuristic     27.00          13.00        14       88.5
 - **One fire proves nothing.** In numbers 00 and 02 of this family neither rule saves anything, and in 00 the fire does not grow at all. The project compares averages over hundreds of scenarios, with intervals ([EVALUATION.md](EVALUATION.md)).
 - **These are not the conditions of the README.** One aircraft flies here, water cannot fall on burning cells and a cell takes three drops at most. The main configuration has two aircraft and lifts both limits; [SCENARIO_FORMAT.md](SCENARIO_FORMAT.md#water_model) says which fields do that.
 
-In `runs/compare.html`, **Comparison** shows both flights side by side and says how much less area the better rule burned. Open **Map key** to read the colors and use **Jump to drop** to see a water release. The aircraft panel shows the latest order for the selected aircraft. **First spread** is the first time a new cell burns after the start. **Details** lists the recorded decisions. The line under the title of the map gives the wind that the aircraft were told: 2.8 m/s towards the north in these invented scenarios.
+In `runs/compare.html`, **Comparison** shows both flights and says how much less area the better rule burned. The maps are side by side on desktop and stacked on phones. Open **Map key** to read the colors and use **Jump to drop** to see a water release. The aircraft panel shows the latest order for the selected aircraft. **First spread** is the first time a new cell burns after the start. **Details** lists the recorded decisions. Open **Conditions** to see the wind reported to the aircraft. It is 2.8 m/s towards the north in these invented scenarios.
 
 [SCENARIO_FORMAT.md](SCENARIO_FORMAT.md#replay) explains every field of the replay files.
 
@@ -182,7 +182,7 @@ Ran 617 tests in 42.902s
 OK (skipped=99)
 ```
 
-The skipped tests need PyTorch. To run them too (the count grows as tests are added):
+Most skips in this example are for tests that need PyTorch. Tests that need downloaded source files also skip when those files are absent. To run with PyTorch (the count grows as tests are added):
 
 ```sh
 .venv/bin/python -m pip install -e ".[standard,rl]"

@@ -453,6 +453,23 @@ write_viewer_html([base,long,third,static,high,fleet,short,constant,*finishing],
     assert.equal(narrow.scroll, narrow.width);
     assert.equal(await page.locator('#relief-badge').isVisible(), true, 'The exaggeration label must stay visible at every width');
     assert.equal(await page.locator('#map-panels canvas').count(), 2);
+    const policy = await page.locator('#policy-select').boundingBox();
+    const reference = await page.locator('#compare-policy-select').boundingBox();
+    assert.ok(policy.y + policy.height <= reference.y && policy.width === reference.width,
+      'Comparison selectors have the full available width on a small phone');
+    if (await page.locator('#legend[open]').count()) await key.press('Enter');
+    await page.setViewportSize({width: 320, height: 844});
+    for (const view of ['comparacion', 'mapa']) {
+      await page.locator(`.nav-link[href="#${view}"]`).press('Enter');
+      const positions = await page.evaluate(() => {
+        const box = selector => document.querySelector(selector).getBoundingClientRect();
+        return {navRight: box('.main-nav').right, linkRight: box('[href="#datos"]').right,
+          keyRight: box('#legend').right, dockLeft: box('.cam-dock').left};
+      });
+      assert.ok(positions.linkRight <= positions.navRight, 'The last section label fits without horizontal scrolling');
+      assert.ok(positions.keyRight < positions.dockLeft, 'Map key stays clear of the camera controls');
+    }
+    await page.setViewportSize({width: 390, height: 844});
     for (const view of ['condiciones', 'datos', 'mapa']) {
       await page.locator(`.nav-link[href="#${view}"]`).click();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
