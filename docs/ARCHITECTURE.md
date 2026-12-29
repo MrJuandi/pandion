@@ -95,7 +95,7 @@ The spread formula, kW/m and the water limits are not inputs. Two things come cl
 `pandion.geographic_ppo` with the options of [`train.sh`](../experiments/headline-d107/train.sh).
 
 - **Reward:** at each step, how much less the fire grew than with the downwind heuristic in the same scenario, in hectares (D-81). Without discount (D-80), its sum is the difference in final area.
-- **Branched advantages** (D-85, `pandion.vine`): the simulator returns to four decisions of each episode, tries four sampled orders in each, and follows every one to the end with the same random numbers. The areas burned say which order was better. It is used only while training: nothing is simulated when a network decides.
+- **Branched advantages** (D-85, `pandion.vine`): the simulator returns to four decisions of each episode (all of them in the next trainings, D-171), tries four sampled orders in each, and follows every one to the end with the same random numbers. The areas burned say which order was better. It is used only while training: nothing is simulated when a network decides.
 - **Turned copies** (D-65): seven of every eight episodes fly a turned or mirrored scenario.
 - **Weights kept:** every 25 updates the network flies four selection fires that it does not train on, and the best weights are saved (D-66, D-84). `--keep-last-evaluations` also keeps those of the last evaluations.
 - **Workers:** simulators run in CPU processes and the learning on the GPU. Flights on the CPU repeat bit by bit. Learning on an Apple GPU may differ by rounding (D-148).
