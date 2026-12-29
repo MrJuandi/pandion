@@ -128,6 +128,12 @@ function traceDraws() {
 
     // Two compared policies share one view, and stopping motion freezes the picture.
     await page.locator('.nav-link[href="#comparacion"]').click(); await settle(page, 60);
+    await page.setViewportSize({width: 320, height: 844});
+    assert.equal(await page.evaluate(() => {
+      const credit = document.getElementById('map-attribution'), key = document.getElementById('legend');
+      return credit.scrollWidth <= credit.clientWidth && credit.getBoundingClientRect().bottom <= key.getBoundingClientRect().top;
+    }), true, 'The photo credit is whole and above Map key on a small phone');
+    await page.setViewportSize({width: 800, height: 520}); await settle(page, 3);
     assert.deepEqual(await page.evaluate(() => PandionViewer.views.map((v) => v.renderer.terrain.isLandscape)), [true, true]);
     await page.emulateMedia({reducedMotion: 'reduce'}); await settle(page, 5);
     assert.equal(await page.evaluate(() => { const r = PandionViewer.views[0].renderer; r.frame(1000); const a = r.canvas.toDataURL(); r.frame(9000); return a === r.canvas.toDataURL(); }), true);
