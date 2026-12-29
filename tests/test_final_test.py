@@ -6,7 +6,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from pandion import final_test as final, reserved_test
 from pandion.geographic_family import canonical_hash, write_family
@@ -27,6 +27,17 @@ class ScoreTests(unittest.TestCase):
             with self.subTest(diff=diff):
                 result = final.score([row("A_AOI01", diff), row("B_AOI01", diff)])
                 self.assertEqual((result["primary"], result["sentence"]), (primary, sentence))
+
+    def test_a_mean_of_exactly_one_hectare_meets_the_margin(self):
+        # Areas at exactly -2/3 and -4/3 ha: their mean is -1, but floats give a little less.
+        rows = []
+        for index in range(22):
+            networks, rule = ((2, 2, 3), 3) if index % 2 else ((99, 99, 98), 100)
+            rows += [{**row(f"A{index}_AOI01", 0, index=case), final.BASELINE: rule,
+                      "networks": dict(zip("abc", networks))} for case in range(32)]
+        self.assertTrue(final.score(rows)["primary"])
+        rows[0]["networks"]["a"] += 0.01
+        self.assertFalse(final.score(rows)["primary"])
 
     def test_upper_endpoint_must_be_strictly_negative(self):
         # With one value per area the sample standard error is 1. Set t=2 for an exact floating-point boundary.
@@ -71,6 +82,7 @@ class ScoreTests(unittest.TestCase):
         result = final.score([row("A_AOI01", -4), row("B_AOI01", -4), failed])
         self.assertFalse(result["primary"])
         self.assertEqual(result["failed_flights"], {"B_AOI01-1": failed["errors"]})
+        self.assertEqual(result["sentence"], final.FAILED_FLIGHTS)
 
     def test_score_cli_without_torch(self):
         with TemporaryDirectory() as folder:
@@ -107,6 +119,7 @@ class OpeningTests(unittest.TestCase):
         self.enterContext(patch.object(final, "_execution", return_value=self.execution))
         self.git = self.enterContext(patch.object(final, "_git", side_effect=self.fake_git))
         self.repo_gate = self.enterContext(patch.object(reserved_test, "_git", side_effect=self.fake_git))
+        self.check_files = self.enterContext(patch.object(final, "_check_files"))
         self.fly = self.enterContext(patch.object(final, "_fly", side_effect=self.fake_flight))
         self.git_status, self.merged = "", True
 
@@ -398,6 +411,14 @@ class OpeningTests(unittest.TestCase):
         self.assertFalse(self.opened.exists())
         self.assertEqual(self.fly.call_count, 1)
 
+    def test_unreadable_final_case_or_image_is_refused_before_the_opening_is_used(self):
+        self.rehearse()
+        self.check_files.side_effect = ValueError("imagery grid disagrees")
+        with self.assertRaisesRegex(ValueError, "imagery grid disagrees"):
+            self.opening()
+        self.assertEqual({case["activation_id"] for case in self.check_files.call_args.args[1]}, set(self.final_areas))
+        self.assertFalse(self.opened.exists())
+
     def test_open_rechecks_inputs_after_the_rehearsal(self):
         self.rehearse()
         (self.runs / "weights.pt").write_bytes(b"changed")
@@ -476,6 +497,38 @@ class PartitionTests(unittest.TestCase):
 
         with TemporaryDirectory() as folder, self.assertRaisesRegex(ValueError, "Unknown geographic split: final_test"):
             load_geographic_split("final_test", folder)
+
+    def test_case_files_need_a_valid_case_and_the_image_of_its_grid(self):
+        from pandion import imagery_acquire, scenario_check
+
+        grid = {"rows": 2, "cols": 2, "cell_size_m": 100, "origin_utm_easting_m": 500000,
+                "origin_utm_northing_m": 4200000}
+        case = {"scenario_id": "invented", "activation_id": "A_AOI01", "grid": grid, "crs": {"code": "EPSG:32630"}}
+        source = {"grid": {**grid, "origin_utm_easting_m": 500100}, "crs": "EPSG:32630"}
+        for sources, message in [({}, "without an image: A_AOI01"), ({"A_AOI01": source}, "imagery grid disagrees")]:
+            with self.subTest(message=message), patch.object(scenario_check, "check_scenario") as check, \
+                 patch.object(imagery_acquire, "read_imagery_manifest", return_value={"activations": sources}):
+                with self.assertRaisesRegex(ValueError, message):
+                    final._check_files(Path("images"), [case])
+                check.assert_called_once_with(case)
+        with self.assertRaises(ValueError):
+            final._check_files(Path("images"), [{**case, "seed": "wrong"}])
+
+    def test_a_machine_fault_behind_an_error_stops_the_flights(self):
+        from pandion import geographic_integrated
+
+        def simulate(*args, **kwargs):
+            try:
+                raise OSError("invented disk fault")
+            except OSError as exc:
+                raise ValueError("could not read the image") from exc
+
+        scenario = {"scenario_id": "invented-1", "activation_id": "A_AOI01", "seed": 1, "scenario_hash": "invented",
+                    "crs": {"code": "EPSG:32630"}}
+        with patch.dict(sys.modules, {"torch": MagicMock()}), \
+             patch.object(geographic_integrated, "run_geographic_integrated", side_effect=simulate):
+            with self.assertRaisesRegex(OSError, "invented disk fault"):
+                final._fly_case((final.inference_config({"recurrent": False}), Path("images"), {}, scenario))
 
     def test_flight_uses_the_no_aircraft_outcome_and_lists_each_failure(self):
         from contextlib import nullcontext

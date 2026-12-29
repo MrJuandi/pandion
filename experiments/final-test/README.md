@@ -40,7 +40,13 @@ under test. Each training report must name its checkpoint and the recipe's maps,
 and the seeds must share their inference settings. Every case, as it is flown,
 must have two aircraft, water on burning cells with no cap on stacked drops, a
 3600 s horizon, `fire.spread_distance` set to `along_slope` and
-`water_model.record_held_burning_drops` set to true.
+`water_model.record_held_burning_drops` set to true. The simulator must accept it,
+and its image must exist and have its grid.
+
+A mean of exactly −1 ha meets the margin. If a flight fails, the result says that
+the test compares nothing. A machine fault, such as an image that cannot be read,
+stops the opening instead of counting as a failed flight. The flights repeat
+exactly, so a restart gives the same areas as an opening without interruption.
 
 ```sh
 python -m pandion.final_test rehearse
