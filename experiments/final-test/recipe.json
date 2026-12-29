@@ -1,0 +1,79 @@
+{
+  "checkpoints": {
+    "42": {
+      "path": "new-fires-full-20261228/policy/seed42.pt.update700",
+      "sha256": "05f84bd171ab93c0c1cd5207f991cf1632c51418803a34ad414ff2da1675f594",
+      "training_report": {
+        "path": "new-fires-full-20261228/policy/seed42.json",
+        "sha256": "2d551ce6d7580bbf6ed6f1e1e5200075b9ad022f4b0d3ca2b516fc9d8ba12124"
+      }
+    },
+    "43": {
+      "path": "new-fires-full-20261228/policy/seed43.pt.update700",
+      "sha256": "c4acba3b7db34f8dcf25deed167ff887bb43b5a0fabc5a67e3e88579b61c25e5",
+      "training_report": {
+        "path": "new-fires-full-20261228/policy/seed43.json",
+        "sha256": "1f87c41633438ee7f09b202039d5029e9ab76ad3a876705b26ca0d8b07ece75f"
+      }
+    },
+    "44": {
+      "path": "new-fires-full-20261228/policy/seed44.pt.update700",
+      "sha256": "951e35cfd454b04c73c4114fc44bc896207363c1275c6051b94595370d2191fd",
+      "training_report": {
+        "path": "new-fires-full-20261228/policy/seed44.json",
+        "sha256": "99916f28e1cbe65f36e042525750db9a04ae6bde0ea98d8a247488d295e2c62d"
+      }
+    }
+  },
+  "learned_maps": {
+    "learned_speed": {
+      "path": "corrected-baseline-20261226/maps-all/learned_spread.npz",
+      "sha256": "fa3e357400de24fc59baf4aa4b29b7ee8a92fd519a857035530461231bb9205c"
+    },
+    "learned_hold": {
+      "path": "corrected-baseline-20261226/maps-all/learned_hold.npz",
+      "sha256": "10deffa3b115bccb657c03e83350cbd49f8192d8b4aad2ecd1e3e5651f5a8d4f"
+    },
+    "learned_burn": {
+      "path": "corrected-baseline-20261226/maps-all/learned_arrival.npz",
+      "sha256": "30c88d1be131f3362c5930b20009fd84b4f0b43eb3f1dc4584d89c9b93cf8bf2"
+    }
+  },
+  "images": {
+    "path": "final-test-22-images-20261226/px4",
+    "files": {
+      "sources.json": "d5f8a8fd388f64c35c0e3ba9b8b75ee41de6aaccb86704e0794d23b7a9cb733d",
+      "emsr369_aoi01.npy": "bee2f2576882d030fe05b9a23cdaafc8e39c59b69e9dc4b1b83f2b039267314d",
+      "emsr370_aoi01.npy": "31c4a299402efc3c71864465831041548b87d92b94fc845ef0acf60c39c7c5ab",
+      "emsr373_aoi01.npy": "ba19c76199aa41fe2310ec0e018a712a0810ec2c26f03655a4956ab7a1bc46fe",
+      "emsr377_aoi01.npy": "a602e1afe9b1ba9d1c7042bc715150cb5a24ff27ad6b115a899f5c144c582ba1",
+      "emsr455_aoi01.npy": "e0158aeb7e68d0e35a80457cbc5ec547182bb7459abc98158596bb155bb0bf8e",
+      "emsr530_aoi01.npy": "09514201356cfa9f07a623e69e1ff05f06cc85570a59ca3103dd184c9d2715f3",
+      "emsr539_aoi01.npy": "295d20faf94437f3b321f90a290581f5153a14fc1e51536d0b398c618db4f688",
+      "emsr540_aoi01.npy": "af95be9a7b503ac39b4086367cbfd74501a1d0ac6fc2c2f134ec1a38e9e1126b",
+      "emsr541_aoi01.npy": "8babebc6aacdd83a8a3f7442fd577fd9bb1e81cc24d09e612ff59e9e9ffe09f1",
+      "emsr580_aoi01.npy": "133fea1a6733303c693b07697d4cb62c53c6525824fd65903acde79e205c166c",
+      "emsr588_aoi01.npy": "2ec3acdde1989f06f01a22dabaea214ae26897ae95bce96906388efc2160c1db",
+      "emsr617_aoi01.npy": "4d6ef91a009e434a82047e626d27f5433bfd27db28c1b1e4573e8a8cda9a3e72",
+      "emsr673_aoi01.npy": "68bfc52d6469cc36bdef07563a11d70374793125fce69e3fd7d5b43bc155a1c7",
+      "emsr678_aoi01.npy": "b9dea93f59b149c903302c629992b197251942ce45b96473c8cd5828d007ff70",
+      "emsr679_aoi01.npy": "bbdd7f0bbd51d655ce8a12aedda969669db653a32072a8fb169c8fb387c4b5a2",
+      "emsr688_aoi01.npy": "67b45d8040e96ecb619f00ef4a44908eb9c1e7cc499b53c0f902a04f2a3fd517",
+      "emsr730_aoi01.npy": "22133f5cc1888e4eba64c90b715dfff7af8eb7960b84d1b6af34a5e1dfbb7d40",
+      "emsr743_aoi01.npy": "15eb2a68af7063f6ef3ed1355ec57041685b3aef126d04367cd8127e1ab44a2a",
+      "emsr812_aoi01.npy": "a3cdda935e4b5cc1b571657524fed009c36c19a459277ce668229d1b13cf37a2",
+      "emsr817_aoi01.npy": "b19d81bff8ede296e9151807f029aad58826ec8ca67aa1ef8115ef12773aee65",
+      "emsr823_aoi01.npy": "aaa267cc6a507ba4af0c9657b130b097d7ef9cbf260626497f22775f73de2c1c",
+      "emsr832_aoi01.npy": "7227a3c6d239b132348008576c22cbfb4657467d7366befb92ef4c7cabe9a1e9",
+      "emsr889_aoi01.npy": "5d7fef16eec4d4ab6bf810fdc87b766437ecf04e26f81090a3dd78d8f1e2e523",
+      "emsr908_aoi01.npy": "bf41c511da3fa8e16a0ff52e820244f4ba421ccacbf1e2ef3e1f187e6fd5d72a"
+    }
+  },
+  "family": {
+    "path": "final-test-22-20261226",
+    "manifests": {
+      "training": "300bff5dee1f2cf8764355d2b1877681400e6aeeb62bb7f77832f942a59d5a72",
+      "final-test": "2df3053ea850abad039ec01ee6688073c78e20da16a1d37cb478ee3f59d21638"
+    }
+  }
+}

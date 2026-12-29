@@ -179,9 +179,16 @@ def _require(condition: object, message: str) -> None:
 
 
 def _verify_report(seed: str, report: dict, checkpoint_sha256: str, maps: dict) -> dict:
-    """The settings of one training report, which must name this checkpoint and these maps."""
+    """The settings of one training report, which must name this checkpoint and these maps.
+
+    The checkpoint is the one the training selected, or one of the last evaluations it kept. The update of
+    a kept one is part of the settings, so that every seed is taken at the same point.
+    """
     bound = report.get("artifact") or {}
-    _require(bound.get("schema_version") == ARTIFACT_SCHEMA and bound.get("checkpoint_sha256") == checkpoint_sha256,
+    kept = {entry["sha256"]: entry["update"] for candidate in report.get("candidates", [])
+            for entry in candidate.get("last_evaluations", []) if candidate["seed"] == report["selected_seed"]}
+    selected = bound.get("checkpoint_sha256") == checkpoint_sha256
+    _require(bound.get("schema_version") == ARTIFACT_SCHEMA and (selected or checkpoint_sha256 in kept),
              f"seed {seed}: the checkpoint is not the one named by its training report")
     _require(set(maps) == {key for key in MAPS if report.get(key)},
              "the recipe must pin every learned map used by the training report")
@@ -193,7 +200,8 @@ def _verify_report(seed: str, report: dict, checkpoint_sha256: str, maps: dict) 
     _require(water.get("burning_cells") is True, f"seed {seed}: the test needs water on burning cells")
     _require("max_stacked_drops" in water and water["max_stacked_drops"] is None,
              f"seed {seed}: the test needs no cap on stacked drops")
-    return {key: value for key, value in config.items() if key != "imagery_dir" and key not in MAPS}
+    settings = {key: value for key, value in config.items() if key != "imagery_dir" and key not in MAPS}
+    return {**settings, "kept_update": kept.get(checkpoint_sha256)}
 
 
 def _verify_inputs(runs: Path, path: Path) -> Inputs:
@@ -209,7 +217,7 @@ def _verify_inputs(runs: Path, path: Path) -> Inputs:
         for seed, entry in recipe["checkpoints"].items():
             report = read_json_object(_file(runs, entry["training_report"]))
             shared.append(_verify_report(seed, report, entry["sha256"], maps))
-        _require(all(settings == shared[0] for settings in shared), "the seeds do not share their inference settings")
+        _require(all(settings == shared[0] for settings in shared), "the seeds do not share their inference settings and update")
         report.update({key: str(_file(runs, entry)) for key, entry in maps.items()})
         inference_config(report)
 

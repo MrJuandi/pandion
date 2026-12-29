@@ -359,6 +359,25 @@ class OpeningTests(unittest.TestCase):
         self.rehearse()
         self.assertEqual(sorted(self.fly.call_args.args[0].checkpoints), ["seed1", "seed2"])
 
+    def test_a_kept_evaluation_can_be_frozen_at_the_same_update_in_every_seed(self):
+        self.recipe["checkpoints"]["seed2"] = self.artifact("weights2.pt", "second checkpoint")
+        selected = {**read_json_object(self.runs / "report.json")["artifact"], "checkpoint_sha256": "selected"}
+
+        def bind(seed, report, update, candidate_seed=1):
+            kept = [{"update": update, "checkpoint": "kept", "sha256": self.recipe["checkpoints"][seed]["sha256"]}]
+            self.bind(seed, report, artifact=selected, selected_seed=1,
+                      candidates=[{"seed": candidate_seed, "last_evaluations": kept}])
+
+        bind("seed1", "report.json", 700)
+        bind("seed2", "report2.json", 675)
+        self.assert_refused("do not share")
+        bind("seed2", "report2.json", 700, candidate_seed=2)
+        self.assert_refused("seed2: the checkpoint is not the one named")
+        bind("seed2", "report2.json", 700)
+        self.freeze()
+        self.rehearse()
+        self.fly.assert_called_once()
+
     def test_every_case_is_checked_before_the_first_flight(self):
         for edit, message in [
                 (lambda case: case["fire"].update(horizon_s=1800), "horizon of 3600 s"),
