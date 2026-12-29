@@ -182,7 +182,7 @@ Ran 617 tests in 42.902s
 OK (skipped=99)
 ```
 
-The skipped tests need PyTorch. To run them too (the count grows as tests are added):
+Most skips in this example are for tests that need PyTorch. Tests that need downloaded source files also skip when those files are absent. To run with PyTorch (the count grows as tests are added):
 
 ```sh
 .venv/bin/python -m pip install -e ".[standard,rl]"
